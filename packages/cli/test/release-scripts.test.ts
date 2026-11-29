@@ -25,7 +25,7 @@ test("npm release: pack, checksums, SBOM, signing with a disposable key, DSSE pr
   assert.equal(r.status, 0, r.stdout.slice(-1500) + r.stderr.slice(-500));
   assert.match(r.stdout, /PASSED\s+signing/); assert.match(r.stdout, /PASSED\s+content policy/); assert.match(r.stdout, /PASSED\s+secret scan/);
   for (const f of ["SHA256SUMS", "SHA256SUMS.sig", "manifest.json", "manifest.json.sig", "provenance.intoto.json", "sbom.cdx.json", "licenses.json", "secret-scan.json"]) assert.ok(existsSync(join(out, f)), f);
-  assert.equal(readdirSync(out).filter((f) => f.endsWith(".tgz")).length, 13, "eight framework packages, @pso/deploy (Cloud Lifecycle & Operations, with its bundled agent), the three frontend packages and @pso/infra (0.2.0)");
+  assert.equal(readdirSync(out).filter((f) => f.endsWith(".tgz")).length, 15, "eight framework packages, @pso/deploy (Cloud Lifecycle & Operations, with its bundled agent), the five frontend packages (contracts, the framework-neutral client, React, Angular and Vue bindings: 0.3.0) and @pso/infra");
   assert.ok(readdirSync(out).some((f) => /^pso-deploy-/.test(f)), "the deploy package is part of the release");
 
   const trust = join(keys, "release.public.pem");

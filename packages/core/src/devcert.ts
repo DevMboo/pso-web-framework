@@ -1,4 +1,4 @@
-import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, X509Certificate, type KeyObject } from "node:crypto";
+import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, X509Certificate, type KeyObject, createHash } from "node:crypto";
 import { isIP } from "node:net";
 
 /**
@@ -48,6 +48,9 @@ function altName(n: string): Buffer {
   return tlv(0x82, Buffer.from(n.toLowerCase(), "ascii"));
 }
 
+/** The key identifier of a public key: SHA-1 of its SubjectPublicKeyInfo (RFC 7093 allows any stable method; the same one names the issuer). */
+const keyId = (spki: Buffer): Buffer => createHash("sha1").update(spki).digest();
+
 /** Creates a key pair and its certificate. The subject and issuer names are the common names only. */
 export function createDevCertificate(o: DevCertificateOptions): DevCertificate {
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
@@ -63,6 +66,9 @@ export function createDevCertificate(o: DevCertificateOptions): DevCertificate {
     ext("2.5.29.15", true, o.ca ? Buffer.from([0x03, 0x02, 0x01, 0x06]) : Buffer.from([0x03, 0x02, 0x07, 0x80])), // keyUsage: keyCertSign+cRLSign | digitalSignature
     ...(o.ca ? [] : [ext("2.5.29.37", false, seq(oid("1.3.6.1.5.5.7.3.1"), ...(o.client ? [oid("1.3.6.1.5.5.7.3.2")] : [])))]), // serverAuth (+ clientAuth)
     ...(o.names?.length ? [ext("2.5.29.17", false, seq(...o.names.map(altName)))] : []),
+    // RFC 5280 4.2.1.2 / 4.2.1.1: subject and authority key identifiers (required by strict verifiers, e.g. Python 3.13's default context)
+    ext("2.5.29.14", false, tlv(0x04, keyId(publicKey.export({ type: "spki", format: "der" })))),
+    ...(o.issuer ? [ext("2.5.29.35", false, seq(tlv(0x80, keyId(new X509Certificate(o.issuer.certPem).publicKey.export({ type: "spki", format: "der" })))))] : []),
   ];
   const tbs = seq(
     tlv(0xa0, Buffer.from([0x02, 0x01, 0x02])), // v3

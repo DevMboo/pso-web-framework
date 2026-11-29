@@ -14,7 +14,7 @@
 const P = "node_modules/@pso/";
 const rule = (cls, id, re, note) => ({ cls, id, re, note });
 
-export const PUBLIC_SDK_PACKAGES = ["core", "http", "security", "dispatch", "channels", "channels-client", "react-channels", "frontend-client", "frontend-react"];
+export const PUBLIC_SDK_PACKAGES = ["core", "http", "security", "dispatch", "channels", "channels-client", "react-channels", "frontend-client", "frontend-react", "frontend-angular", "frontend-vue"];
 export const PROPRIETARY_PACKAGES = ["cli", "deploy", "frontend", "infra"];
 
 export const RULES = [
@@ -49,6 +49,8 @@ export const RULES = [
 
   // ---- C: developer-owned source (templates become the developer's code)
   rule("C", "C-templates", new RegExp(`^${P}cli/templates/`), "project templates"),
+  rule("B", "B-cli-sdk-kit", new RegExp(`^${P}cli/sdk/`), "PSO development kit of the native runtimes (NuGet, Composer and Python packages vendored into generated services)"),
+  rule("C", "C-cli-toolchains", new RegExp(`^${P}cli/toolchains/`), "toolchain image definitions used when a native runtime's tools are not installed"),
   rule("C", "C-doc-examples", new RegExp(`^${P}cli/docs/examples/`), "documentation examples"),
 
   // ---- D: public documentation
@@ -62,6 +64,7 @@ export const RULES = [
     rule("B", `B-${p}-manifest`, new RegExp(`^${P}${p}/package\\.json$`), `public SDK manifest: ${p}`),
   ]),
   rule("B", "B-frontend-react-styles", new RegExp(`^${P}frontend-react/styles/`), "public design tokens and shell styles"),
+  rule("B", "B-frontend-client-styles", new RegExp(`^${P}frontend-client/styles/`), "public design tokens and shell styles (framework-neutral copy for Angular and Vue)"),
 
   // ---- B (Java): compiled PSO artifacts of the Maven repository that `pso java:install` copies to ~/.m2. Sources and javadoc jars are E rules above.
   rule("B", "B-java-artifacts", /^maven-repository\/com\/pso\/.+\.(jar|pom|module|md5|sha1|sha256|sha512)$/, "compiled PSO Java starters, BOM and API (no sources)"),

@@ -7,6 +7,7 @@ import { ALL_COMMANDS } from "../src/registry.ts";
 import { buildSite, serveSite, collectPages, aiMeta } from "../src/portal/build.ts";
 import { buildScopes, composeContext, resolveSelection, wrapFormat } from "../src/portal/ai.ts";
 import { tmp } from "./helpers.ts";
+import { CLI_VERSION } from "../src/portal/content.ts";
 
 let browser: Browser | undefined, skip: string | false = false, base = "", server: Awaited<ReturnType<typeof serveSite>> | undefined, dir = "";
 const SHOTS = process.env["PSO_SCREENSHOTS"];
@@ -211,7 +212,7 @@ test("AI context builder: combination, size estimate, formats, copy and download
     assert.match((await stats())!, new RegExp(`${(await text()).length.toLocaleString("en-US").replace(/,/g, "[,.]")} characters`));
 
     await page.selectOption('#ai-builder select', "agents");
-    assert.equal(await text(), wrapFormat("agents", server(["security", "add-protected-route"]), "0.2.0", []));
+    assert.equal(await text(), wrapFormat("agents", server(["security", "add-protected-route"]), CLI_VERSION, []));
     await page.selectOption('#ai-builder select', "claude");
     assert.match(await text(), /^# CLAUDE\.md/);
     await page.selectOption('#ai-builder select', "copilot");
@@ -299,7 +300,7 @@ test("version warning appears only when the installed CLI version differs", { sk
   try {
     await page.goto(base + "getting-started/introduction.html");
     await page.waitForSelector('[role="status"].callout-warning');
-    assert.match((await page.textContent('[role="status"].callout-warning'))!, /0\.2\.0.*9\.9\.9/);
+    assert.match((await page.textContent('[role="status"].callout-warning'))!, new RegExp(`${CLI_VERSION.replace(/\./g, '\\.')}.*9\\.9\\.9`));
   } finally { await ctx.close(); }
 });
 

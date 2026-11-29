@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.3.0-rc.1 — Ecosystem: five backend runtimes, three frontend frameworks
+
+First release candidate of 0.3.0 (npm packages `0.3.0`; PSO Java `0.3.0-rc.1`; the native development kits `0.3.0`; earlier releases are
+kept for rollback). **The Windows installer and the portable ZIP are not Authenticode-signed.**
+
+### Added
+- **Backend runtimes.** `pso create service <name> --runtime dotnet|laravel|fastapi|django` (Spring Boot stays the default). Each runtime
+  has its PSO development kit (NuGet `Pso.AspNetCore`, `Pso.EntityFrameworkCore`, `Pso.Dispatch.*`; Composer `pso/laravel`; Python
+  `pso-sdk`, `pso-fastapi`, `pso-django`), shipped with the CLI and vendored into each service: JWT and scopes, RFC 9457 problems,
+  mutual TLS, rate limits, health, structured logs, the reference Product CRUD, Dispatch on Redis, RabbitMQ and Kafka with publisher
+  signatures, the transactional outbox, PSO Channels publishing, and OpenTelemetry tracing. `build`, `test`, `dev`, `make:*`, Docker,
+  the infrastructure engine and remote deployment follow the runtime; missing toolchains run in pinned containers.
+- **Frontend frameworks.** Angular and Vue shells and microfrontends (`--framework angular|vue`) beside React, composed in any
+  combination through the framework-neutral lifecycle contract 1.1 (`mount(el, props) -> { update, unmount }`). Angular component
+  styles work under the production Content-Security-Policy through a per-response style nonce.
+- **Spring Boot Dispatch tracing.** With `pso-observability-starter`, Spring producers, consumers and the outbox relay write and continue
+  the W3C trace context of the envelope, like the native kits: one trace crosses Node, .NET, Spring, Python and PHP.
+- `pso update list` and `pso update rollback --to <version>`: return to a selected installed version, checked against its hashes.
+
+### Changed
+- In production, the native kits refuse an unauthenticated Dispatch like Node and Spring (`PSO_DISPATCH_ALLOW_UNAUTHENTICATED=true`
+  keeps a legacy installation running).
+- The deployment agent is `0.3.0` (protocol 1 unchanged): static shells get the CSP style nonce, and a React-only microfrontend is
+  refused in an Angular or Vue shell. A 0.2 agent keeps working with the 0.3 CLI; run `pso agent:upgrade` before publishing Angular
+  shells to it.
+
+### Fixed
+- Redis persistence on a remote host whose containers run as another user: a one-shot container (CHOWN only, no network, read-only)
+  gives the volume to that user, and both mounts are `nocopy`, because Docker re-applies the image's ownership to an empty volume at
+  every mount.
+- Workers of Laravel and Django services have a liveness check (Compose 2.33 refuses `up --wait` with a disabled health check).
+
 ## 0.2.0-rc.8 — The edge answers for itself (2026-11-28)
 
 Eighth release candidate of 0.2.0 (npm packages stay `0.2.0`; PSO Java is `0.2.0-rc.8`; rc.1 to rc.7 are kept for rollback).

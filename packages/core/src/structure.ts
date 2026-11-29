@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { Runtime, RuntimeConvention } from "./conventions.ts";
+import type { ConventionRuntime, Runtime, RuntimeConvention } from "./conventions.ts";
 
 /**
  * Application structure conventions.
@@ -23,7 +23,8 @@ import type { Runtime, RuntimeConvention } from "./conventions.ts";
  */
 export type NodeStructure = "modular" | "legacy";
 export type SpringStructure = "layered" | "legacy";
-export type Structure = NodeStructure | SpringStructure;
+/** "native": the framework's own layout (ASP.NET Core, Laravel, FastAPI, Django); PSO imposes no placement. */
+export type Structure = NodeStructure | SpringStructure | "native";
 
 /** The directory that holds the application-wide components of a modular orchestrator, relative to its source root (src/ or dist/). */
 export const APP_DIR = ".app";
@@ -184,7 +185,7 @@ export const SPRING_LAYERED_CONVENTION: RuntimeConvention = {
 };
 
 /** The discovery convention for a runtime and structure (the legacy ones are CONVENTIONS in conventions.ts). */
-export function conventionOf(runtime: Runtime, structure: Structure, legacy: Record<Runtime, RuntimeConvention>): RuntimeConvention {
+export function conventionOf(runtime: ConventionRuntime, structure: Structure, legacy: Record<ConventionRuntime, RuntimeConvention>): RuntimeConvention {
   if (runtime === "node") return structure === "modular" ? NODE_MODULAR_CONVENTION : legacy.node;
   return structure === "layered" ? SPRING_LAYERED_CONVENTION : legacy["spring-boot"];
 }

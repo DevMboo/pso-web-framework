@@ -6,7 +6,7 @@ import type { Command, Ctx } from "./commands.ts";
 import { emit } from "./emit.ts";
 import { InstallError, installPackage, integrityCheck, repair, uninstall, type UninstallMode } from "./install.ts";
 import { PsopkgError, fingerprintOf, type TrustedKey } from "./psopkg.ts";
-import { UpdateError, checkForUpdate, installUpdate, rollback, type Channel } from "./update.ts";
+import { UpdateError, checkForUpdate, installUpdate, rollback, installedVersions, type Channel } from "./update.ts";
 import { RecipientError, identityExists, loadPrivateKeyPem } from "./recipient-store.ts";
 
 /**
@@ -94,7 +94,7 @@ export const INSTALL_COMMANDS: Record<string, Command> = {
   },
 
   update: {
-    usage: "pso update check --catalog <file|https url> [--channel <stable|beta|dev>] [--root <dir>] [--trust <public.pem>] | install [--catalog <file|https url> | --package <file.psopkg>] [--channel <stable|beta|dev>] [--key <recipient-private.pem>] [--allow-downgrade] [--root <dir>] [--trust <public.pem>] | rollback [--root <dir>] [--json]",
+    usage: "pso update check --catalog <file|https url> [--channel <stable|beta|dev>] [--root <dir>] [--trust <public.pem>] | install [--catalog <file|https url> | --package <file.psopkg>] [--channel <stable|beta|dev>] [--key <recipient-private.pem>] [--allow-downgrade] [--root <dir>] [--trust <public.pem>] | rollback [--to <installed-version>] [--root <dir>] [--json] | list [--root <dir>] [--json]",
     summary: "Check for, install (side by side, verified, atomically activated) and roll back signed updates; offline packages are supported",
     async run(ctx) {
       const sub = ctx.positionals[0];
@@ -115,11 +115,17 @@ export const INSTALL_COMMANDS: Record<string, Command> = {
         return 0;
       }
       if (sub === "rollback") {
-        const r = await wrap(() => rollback(rootOf(ctx)));
+        const to = str(ctx.flags["to"]);
+        const r = await wrap(() => rollback(rootOf(ctx), to));
         emit(ctx, r, `rolled back ${r.from} -> ${r.to}`);
         return 0;
       }
-      throw new CliError(`Unknown update command "${sub ?? ""}"`, "Use: check | install | rollback");
+      if (sub === "list") {
+        const r = await wrap(() => installedVersions(rootOf(ctx)));
+        emit(ctx, r, r.versions.map((v) => `${v === r.current ? "* " : "  "}${v}${v === r.previous ? "  (previous)" : ""}`).join("\n") || "no version installed");
+        return 0;
+      }
+      throw new CliError(`Unknown update command "${sub ?? ""}"`, "Use: check | install | rollback | list");
     },
   },
 };

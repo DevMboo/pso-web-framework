@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pso-sdk"
+version = "0.3.0"
+description = "PSO Web Framework development kit for Python services: security, problems, observability, discovery and Dispatch"
+readme = "README.md"
+license = "Apache-2.0"
+authors = [{ name = "DevMboo" }]
+requires-python = ">=3.12"
+# the library declares compatible ranges; every generated service locks the exact resolution in its own uv.lock
+dependencies = [
+  "pyjwt[crypto]>=2.15.1,<3",
+  "httpx2>=2.16.2,<3",
+  "opentelemetry-api>=1.45.2,<2",
+  "opentelemetry-sdk>=1.45.2,<2",
+  "opentelemetry-exporter-otlp-proto-http>=1.45.2,<2",
+]
+
+[project.optional-dependencies]
+redis = ["redis>=8.2.0,<9"]
+rabbitmq = ["aio-pika>=10.2.3,<11"]
+kafka = ["aiokafka>=0.15.0,<0.16"]
+
+[project.urls]
+Homepage = "https://devmboo.github.io/pso-web-docs/"
+Source = "https://github.com/DevMboo/pso-web-framework"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pso"]

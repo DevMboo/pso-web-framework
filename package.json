@@ -1,6 +1,6 @@
 {
   "name": "pso-web-framework",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "Apache-2.0",
   "author": "DevMboo",
   "homepage": "https://devmboo.github.io/pso-web-docs/",
@@ -10,11 +10,16 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "tsc -b packages/core packages/security packages/dispatch packages/http packages/channels-client packages/react-channels packages/channels packages/deploy packages/frontend packages/frontend-client packages/frontend-react packages/infra packages/cli && node scripts/bundle-agent.mjs && node scripts/gen-diagnostic-codes.mjs",
+    "build": "tsc -b packages/core packages/security packages/dispatch packages/http packages/channels-client packages/react-channels packages/channels packages/deploy packages/frontend packages/frontend-client packages/frontend-react packages/frontend-angular packages/frontend-vue packages/infra packages/cli && node scripts/bundle-agent.mjs && node scripts/gen-diagnostic-codes.mjs",
     "typecheck": "tsc -b packages/core packages/dispatch packages/http packages/cli",
     "test": "npm run build && node --test --test-concurrency=4 --test-timeout=300000 \"packages/*/test/*.test.ts\""
   },
   "devDependencies": {
+    "@angular/common": "22.3.0",
+    "@angular/compiler": "22.3.0",
+    "@angular/core": "22.3.0",
+    "@angular/platform-browser": "22.3.0",
+    "@angular/router": "22.3.0",
     "@module-federation/enhanced": "^2.9.3",
     "@module-federation/runtime": "^2.9.3",
     "@peculiar/x509": "^1.14.3",
@@ -31,7 +36,10 @@
     "react-dom": "^18.3.1",
     "react-router-dom": "^7.18.5",
     "react-test-renderer": "^18.3.1",
-    "typescript": "^5.9.3"
+    "rxjs": "7.8.2",
+    "typescript": "^5.9.3",
+    "vue": "3.5.46",
+    "vue-router": "5.5.3"
   },
   "dependencies": {
     "@opentelemetry/api": "^1.9.1",

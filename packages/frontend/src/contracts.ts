@@ -2,7 +2,9 @@
  * Declarative contracts of the PSO frontend ecosystem.
  *
  * FEI (Frontend Ecosystem Integration) is the application shell: it owns navigation, authentication, the middleware pipeline and the
- * session. MEI (Microfrontend Ecosystem Integration) is an independent business-domain React application rendered inside the FEI.
+ * session. MEI (Microfrontend Ecosystem Integration) is an independent business-domain application rendered inside the FEI. Since 0.3.0 a FEI
+ * and its MEIs can each be written with React, Angular or Vue, in any combination: they meet only through the framework-neutral lifecycle and
+ * the shared context below (contract 1.1).
  *
  * `FEI.pso.ts`, `MEI.pso.ts` and `ROUTES.pso.ts` are DATA, like every other PSO declaration: the CLI and Studio read them without
  * executing them (see `@pso/frontend/node`), so they may contain literals only. The `define*` functions exist for the editor and tsc.
@@ -10,8 +12,17 @@
  * This file is browser-safe: no Node API, no dependency.
  */
 
-/** Version of the context contract between a FEI and its MEIs (`major.minor`). A MEI built for 1.x runs in any host that offers 1.y with y >= x. */
-export const CONTEXT_CONTRACT_VERSION = "1.0";
+/**
+ * Version of the context contract between a FEI and its MEIs (`major.minor`). A MEI built for 1.x runs in any host that offers 1.y with y >= x.
+ *  - 1.0 (0.1-0.2): React only. The MEI exports a React `Root` component the host renders in its own tree.
+ *  - 1.1 (0.3): adds the framework-neutral lifecycle (`framework` + `mount(element, props)`), so a host of any framework can run a MEI of any
+ *    framework. A React MEI keeps exporting `Root` as well, so a React host still renders it in its own tree.
+ */
+export const CONTEXT_CONTRACT_VERSION = "1.1";
+/** The frameworks a FEI or a MEI can be written with. React is the default. */
+export const FRONTEND_FRAMEWORKS = ["react", "angular", "vue"] as const;
+export type FrontendFramework = (typeof FRONTEND_FRAMEWORKS)[number];
+export const DEFAULT_FRONTEND_FRAMEWORK: FrontendFramework = "react";
 /** Version of the FEI/MEI declaration schema. */
 export const FRONTEND_SCHEMA_VERSION = 1;
 
@@ -56,6 +67,8 @@ export interface MicrofrontendEntry {
 
 export interface FeiDefinition {
   name: string;
+  /** the framework of this shell (default `react`). Its microfrontends may use any framework */
+  framework?: FrontendFramework;
   server?: { port?: number };
   /** the PSO orchestrator the frontend talks to: the only backend it may call */
   orchestrator: { service: string; /** path prefix the browser uses (default `/api`; same origin) */ basePath?: string };
@@ -76,11 +89,13 @@ export interface FeiDefinition {
 
 export interface MeiDefinition {
   name: string;
+  /** the framework of this microfrontend (default `react`). It does not have to match the host's */
+  framework?: FrontendFramework;
   /** the FEI this MEI is built for (`fei-<name>`) */
   host: string;
   server?: { port?: number };
   orchestrator: { service: string };
-  /** what the MEI offers the host: the module (default `./src/module.tsx`) */
+  /** what the MEI offers the host: the module (default `./src/module.tsx` for React, `./src/module.ts` for Angular and Vue) */
   expose?: { module?: string };
   security?: {
     /** the MEI uses the FEI's session; it never starts its own (always true in production) */
@@ -208,6 +223,51 @@ export interface PsoContext {
 
 /** What the FEI offers MEIs in contract 1.0. */
 export const CONTEXT_CAPABILITIES_1_0 = ["user", "permissions", "locale", "tenant", "theme", "navigate", "api", "channels", "notifications", "correlation"] as const;
+/** What the FEI offers MEIs in contract 1.1: 1.0 plus the framework-neutral mount lifecycle. */
+export const CONTEXT_CAPABILITIES_1_1 = [...CONTEXT_CAPABILITIES_1_0, "lifecycle"] as const;
+/** The capabilities of the current contract. */
+export const CONTEXT_CAPABILITIES = CONTEXT_CAPABILITIES_1_1;
 
-/** What a MEI module exports as `default` (see `defineMeiModule` in `@pso/frontend-react`). */
-export interface MeiModuleExport { readonly kind: "pso-mei-module"; readonly name: string; readonly contract: string; readonly Root: unknown }
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The framework-neutral MEI lifecycle (contract 1.1)
+//
+// The host owns the URL, the session and the page. It creates one element per mounted MEI, calls `mount` once, `update` whenever the
+// location or the context changes, and `unmount` when the user leaves the MEI (or the host recovers from its failure). The MEI renders
+// inside that element only, with its own framework instance, and never touches the browser history: it asks the host through `navigate`.
+
+/** A location inside the application: path WITHOUT the FEI's base path (`/customers/42`), query string and fragment. */
+export interface MeiLocation { readonly pathname: string; readonly search: string; readonly hash: string }
+export interface MeiMountProps {
+  /** the same frozen context every MEI receives, whatever its framework */
+  readonly context: PsoContext;
+  /** the prefix the FEI mounts this MEI at (`/customers`); the MEI's routes are relative to it */
+  readonly mountPath: string;
+  /** the base path the shell is served under (`/` or `/commerce/`): only for building `href`s of links */
+  readonly basePath: string;
+  /** the current location (application path: it starts with `mountPath` while the MEI is shown) */
+  readonly location: MeiLocation;
+  /** change the URL; `to` is an application path. The host checks it (same application only) and runs its navigation pipeline */
+  navigate(to: string, options?: { replace?: boolean }): void;
+  /** report an error the MEI could not handle: the host replaces the MEI with its error page; the rest of the page keeps working */
+  reportError(error: Error): void;
+}
+export interface MeiMountHandle {
+  /** new location and/or context; called by the host, never by the MEI */
+  update(props: MeiMountProps): void;
+  /** remove everything the MEI added: its framework application, listeners, timers, subscriptions */
+  unmount(): void | Promise<void>;
+}
+
+/**
+ * What a MEI module exports as `default` (`createMeiModule` of `@pso/frontend-react`, `-angular` or `-vue`).
+ * `mount` (contract 1.1) is what any host uses; `Root` is the React component a React host may render in its own tree (React MEIs only).
+ */
+export interface MeiModuleExport {
+  readonly kind: "pso-mei-module";
+  readonly name: string;
+  readonly contract: string;
+  /** missing in a contract 1.0 module: React */
+  readonly framework?: FrontendFramework;
+  readonly Root?: unknown;
+  mount?(element: HTMLElement, props: MeiMountProps): MeiMountHandle | Promise<MeiMountHandle>;
+}

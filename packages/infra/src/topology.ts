@@ -114,7 +114,7 @@ export interface Topology {
 const portSuffix = (p: number): string => (p === 443 ? "" : `:${p}`);
 const label = (fei: string): string => fei.replace(/^fei-/, "");
 
-export function resolveTopology(ws: WorkspaceConfig, c: InfraContract, envName: string, frontends: FrontendInfo[], extraScopes: string[] = []): Topology {
+export function resolveTopology(ws: WorkspaceConfig, c: InfraContract, envName: string, frontends: FrontendInfo[], extraScopes: string[] = [], serviceDefaults: Record<string, Record<string, string>> = {}): Topology {
   const decl = c.environments[envName];
   if (!decl) throw new InfraError(`unknown environment "${envName}"`, "PSO_INFRA_ENV_UNKNOWN");
   const httpsPort = decl.httpsPort ?? (decl.kind === "development" ? 8443 : 443);
@@ -139,7 +139,7 @@ export function resolveTopology(ws: WorkspaceConfig, c: InfraContract, envName: 
       hostUrl: `http://127.0.0.1:${s.port}`,
       decl: s,
       authentication: here.authentication ?? own.authentication ?? "infrastructure",
-      environment: { ...(own.environment ?? {}), ...(here.environment ?? {}) },
+      environment: { ...(serviceDefaults[s.name] ?? {}), ...(own.environment ?? {}), ...(here.environment ?? {}) },
       volumes: { ...(own.volumes ?? {}) },
       replicas: here.replicas ?? own.replicas ?? 1,
       ...(own.healthcheck?.startPeriod ? { startPeriod: own.healthcheck.startPeriod } : {}),

@@ -1,0 +1,35 @@
+{
+  "name": "{{name}}",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "rspack serve",
+    "build": "rspack build --mode production",
+    "typecheck": "pso-frontend generate && vue-tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@module-federation/enhanced": "{{mf}}",
+    "@pso/frontend": "0.1.0",
+    "@pso/frontend-client": "0.1.0",
+    "@pso/frontend-vue": "0.1.0",
+    "vue": "{{vue}}",
+    "vue-router": "{{vueRouter}}"
+  },
+  "devDependencies": {
+    "@rspack/cli": "{{rspack}}",
+    "@rspack/core": "{{rspack}}",
+    "@rspack/dev-server": "{{devServer}}",
+    "@tailwindcss/postcss": "{{tailwind}}",
+    "@types/node": "^24.0.0",
+    "css-loader": "{{cssLoader}}",
+    "postcss": "{{postcss}}",
+    "postcss-loader": "{{postcssLoader}}",
+    "tailwindcss": "{{tailwind}}",
+    "typescript": "{{typescript}}",
+    "vue-loader": "{{vueLoader}}",
+    "vue-tsc": "{{vueTsc}}"
+  },
+  "engines": { "node": ">=24" }
+}

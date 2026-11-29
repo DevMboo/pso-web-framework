@@ -30,7 +30,7 @@ export function ServiceDetail(d, go) {
   return el("div", { class: "stack" },
     el("div", { class: "row wrap" }, StatusIndicator(d.health.state), el("span", { class: "muted" }, d.health.reason)),
     KeyValues([
-      ["Role", d.role], ["Runtime", d.runtime], ["Host / port", el("span", { class: "mono" }, `${d.host}:${d.port}`)],
+      ["Role", d.role], ["Runtime", d.runtimeLabel ?? d.runtime], ["Host / port", el("span", { class: "mono" }, `${d.host}:${d.port}`)],
       ["Health endpoint", d.healthPath ? code(d.healthPath) : "-"], ["Probe", d.probe.httpStatus !== null ? `HTTP ${d.probe.httpStatus}${d.probe.ms !== null ? ` in ${d.probe.ms} ms` : ""}` : "no response"],
       ["Lifecycle (pso dev)", d.registry ? `${d.registry.state}${d.registry.pid ? `, pid ${d.registry.pid}` : ""}` : "not started by pso dev"],
       ["Database", d.database ?? "none declared"], ["Source path", code(d.path)],
@@ -75,12 +75,15 @@ export async function servicesView(ctx) {
         columns: [
           { key: "name", label: "Service", render: (r) => el("strong", {}, r.name) },
           { key: "health", label: "Health", sort: (a, b) => a.health.state.localeCompare(b.health.state), render: (r) => StatusIndicator(r.health.state, { reason: r.health.reason }) },
-          { key: "runtime", label: "Runtime" }, { key: "role", label: "Role" },
+          { key: "runtime", label: "Runtime", render: (r) => el("span", { title: r.runtime }, r.runtimeLabel ?? r.runtime) }, { key: "role", label: "Role" },
           { key: "port", label: "Port", mono: true },
           { key: "prefix", label: "Prefix", mono: true, render: (r) => (r.prefix === null ? "-" : r.prefix || "(none)") },
           { key: "dependsOn", label: "Depends on", sortable: false, render: (r) => r.dependsOn.join(", ") || "-" },
           { key: "probe", label: "Probe", sortable: false, render: (r) => (r.live?.httpStatus != null ? `HTTP ${r.live.httpStatus}, ${r.live.ms} ms` : "no response") },
         ],
         empty: EmptyState({ title: "No service matches", text: `${plural(o.services.length, "service")} exist; adjust the filters.` }),
-      }));
+      }),
+    // creating is a CLI step (Studio stays read-only): the exact command for every supported runtime
+    Panel({ title: "New service", iconName: "plus" }, el("p", { class: "muted small" }, "Run one of these in the workspace. Spring Boot is the default; the other runtimes use their own tools natively or through PSO's pinned toolchain image (see pso doctor). Nothing is installed on this machine."),
+      el("ul", { class: "plain stack" }, ...[["Spring Boot (Java)", "pso create service <name>"], ["ASP.NET Core (C#)", "pso create service <name> --runtime dotnet"], ["Laravel (PHP)", "pso create service <name> --runtime laravel"], ["FastAPI (Python)", "pso create service <name> --runtime fastapi"], ["Django (Python)", "pso create service <name> --runtime django"]].map(([label, cmd]) => el("li", { class: "row wrap" }, el("strong", {}, label), CommandHint(cmd), CopyButton(() => cmd, "Copy"))))));
 }

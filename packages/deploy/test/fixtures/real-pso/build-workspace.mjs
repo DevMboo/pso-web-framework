@@ -27,9 +27,9 @@ const pso = (args, cwd) => run(process.execPath, [PSO, ...args], cwd, `pso ${arg
 rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true });
 pso(["create", "workspace", "shop", "--layout", "flat"], out);
 const ws = join(out, "shop");
-pso(["create", "service", "catalog", "--runtime", "spring-boot", "--db", "postgres", "--port", "8101", "--prefix", "/catalog"], ws);
-pso(["create", "service", "inventory", "--runtime", "spring-boot", "--db", "postgres", "--port", "8102", "--prefix", "/inventory"], ws);
-pso(["create", "orchestrator", "gateway", "--port", "3000"], ws);
+pso(["create", "service", "catalog", "--runtime", "spring-boot", "--db", "postgres", "--port", "8101", "--prefix", "/catalog", "--structure", "legacy"], ws);
+pso(["create", "service", "inventory", "--runtime", "spring-boot", "--db", "postgres", "--port", "8102", "--prefix", "/inventory", "--structure", "legacy"], ws);
+pso(["create", "orchestrator", "gateway", "--port", "3000", "--structure", "legacy"], ws); // the tutorial (docs/examples/spring-crud) is written in the 0.1 layouts: services and gateway keep them
 
 // ---- the documented domain code: catalog = the tutorial's products; inventory = the same documented pattern for another domain
 const rename = (text, map) => { let t = text; for (const [a, b] of map) t = t.split(a).join(b); return t; };

@@ -2,10 +2,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve, isAbsolute } from "node:path";
 import { diag, sortDiagnostics, type Diagnostic } from "./diagnostics.ts";
 import { findCycles } from "./graph.ts";
+import { FRONTEND_FRAMEWORKS, RUNTIMES, SERVICE_RUNTIMES, isFrontendFramework, isServiceRuntime, type FrontendFramework, type ServiceRuntime } from "./runtimes.ts";
 
 export const WORKSPACE_FILE = "pso.workspace.json";
 
-export type ServiceRuntime = "node" | "spring-boot";
+export type { ServiceRuntime } from "./runtimes.ts";
 
 export interface ServiceDecl {
   name: string;
@@ -30,7 +31,7 @@ export interface ServiceDecl {
    * The structural convention of the project: "modular" (orchestrator, src/.app + src/modules), "layered" (Spring, application/ +
    * infrastructure/ + shared/) or "legacy" (the 0.1 layouts). Optional: the files decide; a declaration that the files contradict is an error.
    */
-  structure?: "modular" | "layered" | "legacy";
+  structure?: "modular" | "layered" | "legacy" | "native";
 }
 
 /** A frontend project: the application shell (FEI) or a microfrontend (MEI). Their contracts live in FEI.pso.ts / MEI.pso.ts. */
@@ -41,6 +42,8 @@ export interface FrontendDecl {
   path: string;
   /** development server port */
   port: number;
+  /** the UI framework of the project (absent = react, the default and every 0.2 project) */
+  framework?: FrontendFramework;
 }
 
 export interface WorkspaceConfig {
@@ -93,9 +96,9 @@ export function derivePrefix(serviceName: string): string {
   return normalizePrefix(`/${base}`);
 }
 
-/** The effective prefix of a service: explicit, else derived for Spring Boot services, else none. */
+/** The effective prefix of a service: explicit, else derived for the runtimes that apply a prefix themselves (every backend runtime), else none. */
 export function servicePrefix(s: Pick<ServiceDecl, "name" | "runtime" | "prefix">): string {
-  return s.prefix !== undefined ? normalizePrefix(s.prefix) : s.runtime === "spring-boot" ? derivePrefix(s.name) : "";
+  return s.prefix !== undefined ? normalizePrefix(s.prefix) : isServiceRuntime(s.runtime) && RUNTIMES[s.runtime].appliesPrefix ? derivePrefix(s.name) : "";
 }
 
 export function validateWorkspaceShape(raw: unknown): Diagnostic[] {
@@ -117,7 +120,8 @@ export function validateWorkspaceShape(raw: unknown): Diagnostic[] {
     if (names.has(name)) err("PSO_DUPLICATE_SERVICE", `Duplicate service "${name}"`);
     names.add(name);
     if (typeof s["path"] !== "string" || isAbsolute(s["path"]) || s["path"].split(/[\\/]/).includes("..")) err("PSO_SERVICE_PATH", `Service "${name}": path must be relative and stay inside the workspace`);
-    if (s["runtime"] !== "node" && s["runtime"] !== "spring-boot") err("PSO_SERVICE_SHAPE", `Service "${name}": runtime must be "node" or "spring-boot"`);
+    if (!isServiceRuntime(s["runtime"])) err("PSO_SERVICE_SHAPE", `Service "${name}": unknown runtime ${JSON.stringify(s["runtime"])}`, `Supported: ${SERVICE_RUNTIMES.join(", ")}`);
+    else if (s["role"] === "orchestrator" && s["runtime"] !== "node") err("PSO_SERVICE_SHAPE", `Service "${name}": the orchestrator runtime is node`);
     const port = s["port"];
     if (typeof port !== "number" || !Number.isInteger(port) || port < 1024 || port > 65535) err("PSO_SERVICE_PORT", `Service "${name}": port must be an integer between 1024 and 65535`);
     else {
@@ -135,7 +139,7 @@ export function validateWorkspaceShape(raw: unknown): Diagnostic[] {
     }
     if (s["db"] !== undefined && s["db"] !== "postgres") err("PSO_SERVICE_SHAPE", `Service "${name}": db must be "postgres"`);
     if (s["structure"] !== undefined) {
-      const allowed = s["runtime"] === "node" ? ["modular", "legacy"] : ["layered", "legacy"];
+      const allowed = isServiceRuntime(s["runtime"]) ? [...RUNTIMES[s["runtime"]].structures] : [];
       if (typeof s["structure"] !== "string" || !allowed.includes(s["structure"])) err("PSO_SERVICE_SHAPE", `Service "${name}": structure must be ${allowed.map((x) => `"${x}"`).join(" or ")} for runtime ${String(s["runtime"])}`);
     }
     if (s["health"] !== undefined && (typeof s["health"] !== "string" || !s["health"].startsWith("/"))) err("PSO_SERVICE_SHAPE", `Service "${name}": health must be a path starting with "/"`);
@@ -152,6 +156,7 @@ export function validateWorkspaceShape(raw: unknown): Diagnostic[] {
         if (feNames.has(fname) || names.has(fname)) err("PSO_DUPLICATE_SERVICE", `Duplicate project name "${fname}" (frontend projects share the namespace of services)`);
         feNames.add(fname);
         if (f["kind"] !== "fei" && f["kind"] !== "mei") err("PSO_FRONTEND_SHAPE", `Frontend "${fname}": kind must be "fei" or "mei"`);
+        if (f["framework"] !== undefined && !isFrontendFramework(f["framework"])) err("PSO_FRONTEND_SHAPE", `Frontend "${fname}": unknown framework ${JSON.stringify(f["framework"])}`, `Supported: ${FRONTEND_FRAMEWORKS.join(", ")}`);
         else if (f["kind"] === "fei") feis++;
         if (typeof f["path"] !== "string" || isAbsolute(f["path"]) || f["path"].split(/[\\/]/).includes("..")) err("PSO_FRONTEND_PATH", `Frontend "${fname}": path must be relative and stay inside the workspace`);
         const fp = f["port"];

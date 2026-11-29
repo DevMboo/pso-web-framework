@@ -1,6 +1,6 @@
 {
   "name": "@pso/frontend-client",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "Apache-2.0",
   "author": "DevMboo",
   "homepage": "https://devmboo.github.io/pso-web-docs/",
@@ -11,19 +11,29 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./dev": {
+      "types": "./dist/dev.d.ts",
+      "default": "./dist/dev.js"
+    },
+    "./tokens.css": "./styles/tokens.css",
+    "./shell.css": "./styles/shell.css"
   },
   "dependencies": {
-    "@pso/channels-client": "0.2.0",
-    "@pso/frontend": "0.2.0"
+    "@pso/channels-client": "0.3.0",
+    "@pso/frontend": "0.3.0"
   },
   "files": [
     "dist",
+    "styles",
     "!**/*.map",
     "NOTICE"
   ],
   "engines": {
     "node": ">=18"
   },
-  "description": "PSO Web framework: orchestrator-only HTTP client for browsers (native fetch, Problem Details, correlation, cancellation) and the FEI channels manager"
+  "description": "PSO Web framework: framework-neutral browser core of the FEI/MEI ecosystem (orchestrator-only HTTP client, session, Channels manager, microfrontend loader and lifecycle, navigation pipeline) shared by the React, Angular and Vue bindings",
+  "peerDependencies": {
+    "@module-federation/enhanced": "^2.9.3"
+  }
 }

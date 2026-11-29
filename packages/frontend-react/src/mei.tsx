@@ -1,7 +1,8 @@
-import { Component, Suspense, lazy, useEffect, type ComponentType, type ErrorInfo, type ReactNode } from "react";
-import { Navigate, Route, Routes, useInRouterContext } from "react-router-dom";
-import type { MeiModuleExport, MiddlewareDefinition } from "@pso/frontend";
-import { resolveText, usePsoContext } from "./context.tsx";
+import { Component, StrictMode, Suspense, lazy, useEffect, type ComponentType, type ErrorInfo, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { Navigate, Route, Router, Routes, createPath, useInRouterContext, type Navigator, type To } from "react-router-dom";
+import type { MeiModuleExport, MeiMountHandle, MeiMountProps, MiddlewareDefinition } from "@pso/frontend";
+import { PsoReactContext, resolveText, usePsoContext, usePsoContextOptional } from "./context.tsx";
 
 /** One node of the route table the framework generates from ROUTES.pso.ts. */
 export interface MeiRouteNode {
@@ -15,7 +16,7 @@ export interface MeiRouteNode {
   children?: MeiRouteNode[];
 }
 
-export interface MeiModule extends MeiModuleExport { readonly middlewares: ReadonlyArray<MiddlewareDefinition>; readonly routes: ReadonlyArray<MeiRouteNode> }
+export interface MeiModule extends MeiModuleExport { readonly framework: "react"; readonly Root: ComponentType; mount(element: HTMLElement, props: MeiMountProps): MeiMountHandle; readonly middlewares: ReadonlyArray<MiddlewareDefinition>; readonly routes: ReadonlyArray<MeiRouteNode> }
 
 export interface CreateMeiModuleInput {
   name: string;
@@ -27,10 +28,10 @@ export interface CreateMeiModuleInput {
 }
 
 /** Boundary around a MEI: an exception inside it must not take the shell down. */
-export class MeiBoundary extends Component<{ name: string; fallback: (error: Error, reset: () => void) => ReactNode; children?: ReactNode }, { error: Error | null }> {
+export class MeiBoundary extends Component<{ name: string; fallback: (error: Error, reset: () => void) => ReactNode; onError?: (error: Error) => void; children?: ReactNode }, { error: Error | null }> {
   override state = { error: null as Error | null };
   static getDerivedStateFromError(error: Error) { return { error }; }
-  override componentDidCatch(error: Error, info: ErrorInfo): void { void info; void error; }
+  override componentDidCatch(error: Error, info: ErrorInfo): void { void info; this.props.onError?.(error); }
   override render(): ReactNode { return this.state.error ? this.props.fallback(this.state.error, () => this.setState({ error: null })) : this.props.children; }
 }
 
@@ -81,9 +82,10 @@ export function createMeiModule(input: CreateMeiModuleInput): MeiModule {
   // built ONCE: React.lazy components created during a render would be new components every time and remount the page
   const routeElements = renderRoutes(input.routes, fallback);
   function Root() {
+    const ctx = usePsoContextOptional();
     if (!useInRouterContext()) throw new Error(`${input.name}: rendered outside a router. A MEI is mounted by its FEI (or by the standalone development host); it must not create BrowserRouter, HashRouter or MemoryRouter itself.`);
     return (
-      <div data-pso-mei={input.name} className="pso-mei">
+      <div data-pso-mei={input.name} data-pso-theme={ctx?.theme} className="pso-mei">
         <Routes>
           {routeElements}
           <Route path="*" element={<NotFound />} />
@@ -91,5 +93,33 @@ export function createMeiModule(input: CreateMeiModuleInput): MeiModule {
       </div>
     );
   }
-  return Object.freeze({ kind: "pso-mei-module" as const, name: input.name, contract: input.contract, Root, middlewares: Object.freeze([...(input.middlewares ?? [])]), routes: Object.freeze([...input.routes]) });
+  /**
+   * The framework-neutral lifecycle (contract 1.1), used by Angular and Vue shells: this MEI gets its own React root inside the element the
+   * host reserved, and a router that follows the host's location and asks the host to navigate. It never touches the browser history itself.
+   */
+  function mount(element: HTMLElement, first: MeiMountProps): MeiMountHandle {
+    const root = createRoot(element);
+    let current = first;
+    const href = (to: To): string => (typeof to === "string" ? to : createPath(to));
+    const navigator: Navigator = {
+      createHref: (to: To) => `${current.basePath.replace(/\/$/, "")}${href(to)}`,
+      push: (to: To) => current.navigate(href(to)),
+      replace: (to: To) => current.navigate(href(to), { replace: true }),
+      go: (delta: number) => history.go(delta),
+    };
+    const render = () => root.render(
+      <StrictMode>
+        <MeiBoundary name={input.name} onError={(e) => current.reportError(e)} fallback={() => null}>
+          <PsoReactContext.Provider value={current.context}>
+            <Router location={current.location} navigator={navigator}>
+              <Routes><Route path={`${current.mountPath}/*`} element={<Root />} /></Routes>
+            </Router>
+          </PsoReactContext.Provider>
+        </MeiBoundary>
+      </StrictMode>,
+    );
+    render();
+    return { update(p) { current = p; render(); }, unmount() { root.unmount(); } };
+  }
+  return Object.freeze({ kind: "pso-mei-module" as const, framework: "react" as const, name: input.name, contract: input.contract, Root, mount, middlewares: Object.freeze([...(input.middlewares ?? [])]), routes: Object.freeze([...input.routes]) });
 }

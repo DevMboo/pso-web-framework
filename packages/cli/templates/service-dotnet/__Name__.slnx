@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/{{Name}}/{{Name}}.csproj" />
+  <Project Path="tests/{{Name}}.Tests/{{Name}}.Tests.csproj" />
+</Solution>

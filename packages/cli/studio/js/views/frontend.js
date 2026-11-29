@@ -1,5 +1,5 @@
 import { api } from "../api.js";
-import { el, icon, Badge, Button, DataTable, EmptyState, KeyValues, Panel, StatusIndicator, toast } from "../ui.js";
+import { el, icon, Badge, Button, CopyButton, DataTable, EmptyState, KeyValues, Panel, StatusIndicator, toast } from "../ui.js";
 import { Page, CommandHint, code } from "./common.js";
 
 const sev = (s) => (s === "error" ? "bad" : s === "warning" ? "warn" : "neutral");
@@ -17,12 +17,14 @@ export async function frontendView(ctx) {
   const errors = d.diagnostics.filter((x) => x.severity === "error").length, warnings = d.diagnostics.filter((x) => x.severity === "warning").length;
   const feis = d.projects.filter((p) => p.kind === "fei"), fei = feis[0], meis = d.projects.filter((p) => p.kind === "mei");
   const orch = d.graph.nodes.find((n) => n.kind === "orchestrator");
+  const FW = { react: "React", angular: "Angular", vue: "Vue" };
+  const fw = (p) => el("span", { class: "chip", title: `written with ${FW[p.framework] ?? p.framework}` }, FW[p.framework] ?? p.framework ?? "React");
   const dev = (p) => (p.devServerUp ? Badge("dev server up", "ok", `Something answers on port ${p.port}`) : Badge("not running", "neutral", `Nothing answers on port ${p.port}`));
 
   // 0.2.0: one relationship tree per shell; a MEI belongs to the shell it is built for
-  const shellTree = (fe) => el("li", {}, el("div", { class: "row wrap" }, icon("panels-top-left"), el("strong", {}, fe.name), el("span", { class: "mono muted" }, `:${fe.port}`), dev(fe), Badge(fe.auth === "none" ? "no authentication" : "authenticated", fe.auth === "none" ? "neutral" : "ok")),
+  const shellTree = (fe) => el("li", {}, el("div", { class: "row wrap" }, icon("panels-top-left"), el("strong", {}, fe.name), fw(fe), el("span", { class: "mono muted" }, `:${fe.port}`), dev(fe), Badge(fe.auth === "none" ? "no authentication" : "authenticated", fe.auth === "none" ? "neutral" : "ok")),
       el("ul", { class: "plain" },
-        ...meis.filter((m) => m.host === fe.name).map((m) => el("li", {}, el("div", { class: "row wrap" }, icon("box"), el("strong", {}, m.name), el("span", { class: "mono muted" }, `:${m.port}`), m.mount ? el("span", { class: "chip mono" }, m.mount) : Badge("not registered", "warn"), m.public ? Badge(Array.isArray(m.public) ? `public: ${m.public.join(", ")}` : "public", "neutral") : null, dev(m),
+        ...meis.filter((m) => m.host === fe.name).map((m) => el("li", {}, el("div", { class: "row wrap" }, icon("box"), el("strong", {}, m.name), fw(m), m.framework !== fe.framework ? Badge("cross-framework", "neutral", `${FW[m.framework]} microfrontend in a ${FW[fe.framework]} shell, mounted through the framework-neutral lifecycle`) : null, el("span", { class: "mono muted" }, `:${m.port}`), m.mount ? el("span", { class: "chip mono" }, m.mount) : Badge("not registered", "warn"), m.public ? Badge(Array.isArray(m.public) ? `public: ${m.public.join(", ")}` : "public", "neutral") : null, dev(m),
           m.scopes.length ? el("span", { class: "muted small" }, `scopes: ${m.scopes.join(", ")}`) : null))),
         orch ? el("li", {}, el("div", { class: "row wrap" }, icon("server"), el("strong", {}, orch.label), el("span", { class: "muted" }, "orchestrator: the only backend the browser reaches"))) : null));
   const orphans = meis.filter((m) => !feis.some((fe) => fe.name === m.host));
@@ -34,6 +36,8 @@ export async function frontendView(ctx) {
     ops.enabled ? operationsPanel(ctx, d, ops, (s) => relBox.replaceChildren(releasesPanel(s))) : null,
     relBox,
     Panel({ title: "Relationships", iconName: "network" }, tree),
+    Panel({ title: "New frontend project", iconName: "plus" }, el("p", { class: "muted small" }, "Shells and microfrontends can each use React (default), Angular or Vue, in any combination. A microfrontend uses its shell's framework unless you choose another."),
+      el("ul", { class: "plain stack" }, ...[["Shell (React)", "pso create fei <name>"], ["Shell (Angular)", "pso create fei <name> --framework angular"], ["Shell (Vue)", "pso create fei <name> --framework vue"], ["Microfrontend (the shell's framework)", "pso create mei <name> --register"], ["Microfrontend (another framework)", "pso create mei <name> --framework vue --register"]].map(([label, cmd]) => el("li", { class: "row wrap" }, el("strong", {}, label), CommandHint(cmd), CopyButton(() => cmd, "Copy"))))),
     Panel({ title: "Status", iconName: "activity" }, KeyValues([
       ["Validation", errors ? Badge(`${errors} error(s)`, "bad") : warnings ? Badge(`valid, ${warnings} warning(s)`, "warn") : Badge("valid", "ok")],
       ["Shells (FEI)", String(feis.length)], ["Microfrontends", String(meis.length)], ["Effective routes", String(d.routes.length)],

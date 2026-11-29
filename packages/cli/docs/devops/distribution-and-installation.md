@@ -136,7 +136,13 @@ OK  <root>  version 0.1.1  (quick check)
 
 $ pso update rollback --root <root>
 rolled back 0.1.1 -> 0.1.0
+
+$ pso update list --root <root>
+* 0.1.0
+  0.1.1  (previous)
 ```
+
+`pso update rollback` returns to the previous version. `pso update rollback --to <version>` activates any version that is still installed (`pso update list` shows them, `*` marks the active one). The target's files are checked against its recorded hashes before it is activated. A version that is not installed is refused (`NOT_INSTALLED`), and so is the active version (`ALREADY_ACTIVE`). Installation records are never edited by hand to choose a version.
 
 An update catalog is signed (Ed25519), expires, carries a rising `sequence` (an older catalog is refused as a replay) and lists packages by size and SHA-256. A forged, expired or replayed catalog, a package that does not match its catalog entry, and an unsigned or foreign offline package are all refused (covered by the framework's tests). Between versions nothing is overwritten: the new version is installed beside the old one, expected, and only then activated atomically.
 
@@ -156,7 +162,7 @@ A foreign file placed in the root is left alone (observed in an earlier installe
 ## 3. The Windows installer
 
 > [!NOTE]
-> The current release, PSO Web V2 `0.2.0-rc.8`, publishes its installer as an **experimental, Authenticode-unsigned** asset ([Downloads](/downloads/index)): an unencrypted developer distribution that bundles its private Node.js, needs no signer fingerprint, and installs silently only with the explicit acknowledgement `/VERYSILENT /SUPPRESSMSGBOXES /ACCEPTUNSIGNEDALPHA=1 /DIR=<folder>` (its `INSTALL.md`). Its Windows installation flow is not validated end to end; the portable ZIP is recommended. The encrypted, recipient-pinned flow below (`/SIGNER=`, Node.js on PATH) is the one of the historical `0.1.0-alpha.1` installer, kept as the reference for private encrypted releases.
+> The current release, PSO Web `0.3.0-rc.1`, publishes its installer as an **experimental, Authenticode-unsigned** asset ([Downloads](/downloads/index)): an unencrypted developer distribution that bundles its private Node.js, needs no signer fingerprint, and installs silently only with the explicit acknowledgement `/VERYSILENT /SUPPRESSMSGBOXES /ACCEPTUNSIGNEDALPHA=1 /DIR=<folder>` (its `INSTALL.md`). Its Windows installation flow is not validated end to end; the portable ZIP is recommended. The encrypted, recipient-pinned flow below (`/SIGNER=`, Node.js on PATH) is the one of the historical `0.1.0-alpha.1` installer, kept as the reference for private encrypted releases.
 
 ```bash
 pso dist installer --platform windows --package pso.psopkg --bootstrap pso-bootstrap.mjs --trust keys/release.public.pem --name PSO-Web-<version>-win-x64 --out inst

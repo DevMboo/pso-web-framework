@@ -1,0 +1,26 @@
+{
+  "name": "@pso/frontend-vue",
+  "version": "0.3.0",
+  "license": "Apache-2.0",
+  "author": "DevMboo",
+  "homepage": "https://devmboo.github.io/pso-web-docs/",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./dev": { "types": "./dist/dev.d.ts", "default": "./dist/dev.js" }
+  },
+  "dependencies": {
+    "@pso/frontend": "0.3.0",
+    "@pso/frontend-client": "0.3.0"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.46",
+    "vue-router": "^5.5.3",
+    "@module-federation/enhanced": "^2.9.3"
+  },
+  "files": ["dist", "!**/*.map", "NOTICE"],
+  "engines": { "node": ">=18" },
+  "description": "PSO Web framework: Vue bindings of the FEI/MEI ecosystem (application shell, microfrontend lifecycle and outlet, shared context)"
+}

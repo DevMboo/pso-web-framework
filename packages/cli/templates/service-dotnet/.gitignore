@@ -1,0 +1,5 @@
+bin/
+obj/
+.pso/
+*.user
+TestResults/

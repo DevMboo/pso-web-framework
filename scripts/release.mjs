@@ -15,7 +15,7 @@ const root = resolve(new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-
 const args = process.argv.slice(2);
 const cmd = args[0];
 const flag = (n) => { const i = args.indexOf(`--${n}`); return i < 0 ? undefined : args[i + 1] && !args[i + 1].startsWith("--") ? args[i + 1] : true; };
-const PACKAGES = ["core", "security", "dispatch", "http", "channels-client", "react-channels", "channels", "deploy", "frontend", "frontend-client", "frontend-react", "infra", "cli"];
+const PACKAGES = ["core", "security", "dispatch", "http", "channels-client", "react-channels", "channels", "deploy", "frontend", "frontend-client", "frontend-react", "frontend-angular", "frontend-vue", "infra", "cli"];
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 // npm is a JavaScript program next to node: it is run with the current Node binary, with an argument array and no shell (on
 // Windows `npm` is a batch wrapper, and starting it through a shell concatenates the arguments into one command string)

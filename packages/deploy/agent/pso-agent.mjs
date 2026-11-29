@@ -39,7 +39,7 @@ function verifyText(publicPem, text, signature) {
 
 // packages/deploy/src/protocol.ts
 var PROTOCOL_VERSIONS = [1];
-var AGENT_VERSION = "0.2.0";
+var AGENT_VERSION = "0.3.0";
 var ROLES = ["viewer", "operator", "deployer", "admin", "superadmin"];
 var roleRank = (r) => ROLES.indexOf(r);
 var OPERATIONS = {
@@ -1415,7 +1415,10 @@ import { copyFileSync, existsSync as existsSync6, mkdirSync as mkdirSync4, readF
 import { join as join5, resolve, sep } from "node:path";
 
 // packages/frontend/dist/contracts.js
-var CONTEXT_CONTRACT_VERSION = "1.0";
+var CONTEXT_CONTRACT_VERSION = "1.1";
+var FRONTEND_FRAMEWORKS = ["react", "angular", "vue"];
+var CONTEXT_CAPABILITIES_1_0 = ["user", "permissions", "locale", "tenant", "theme", "navigate", "api", "channels", "notifications", "correlation"];
+var CONTEXT_CAPABILITIES_1_1 = [...CONTEXT_CAPABILITIES_1_0, "lifecycle"];
 
 // packages/frontend/dist/validate.js
 function isSafeAppPath(p) {
@@ -1479,6 +1482,8 @@ function parseManifest(raw) {
     p.push(`"entry" must be a relative file inside the release`);
   if (!o.contract || typeof o.contract.context !== "string")
     p.push(`"contract.context" is missing`);
+  if (o.framework !== void 0 && !FRONTEND_FRAMEWORKS.includes(o.framework))
+    p.push(`"framework" must be one of ${FRONTEND_FRAMEWORKS.join(", ")}`);
   if (!Array.isArray(o.files) || o.files.length === 0)
     p.push(`"files" must list the release files with their hashes`);
   else
@@ -1510,6 +1515,9 @@ function checkRemoteCompatibility(m, expected, host = { contract: CONTEXT_CONTRA
   const c = contractCompatible(m.contract.context, host.contract);
   if (!c.ok)
     out2.push(c.reason);
+  const mc = /^(\d+)\.(\d+)$/.exec(m.contract.context);
+  if (c.ok && mc && Number(mc[1]) === 1 && Number(mc[2]) < 1 && (host.framework ?? "react") !== "react")
+    out2.push(`"${m.name}" ${m.version} uses context contract ${m.contract.context} (React components only): a ${host.framework} shell needs contract 1.1 or later`);
   for (const [dep, mine] of Object.entries(m.shared)) {
     const have = host.shared[dep];
     const range = /^\d/.test(mine) ? `^${mine}` : mine;
@@ -1571,8 +1579,9 @@ function validateSiteOptions(o) {
     out2.push("release id contains characters that are not allowed in a header");
   return out2;
 }
-function securityHeaders(tls, indent, connectSrc = []) {
-  const csp = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'${connectSrc.length ? " " + connectSrc.join(" ") : ""}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`;
+var CSP_NONCE_PLACEHOLDER = "__PSO_CSP_NONCE__";
+function securityHeaders(tls, indent, connectSrc = [], styleNonce = false) {
+  const csp = `default-src 'none'; script-src 'self'; style-src 'self'${styleNonce ? " 'nonce-$request_id'" : ""}; img-src 'self' data:; font-src 'self'; connect-src 'self'${connectSrc.length ? " " + connectSrc.join(" ") : ""}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`;
   return [
     `${indent}add_header X-Content-Type-Options "nosniff" always;`,
     `${indent}add_header Referrer-Policy "no-referrer" always;`,
@@ -1625,7 +1634,8 @@ function renderSiteLocations(o, indent = "    ") {
     const base = o.fei.base, b0 = base === "/" ? "" : base.replace(/\/$/, ""), cur = `${site}/fei/current`;
     const rel = o.release ? [`add_header X-PSO-Release "${o.release}" always;`] : [];
     loc(`location ^~ ${base}assets/`, [`alias ${site}/fei/assets/;`, IMMUTABLE, ...rel, ...H(i1), `try_files $uri =404;`]);
-    const spa = [`root ${cur};`, `rewrite ^ /index.html break;`, NOCACHE, ...rel, ...H(i1)];
+    const nonce = [`sub_filter_types text/html;`, `sub_filter_once off;`, `sub_filter '${CSP_NONCE_PLACEHOLDER}' '$request_id';`];
+    const spa = [`root ${cur};`, `rewrite ^ /index.html break;`, NOCACHE, ...rel, ...nonce, ...securityHeaders(o.tls, i1, o.connectSrc, true)];
     for (const r of o.fei.routes ?? [])
       loc(`location ~ "^${b0}${routeRegex(r)}$"`, spa);
     loc(`location ~* "^${b0}/([^/]+\\.(?:${STATIC_EXTENSIONS}))$"`, [`alias ${cur}/$1;`, NOCACHE, ...rel, ...H(i1)]);

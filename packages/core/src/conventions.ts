@@ -1,4 +1,9 @@
-export type Runtime = "node" | "spring-boot";
+import type { ServiceRuntime } from "./runtimes.ts";
+
+/** Every project runtime. Node and Spring Boot have a PSO placement convention (below); the others follow their framework's own (native-discovery.ts). */
+export type Runtime = ServiceRuntime;
+/** The runtimes whose file placement PSO defines. */
+export type ConventionRuntime = "node" | "spring-boot";
 export type NameStyle = "kebab" | "pascal";
 
 export interface KindSpec {
@@ -24,7 +29,7 @@ export const NAME_PATTERNS: Record<NameStyle, RegExp> = {
 };
 
 export interface RuntimeConvention {
-  runtime: Runtime;
+  runtime: ConventionRuntime;
   /** where discovery starts, relative to the project root */
   sourceRoot: string;
   nameStyle: NameStyle;
@@ -80,6 +85,6 @@ export const SPRING_CONVENTION: RuntimeConvention = {
   ],
 };
 
-export const CONVENTIONS: Record<Runtime, RuntimeConvention> = { node: NODE_CONVENTION, "spring-boot": SPRING_CONVENTION };
+export const CONVENTIONS: Record<ConventionRuntime, RuntimeConvention> = { node: NODE_CONVENTION, "spring-boot": SPRING_CONVENTION };
 
 export const SCHEMA_VERSION = 1;

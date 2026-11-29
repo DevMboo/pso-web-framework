@@ -1,3 +1,5 @@
+import { nativeDispatchEvent, nativeDispatchHandler } from "./runtimes/dispatch-make.ts";
+import { isNativeRuntime, type NativeRuntime } from "./runtimes/integrations.ts";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { NAME_PATTERNS, findWorkspaceRoot, loadWorkspace, type ServiceDecl } from "@pso/core";
@@ -462,11 +464,19 @@ export const MAKE_COMMANDS: Record<string, Command> = {
 
   "make:dispatch-event": {
     usage: "pso make:dispatch-event <event.name> [--service <name>] [--fields \"orderId:string,total:number,note?:string\"] [--key <field>] [--channel <name>] [--version 1] [--consume-only] [--module <dir>] [--dry-run] [--force] [--json]",
-    summary: "Declare a DISTRIBUTED PSO Dispatch event and its payload contract. Spring: dispatch/*.events.json and a payload record; orchestrator: src/dispatch/<module>/EVENTS.pso.ts and a schema. --consume-only declares an event another service publishes",
+    summary: "Declare a DISTRIBUTED PSO Dispatch event and its payload contract. Spring and the native runtimes: dispatch/*.events.json (Spring also gets a payload record); orchestrator: src/dispatch/<module>/EVENTS.pso.ts and a schema. --consume-only declares an event another service publishes",
     next: "`pso dispatch:validate`, then `pso make:dispatch-handler <event.name>` in the services that consume it",
     run(ctx) {
       const p = resolveProject(ctx);
       const spec = eventSpec(ctx);
+      if (isNativeRuntime(p.runtime)) {
+        const svc = declOf(ctx, p)?.name ?? p.root.split(/[\\/]/).pop()!;
+        const files = nativeDispatchEvent(p.root, p.runtime as NativeRuntime, svc, { name: spec.name, version: spec.version, channel: spec.channel, ...(spec.key ? { key: spec.key } : {}), consumeOnly: spec.consumeOnly, schema: schemaOf(spec.fields) });
+        const rows = writeFiles(p.root, files, { dryRun: dry(ctx), force: true });
+        emit(ctx, { dryRun: dry(ctx), event: spec.name, version: spec.version, channel: spec.channel, files: rows }, rows.map((r) => `${dry(ctx) ? "[dry-run] " : ""}${r.action.padEnd(10)} ${r.path}`).join("\n")
+          + (dry(ctx) ? "" : `\n\nnext: ${spec.consumeOnly ? `pso make:dispatch-handler ${spec.name} --service ${svc}` : `publish it with the service's Dispatch (or its transactional outbox); consumers declare it with --consume-only`}, then pso dispatch:validate`));
+        return 0;
+      }
       if (p.runtime === "spring-boot") {
         if (ctx.flags["module"] !== undefined) throw new CliError("--module applies to the orchestrator (src/dispatch/<module>/)", "A Spring service declares its events in src/main/resources/dispatch/*.events.json");
         return springDispatchEvent(ctx, p, spec);
@@ -478,13 +488,20 @@ export const MAKE_COMMANDS: Record<string, Command> = {
 
   "make:dispatch-handler": {
     usage: "pso make:dispatch-handler <event.name> [--service <name>] [--group <consumer-group>] [--module <dir>] [--dry-run] [--force] [--json]",
-    summary: "Generate a declared consumer of a PSO Dispatch event that this project already declares. Spring: a @PsoEventHandler component; orchestrator: a @DispatchConsumer class listed in EVENTS.pso.ts",
+    summary: "Generate a declared consumer of a PSO Dispatch event that this project already declares. Spring: a @PsoEventHandler component; orchestrator: a @DispatchConsumer class listed in EVENTS.pso.ts; ASP.NET Core, Laravel, FastAPI, Django: the runtime's own handler, registered",
     next: "`pso dispatch:validate` and `pso dispatch:consumers`",
     run(ctx) {
       const p = resolveProject(ctx);
       const name = ctx.positionals[0];
       if (!name) throw new CliError("Missing event name", "Example: pso make:dispatch-handler orders.placed --service billing");
       if (!EVENT_NAME.test(name)) throw new CliError(`Invalid event name "${name}"`, "Use the declared dotted name, e.g. orders.placed");
+      if (isNativeRuntime(p.runtime)) {
+        const svc = declOf(ctx, p)?.name ?? p.root.split(/[\\/]/).pop()!;
+        const group = str(ctx.flags["group"]);
+        const r = nativeDispatchHandler(p.root, p.runtime as NativeRuntime, svc, name, { ...(group ? { group } : {}), dryRun: dry(ctx), force: ctx.flags["force"] === true });
+        emit(ctx, { dryRun: dry(ctx), event: name, files: r.files, notes: r.notes }, [...r.files.map((f) => `${dry(ctx) ? "[dry-run] " : ""}${f}`), ...r.notes.map((n) => `next: ${n}`), dry(ctx) ? "" : "next: implement the handler (delivery is at least once: make it idempotent), then pso dispatch:validate"].filter(Boolean).join("\n"));
+        return 0;
+      }
       if (p.runtime === "spring-boot") {
         if (ctx.flags["module"] !== undefined) throw new CliError("--module applies to the orchestrator (src/dispatch/<module>/)");
         return springDispatchHandler(ctx, p, name);

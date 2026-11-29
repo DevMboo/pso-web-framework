@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>PSO Dispatch over RabbitMQ for ASP.NET Core services: wire-identical to the TypeScript, Java, PHP and Python transports.</Description>
+    <PackageId>Pso.Dispatch.RabbitMQ</PackageId>
+    <RootNamespace>Pso.Dispatch.RabbitMQ</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="RabbitMQ.Client" />
+    <ProjectReference Include="../Pso.AspNetCore/Pso.AspNetCore.csproj" />
+  </ItemGroup>
+</Project>

@@ -66,8 +66,15 @@ export function validateSiteOptions(o: SiteLocationsOptions): string[] {
   return out;
 }
 
-export function securityHeaders(tls: boolean | undefined, indent: string, connectSrc: readonly string[] = []): string[] {
-  const csp = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'${connectSrc.length ? " " + connectSrc.join(" ") : ""}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`;
+/**
+ * The placeholder the shell templates put in their entry page (`<meta name="pso-csp-nonce" content="__PSO_CSP_NONCE__">`). For the entry page
+ * only, nginx replaces it with a fresh per-response nonce (`$request_id`: 128 random bits) and allows exactly that nonce for styles. Angular
+ * reads it (CSP_NONCE) and puts it on the <style> elements of component styles, so normal Angular component styling works under a policy
+ * without 'unsafe-inline'. Scripts stay 'self' only: the nonce never authorizes a script.
+ */
+export const CSP_NONCE_PLACEHOLDER = "__PSO_CSP_NONCE__";
+export function securityHeaders(tls: boolean | undefined, indent: string, connectSrc: readonly string[] = [], styleNonce = false): string[] {
+  const csp = `default-src 'none'; script-src 'self'; style-src 'self'${styleNonce ? " 'nonce-$request_id'" : ""}; img-src 'self' data:; font-src 'self'; connect-src 'self'${connectSrc.length ? " " + connectSrc.join(" ") : ""}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`;
   return [
     `${indent}add_header X-Content-Type-Options "nosniff" always;`,
     `${indent}add_header Referrer-Policy "no-referrer" always;`,
@@ -123,7 +130,9 @@ export function renderSiteLocations(o: SiteLocationsOptions, indent = "    "): s
     // They are immutable, and a missing one is a 404 (never the entry page)
     loc(`location ^~ ${base}assets/`, [`alias ${site}/fei/assets/;`, IMMUTABLE, ...rel, ...H(i1), `try_files $uri =404;`]);
     // declared client routes win over the file rules: an identifier such as `acme.json` is a route when the application says so
-    const spa = [`root ${cur};`, `rewrite ^ /index.html break;`, NOCACHE, ...rel, ...H(i1)];
+    // the entry page carries the per-response style nonce (see CSP_NONCE_PLACEHOLDER)
+    const nonce = [`sub_filter_types text/html;`, `sub_filter_once off;`, `sub_filter '${CSP_NONCE_PLACEHOLDER}' '$request_id';`];
+    const spa = [`root ${cur};`, `rewrite ^ /index.html break;`, NOCACHE, ...rel, ...nonce, ...securityHeaders(o.tls, i1, o.connectSrc, true)];
     for (const r of o.fei.routes ?? []) loc(`location ~ "^${b0}${routeRegex(r)}$"`, spa);
     // a path is a FILE when its extension is a known static-asset one: served from the shell release if it exists, otherwise 404 (never the entry page)
     loc(`location ~* "^${b0}/([^/]+\\.(?:${STATIC_EXTENSIONS}))$"`, [`alias ${cur}/$1;`, NOCACHE, ...rel, ...H(i1)]);

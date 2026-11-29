@@ -1,4 +1,4 @@
-import { CONTEXT_CONTRACT_VERSION } from "./contracts.ts";
+import { CONTEXT_CONTRACT_VERSION, FRONTEND_FRAMEWORKS, type FrontendFramework } from "./contracts.ts";
 import { contractCompatible, satisfies, isSafeAppPath } from "./validate.ts";
 
 /**
@@ -14,6 +14,8 @@ export interface RemoteManifest {
   host: string;
   version: string;
   contract: { context: string };
+  /** the framework the MEI is written with (0.3+; a manifest without it is a React MEI) */
+  framework?: FrontendFramework;
   /** the federation entry, relative to the manifest's directory */
   entry: string;
   /** the module the MEI exposes to the host */
@@ -61,6 +63,7 @@ export function parseManifest(raw: unknown): { manifest?: RemoteManifest; proble
   if (!/^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$/.test(String(o.version))) p.push(`"version" is not a semantic version`);
   if (typeof o.entry === "string" && !FILE.test(o.entry)) p.push(`"entry" must be a relative file inside the release`);
   if (!o.contract || typeof o.contract.context !== "string") p.push(`"contract.context" is missing`);
+  if (o.framework !== undefined && !(FRONTEND_FRAMEWORKS as readonly string[]).includes(o.framework)) p.push(`"framework" must be one of ${FRONTEND_FRAMEWORKS.join(", ")}`);
   if (!Array.isArray(o.files) || o.files.length === 0) p.push(`"files" must list the release files with their hashes`);
   else for (const f of o.files) if (!f || typeof f.path !== "string" || !FILE.test(f.path) || !/^[0-9a-f]{64}$/.test(String(f.sha256)) || typeof f.size !== "number") { p.push(`invalid file entry ${JSON.stringify(f)?.slice(0, 80)}`); break; }
   if (Array.isArray(o.files) && typeof o.entry === "string" && !o.files.some((f) => f.path === o.entry)) p.push(`"entry" (${o.entry}) is not listed in "files": its integrity could not be verified`);
@@ -69,7 +72,7 @@ export function parseManifest(raw: unknown): { manifest?: RemoteManifest; proble
   return p.length ? { problems: p } : { manifest: o as RemoteManifest, problems: [] };
 }
 
-export interface HostCapabilities { contract: string; shared: Record<string, string> }
+export interface HostCapabilities { contract: string; shared: Record<string, string>; /** the framework of the host (default react) */ framework?: FrontendFramework }
 
 /** Everything the FEI checks before it loads a remote: name, host, contract and shared singletons. Returns human-readable reasons. */
 export function checkRemoteCompatibility(m: RemoteManifest, expected: { name: string; host: string }, host: HostCapabilities = { contract: CONTEXT_CONTRACT_VERSION, shared: {} }): string[] {
@@ -78,6 +81,9 @@ export function checkRemoteCompatibility(m: RemoteManifest, expected: { name: st
   if (m.host !== expected.host) out.push(`"${m.name}" ${m.version} was built for host "${m.host}", not "${expected.host}"`);
   const c = contractCompatible(m.contract.context, host.contract);
   if (!c.ok) out.push(c.reason);
+  // a contract 1.0 release is a React component only: hosts of another framework need the mount lifecycle of contract 1.1
+  const mc = /^(\d+)\.(\d+)$/.exec(m.contract.context);
+  if (c.ok && mc && Number(mc[1]) === 1 && Number(mc[2]) < 1 && (host.framework ?? "react") !== "react") out.push(`"${m.name}" ${m.version} uses context contract ${m.contract.context} (React components only): a ${host.framework} shell needs contract 1.1 or later`);
   for (const [dep, mine] of Object.entries(m.shared)) {
     const have = host.shared[dep];
     // the manifest records the version the MEI was built with; a singleton is shared when the major is the same and the host is not older

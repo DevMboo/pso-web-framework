@@ -2,7 +2,7 @@ import { X509Certificate } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
-import { servicePrefix, discover, loadWorkspace, topoOrder, resolveConfig, redact, envLayer, LAYERS, type ServiceDecl, type WorkspaceConfig } from "@pso/core";
+import { RUNTIMES, servicePrefix, discover, loadWorkspace, topoOrder, resolveConfig, redact, envLayer, LAYERS, type ServiceDecl, type WorkspaceConfig } from "@pso/core";
 import { SecurityConfigError, describeConfig, loadSecurityConfig } from "@pso/security";
 import { readRegistry, type RegistryEntry } from "./dev.ts";
 import { liveHealth } from "./commands-services.ts";
@@ -14,7 +14,8 @@ import { probe } from "./commands-dispatch.ts";
 import { analyzeOrchestrator, routeRows, serviceReferenceDiagnostics, type Analysis } from "./http-static.ts";
 import { connect } from "node:net";
 import { buildGraph } from "@pso/frontend/node";
-import { frontendReport } from "./commands-frontend.ts";
+import { CONTEXT_CONTRACT_VERSION } from "@pso/frontend";
+import { frontendFramework, frontendReport } from "./commands-frontend.ts";
 import { CONTRACT_FILE, buildContract, contractVersionOf } from "./frontend-contracts.ts";
 
 /** Everything here is READ-ONLY and derived from the workspace, the dev registry, live probes and log files. Nothing is simulated. */
@@ -134,7 +135,7 @@ export async function overview(root: string, ws: WorkspaceConfig) {
     workspace: ws.name,
     devSession: reg ? { pid: reg.pid } : null,
     services: rows.map(({ s, live, registry, verdict }) => ({
-      name: s.name, role: s.role ?? "service", runtime: s.runtime, port: s.port, prefix: s.runtime === "spring-boot" ? servicePrefix(s) : null, dependsOn: s.dependsOn ?? [], live, registry, health: verdict,
+      name: s.name, role: s.role ?? "service", runtime: s.runtime, runtimeLabel: `${RUNTIMES[s.runtime].framework} (${RUNTIMES[s.runtime].language})`, port: s.port, prefix: RUNTIMES[s.runtime].appliesPrefix ? servicePrefix(s) : null, dependsOn: s.dependsOn ?? [], live, registry, health: verdict,
     })),
   };
 }
@@ -172,7 +173,7 @@ export async function serviceDetail(root: string, ws: WorkspaceConfig, name: str
   const routes = routesOf(root, ws).filter((r) => r.service === s.name);
   const findings = securityCheck(root, ws).filter((f) => f.resource.startsWith(s.path)).map((f) => ({ id: f.id, severity: f.severity, message: scrub(f.message) }));
   return {
-    name: s.name, role: s.role ?? "service", runtime: s.runtime, path: s.path, host: "127.0.0.1", port: s.port, healthPath: s.health ?? null, database: s.db ?? null,
+    name: s.name, role: s.role ?? "service", runtime: s.runtime, runtimeLabel: `${RUNTIMES[s.runtime].framework} (${RUNTIMES[s.runtime].language})`, path: s.path, host: "127.0.0.1", port: s.port, healthPath: s.health ?? null, database: s.db ?? null,
     health: classify(live, registry), probe: live, registry: registry ? { state: registry.state, pid: registry.pid, error: registry.error ? scrub(String(registry.error)).slice(0, 300) : null } : null,
     dependsOn: s.dependsOn ?? [], dependents: ws.services.filter((x) => (x.dependsOn ?? []).includes(s.name)).map((x) => x.name),
     routes, resources, findings,
@@ -499,7 +500,7 @@ export async function frontendOf(root: string, ws: WorkspaceConfig) {
     enabled: true as const,
     fei: loaded.fei ? loaded.fei.project.name : null,
     feis: loaded.feis.map((x) => x.project.name),
-    projects: projects.map((p, i) => ({ name: p.name, kind: p.kind, path: p.path, port: p.port, devServerUp: up[i]!, ...(p.kind === "mei" ? (() => { const m = loaded.meis.find((x) => x.project.name === p.name); const shell = loaded.feis.find((x) => x.definition.name === m?.definition.host); return { host: m?.definition.host ?? null, scopes: m?.definition.security?.scopes ?? [], mount: shell?.definition.microfrontends.find((x) => x.name === p.name)?.path ?? null, public: shell?.definition.microfrontends.find((x) => x.name === p.name)?.public ?? false, contract: m?.definition.contract?.context ?? "1.0" }; })() : (() => { const shell = loaded.feis.find((x) => x.project.name === p.name); return { microfrontends: shell?.definition.microfrontends.length ?? 0, middlewares: shell?.definition.middlewares ?? [], auth: shell?.definition.security?.authentication ?? "jwt" }; })()) })),
+    projects: projects.map((p, i) => ({ name: p.name, kind: p.kind, path: p.path, port: p.port, framework: frontendFramework(root, p), devServerUp: up[i]!, ...(p.kind === "mei" ? (() => { const m = loaded.meis.find((x) => x.project.name === p.name); const shell = loaded.feis.find((x) => x.definition.name === m?.definition.host); return { host: m?.definition.host ?? null, scopes: m?.definition.security?.scopes ?? [], mount: shell?.definition.microfrontends.find((x) => x.name === p.name)?.path ?? null, public: shell?.definition.microfrontends.find((x) => x.name === p.name)?.public ?? false, contract: m?.definition.contract?.context ?? CONTEXT_CONTRACT_VERSION }; })() : (() => { const shell = loaded.feis.find((x) => x.project.name === p.name); return { microfrontends: shell?.definition.microfrontends.length ?? 0, middlewares: shell?.definition.middlewares ?? [], auth: shell?.definition.security?.authentication ?? "jwt" }; })()) })),
     graph: buildGraph(loaded),
     routes: eco.routes.map((r) => ({ app: r.app, path: r.path, owner: r.owner, page: r.page ?? null, redirect: r.redirect ?? null, scopes: r.scopes })),
     diagnostics: eco.diagnostics.map((d) => ({ code: d.code, severity: d.severity, message: scrub(d.message), ...(d.file ? { file: d.file } : {}), ...(d.hint ? { hint: d.hint } : {}) })),

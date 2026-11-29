@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pso-fastapi"
+version = "0.3.0"
+description = "PSO Web Framework integration for FastAPI: security, problems, observability, database and Dispatch in the ASGI lifecycle"
+readme = "README.md"
+license = "Apache-2.0"
+authors = [{ name = "DevMboo" }]
+requires-python = ">=3.12"
+dependencies = [
+  "pso-sdk==0.3.0",
+  "fastapi>=0.165.0,<0.166",
+  "sqlalchemy[asyncio]>=2.1.9,<2.2",
+  "asyncpg>=0.32.0,<0.33",
+  "uvicorn>=0.54.0,<0.55",
+]
+
+[project.urls]
+Homepage = "https://devmboo.github.io/pso-web-docs/"
+Source = "https://github.com/DevMboo/pso-web-framework"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pso_fastapi"]

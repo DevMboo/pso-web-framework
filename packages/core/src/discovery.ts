@@ -4,6 +4,7 @@ import { cmp, diag, type Diagnostic } from "./diagnostics.ts";
 import { CONVENTIONS, type KindSpec, type Runtime } from "./conventions.ts";
 import { conventionOf, detectNodeStructure, detectSpringStructure, matchesPath, type Structure } from "./structure.ts";
 import { walkFiles } from "./fswalk.ts";
+import { discoverNative, hasNativeConvention } from "./native-discovery.ts";
 
 export interface Resource {
   /** `${kind}:${id}` */
@@ -56,6 +57,11 @@ export function springBasePackageDir(javaRoot: string, files?: readonly string[]
  * PROJECT FOLLOWS (detected from its files, see structure.ts). Application modules are never imported or executed.
  */
 export function discover(projectRoot: string, runtime: Runtime, options: DiscoverOptions = {}): Discovery {
+  if (runtime !== "node" && runtime !== "spring-boot") {
+    if (!hasNativeConvention(runtime)) return { runtime, structure: "native", resources: [], diagnostics: [] };
+    const n = discoverNative(projectRoot, runtime);
+    return { runtime, structure: "native", resources: n.resources, diagnostics: n.diagnostics };
+  }
   const legacyConv = CONVENTIONS[runtime];
   const srcRoot = join(projectRoot, ...legacyConv.sourceRoot.split("/"));
   const diagnostics: Diagnostic[] = [];

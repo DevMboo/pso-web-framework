@@ -9,12 +9,13 @@ const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 /** Validates naming, duplicates and contract metadata of a project's discovered resources. */
 export function validateProject(projectRoot: string, d: Discovery): Diagnostic[] {
   const out: Diagnostic[] = [...d.diagnostics];
-  const conv = CONVENTIONS[d.runtime];
-  const pattern = NAME_PATTERNS[conv.nameStyle];
+  // a project that follows its framework's own conventions keeps that framework's naming: only duplicates and contracts are checked
+  const conv = d.runtime === "node" || d.runtime === "spring-boot" ? CONVENTIONS[d.runtime] : undefined;
+  const pattern = conv ? NAME_PATTERNS[conv.nameStyle] : undefined;
   const seen = new Map<string, string>();
 
   for (const r of d.resources) {
-    if (!pattern.test(r.id)) out.push(diag("error", "PSO_BAD_NAME", `"${r.id}" is not ${conv.nameStyle}-case`, r.file));
+    if (pattern && conv && !pattern.test(r.id)) out.push(diag("error", "PSO_BAD_NAME", `"${r.id}" is not ${conv.nameStyle}-case`, r.file));
     const prev = seen.get(r.key);
     if (prev) out.push(diag("error", "PSO_DUPLICATE_ID", `Duplicate ${r.kind} "${r.id}" (also declared in ${prev})`, r.file));
     else seen.set(r.key, r.file);

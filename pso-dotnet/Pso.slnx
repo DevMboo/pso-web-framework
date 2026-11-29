@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Pso.AspNetCore/Pso.AspNetCore.csproj" />
+    <Project Path="src/Pso.Dispatch.Redis/Pso.Dispatch.Redis.csproj" />
+    <Project Path="src/Pso.Dispatch.RabbitMQ/Pso.Dispatch.RabbitMQ.csproj" />
+    <Project Path="src/Pso.Dispatch.Kafka/Pso.Dispatch.Kafka.csproj" />
+    <Project Path="src/Pso.EntityFrameworkCore/Pso.EntityFrameworkCore.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Pso.Tests/Pso.Tests.csproj" />
+  </Folder>
+</Solution>

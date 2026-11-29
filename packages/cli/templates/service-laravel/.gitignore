@@ -1,0 +1,5 @@
+/vendor/
+/.pso/
+.env
+.phpunit.result.cache
+/storage/*.key

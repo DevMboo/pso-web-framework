@@ -61,6 +61,7 @@ public final class DispatchRuntime implements PsoDispatch {
     });
     private final Trust trust;
     private volatile String state = "new";
+    private volatile DispatchTracing tracing = DispatchTracing.NONE;
 
     public DispatchRuntime(Settings settings, DispatchAdapter adapter, Events.Registry registry, IdempotencyStore idem, ObjectMapper mapper) {
         this(settings, adapter, registry, idem, mapper, Trust.OFF);
@@ -90,6 +91,46 @@ public final class DispatchRuntime implements PsoDispatch {
 
     public Trust trust() {
         return trust;
+    }
+
+    /** Sets the W3C Trace Context integration (see {@link DispatchTracing}); {@link DispatchTracing#NONE} by default. */
+    public DispatchRuntime tracing(DispatchTracing tracing) {
+        this.tracing = tracing == null ? DispatchTracing.NONE : tracing;
+        return this;
+    }
+
+    public DispatchTracing tracing() {
+        return tracing;
+    }
+
+    /** Opens a span; a tracing failure never affects delivery. */
+    static DispatchTracing.Scope open(java.util.function.Supplier<DispatchTracing.Scope> s) {
+        try {
+            DispatchTracing.Scope scope = s.get();
+            return scope == null ? DispatchTracing.NO_SCOPE : scope;
+        } catch (RuntimeException | LinkageError e) {
+            return DispatchTracing.NO_SCOPE;
+        }
+    }
+
+    static void close(DispatchTracing.Scope scope, Throwable error) {
+        try {
+            if (error != null) {
+                scope.error(error);
+            }
+            scope.close();
+        } catch (RuntimeException | LinkageError e) {
+            // tracing never changes delivery
+        }
+    }
+
+    private Envelope.Trace currentTrace() {
+        try {
+            Envelope.Trace t = tracing.current();
+            return t == null ? null : Envelope.Trace.of(t.traceparent(), t.tracestate());
+        } catch (RuntimeException | LinkageError e) {
+            return null;
+        }
     }
 
     /** Messages refused because their publisher could not be authenticated (dead-lettered, never handled). */
@@ -199,7 +240,8 @@ public final class DispatchRuntime implements PsoDispatch {
             }
             key = cur == null || cur.isNull() ? null : cur.asText();
         }
-        Envelope env = Envelope.create(type, decl.version(), settings.source(), tree, in.correlationId(), in.causationId(), null, in.id());
+        // the context of the current span (the producer span of publish(), or the caller's span for the outbox): consumers continue it
+        Envelope env = Envelope.create(type, decl.version(), settings.source(), tree, in.correlationId(), in.causationId(), currentTrace(), in.id());
         if (env.bytes().length > settings.maxMessageBytes()) {
             throw new DispatchException("PSO_DISPATCH_ENVELOPE_TOO_LARGE", "event \"" + type + "\" exceeds " + settings.maxMessageBytes() + " bytes");
         }
@@ -208,17 +250,27 @@ public final class DispatchRuntime implements PsoDispatch {
 
     @Override
     public PublishResult publish(String type, Object payload, PublishInput in) {
-        Prepared p = prepare(type, payload, in);
+        Events.Decl decl = registry.get(type);
+        DispatchTracing.Scope span = open(() -> tracing.producer(type, decl == null ? "unknown" : decl.channel()));
+        RuntimeException error = null;
         try {
-            PublishResult r = adapter.publish(p.channel(), p.envelope(), new PublishOptions(p.key(), in.timeoutMillis(), signatureHeaders(p.channel(), p.envelope().bytes())));
-            published.incrementAndGet();
-            return r;
-        } catch (DispatchException e) {
-            publishFailed.incrementAndGet();
-            throw e;
+            Prepared p = prepare(type, payload, in); // inside the producer span: the envelope carries its context
+            try {
+                PublishResult r = adapter.publish(p.channel(), p.envelope(), new PublishOptions(p.key(), in.timeoutMillis(), signatureHeaders(p.channel(), p.envelope().bytes())));
+                published.incrementAndGet();
+                return r;
+            } catch (DispatchException e) {
+                publishFailed.incrementAndGet();
+                throw e;
+            } catch (RuntimeException e) {
+                publishFailed.incrementAndGet();
+                throw new DispatchException("PSO_DISPATCH_PUBLISH_FAILED", "publishing \"" + type + "\" failed (" + e.getClass().getSimpleName() + ")", e);
+            }
         } catch (RuntimeException e) {
-            publishFailed.incrementAndGet();
-            throw new DispatchException("PSO_DISPATCH_PUBLISH_FAILED", "publishing \"" + type + "\" failed (" + e.getClass().getSimpleName() + ")", e);
+            error = e;
+            throw e;
+        } finally {
+            close(span, error);
         }
     }
 
@@ -315,12 +367,21 @@ public final class DispatchRuntime implements PsoDispatch {
             while (attempt < max && !state.equals("stopped")) {
                 attempt++;
                 boolean ok = false;
+                final int n = attempt;
+                DispatchTracing.Scope span = open(() -> tracing.consumer(env, d.channel(), group, n)); // child of the publisher's span
+                Exception error = null;
                 try {
                     for (Reg h : mine) {
                         h.handler().handle(env.payload(), new ConsumeContext(env, attempt, group, verifiedSource));
                     }
                     ok = true;
                 } catch (Exception e) {
+                    error = e;
+                } finally {
+                    close(span, error); // the span covers the handler only, not the backoff that follows a failure
+                }
+                if (error != null) {
+                    Exception e = error;
                     last = e.getClass().getSimpleName();
                     failed.incrementAndGet();
                     LOG.warn("consumer failed: event={} id={} attempt={} error={}", env.type(), env.id(), attempt, last);

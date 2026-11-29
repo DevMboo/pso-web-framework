@@ -20,7 +20,7 @@ Every event on every provider is the same UTF-8 JSON document, serialized canoni
 | `occurredAt` | UTC timestamp |
 | `correlationId` | Carried across services; generated when absent |
 | `causationId` | Optional: the event that caused this one |
-| `trace` | Optional trace context field. It is carried, not exported (no OpenTelemetry integration) |
+| `trace` | Optional W3C Trace Context (`traceparent`, `tracestate`). Spring Boot (with `pso-observability-starter`), ASP.NET Core, Laravel, FastAPI and Django write the producer span's context and continue it in the consumer; the Node runtime carries a `trace` the application passes to `publish` and creates no Dispatch spans. See [Observability](/devops/observability) |
 | `contentType` | `application/json` |
 | `payload` | The event data |
 

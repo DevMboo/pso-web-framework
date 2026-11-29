@@ -1,4 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { isNativeRuntime } from "./runtimes/integrations.ts";
+import { nativeMakeFiles } from "./runtimes/generators.ts";
 import { basename, join } from "node:path";
 import { walkFiles, NAME_PATTERNS, CONVENTIONS, type Runtime } from "@pso/core";
 import { CliError } from "./fsx.ts";
@@ -34,6 +36,8 @@ export interface MakeOpts {
   response?: boolean;
   /** the project root, for checks against existing files (a repository needs its entity) */
   projectRoot?: string;
+  /** the Django application a kind belongs to (make:* --app) */
+  app?: string;
 }
 
 /**
@@ -53,6 +57,8 @@ export interface Generated {
 }
 
 export function makeFiles(runtime: Runtime, kind: string, rawName: string, projectRoot: string, opts: MakeOpts = {}): Generated {
+  // ASP.NET Core, Laravel, FastAPI, Django: each kind in the framework's own idiom and place (runtimes/generators.ts)
+  if (isNativeRuntime(runtime)) return { files: nativeMakeFiles(runtime, kind, rawName, projectRoot, { ...(opts.route ? { route: opts.route } : {}), ...(opts.app ? { app: opts.app } : {}) }) };
   const supported: readonly string[] = runtime === "node" ? NODE_MAKE : SPRING_MAKE;
   if (!supported.includes(kind)) throw new CliError(`Kind "${kind}" is not supported for runtime ${runtime}`, `Supported: ${supported.join(", ")}`);
   // the official structures place every kind by the project's convention; the 0.1 ones keep their own rules below

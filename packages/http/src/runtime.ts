@@ -162,7 +162,10 @@ export function inboundTls(env: NodeJS.ProcessEnv): { cert: Buffer; key: Buffer;
 }
 
 function serviceName(projectDir: string, env: NodeJS.ProcessEnv): string {
-  const raw = env["PSO_SERVICE"] ?? basename(projectDir);
+  // the project's own name: in a container the directory is /app, which says nothing (PSO_SERVICE, then package.json, then the directory)
+  let pkgName: string | undefined;
+  try { const n = (JSON.parse(readFileSync(join(projectDir, "package.json"), "utf8")) as { name?: unknown }).name; if (typeof n === "string" && n) pkgName = n.replace(/^@[^/]+\//, ""); } catch { /* no package.json */ }
+  const raw = env["PSO_SERVICE"] ?? pkgName ?? basename(projectDir);
   return raw.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "orchestrator";
 }
 

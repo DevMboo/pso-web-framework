@@ -43,7 +43,7 @@ export const MAX_ARGS: Readonly<Record<string, number>> = {
   "make:adapter": 1, "make:channel": 2, "make:config": 1, "make:contract": 2, "make:controller": 2, "make:dto": 2, "make:event": 1, "make:files": 1,
   "make:filter": 1, "make:guard": 2, "make:hook": 1, "make:listener": 1, "make:mapper": 2, "make:interceptor": 1, "make:decorator": 1, "make:entity": 1, "make:exception": 1, "make:client": 1, "make:request": 1, "make:response": 1, "make:crud": 1, "crud:bind": 1, "structure:inspect": 0, "make:middleware": 1, "make:migration": 1, "make:module": 1,
   "make:notifier": 1, "make:port": 1, "make:provider": 1, "make:repository": 1, "make:resource": 1, "make:route": 2, "make:service": 2,
-  "make:dispatch-event": 1, "make:dispatch-handler": 1,
+  "make:dispatch-event": 1, "make:dispatch-handler": 1, "make:app": 1,
   "migrate": 0, "repair": 0, "rollback": 0, "routes:inspect": 1, "routes:list": 0, "security:audit": 0, "security:check": 0, "security:keys": 0,
   "security:policy": 0, "security:rotate": 0, "security:validate": 0, "services:graph": 0, "services:health": 0, "services:inspect": 1, "services:list": 0,
   "services:register": 1, "services:unregister": 1, "setup": 0, "storage:enable": 1, "storage:validate": 0, "studio": 0, "test": 0,

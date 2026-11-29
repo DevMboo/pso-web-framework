@@ -3,6 +3,7 @@ import { INFRA_DIR, type InfraContract, type ResourceLimits } from "./contract.t
 import { envVarOf, localSecretPath, secretRef } from "./secrets.ts";
 import { managedIdentity, type ResolvedService, type Topology } from "./topology.ts";
 import { EDGE_INCLUDES, edgeImage } from "./edge.ts";
+import { RUNTIMES, SERVICE_RUNTIMES } from "@pso/core";
 
 /**
  * Every file the engine generates is rendered here, from the topology alone, deterministically: the same declarations always give the same
@@ -161,6 +162,9 @@ const q = (s: string): string => (s.startsWith(RAW) ? JSON.stringify(s.slice(RAW
  * The user a container runs as: its image's own unprivileged user by default; PSO_CONTAINER_USER (uid:gid) when the mounted keys and secret
  * files belong to another user, as operator-supplied material on a Linux host does (the remote deployment sets it to their owner, never root).
  */
+/** The one command of the redis-volume init container: a numeric <uid>:<gid> or nothing happens (exit 64). */
+export const REDIS_VOLUME_SCRIPT = "case \"$PSO_RUN_AS\" in *[!0-9:]*|:*|*:|*:*:*|0:*) ;; *:*) exec chown -- \"$PSO_RUN_AS\" /data ;; esac; echo 'PSO_CONTAINER_USER must be a numeric <uid>:<gid> other than root' >&2; exit 64";
+const REDIS_DATA_MOUNT = { type: "volume", source: "redis-data", target: "/data", volume: { nocopy: true } };
 const runAs = (def: string): string => `${RAW}\${PSO_CONTAINER_USER:-${def}}`;
 function yaml(v: Y, indent = 0): string[] {
   const pad = " ".repeat(indent);
@@ -178,12 +182,15 @@ const scalar = (v: Y): string => (typeof v === "string" ? q(v) : v === null ? "n
 // ---------------------------------------------------------------------------------------------------------------------------------
 // compose
 
-const DEFAULT_LIMITS: Record<string, ResourceLimits> = { "spring-boot": { memory: "768m", cpus: "1.0" }, node: { memory: "384m", cpus: "1.0" }, nginx: { memory: "128m", cpus: "0.5" }, postgres: { memory: "512m", cpus: "1.0" }, keycloak: { memory: "1g", cpus: "1.5" }, redis: { memory: "256m", cpus: "0.5" } };
+const DEFAULT_LIMITS: Record<string, ResourceLimits> = { ...Object.fromEntries(SERVICE_RUNTIMES.map((r) => [r, RUNTIMES[r].limits])), nginx: { memory: "128m", cpus: "0.5" }, postgres: { memory: "512m", cpus: "1.0" }, keycloak: { memory: "1g", cpus: "1.5" }, redis: { memory: "256m", cpus: "0.5" } };
 const up = (n: string) => n.toUpperCase().replace(/-/g, "_");
 const dbName = (s: string) => s.replace(/-/g, "_");
 const jwksTrusted = (issuer: string, jwks: string): string => { const a = new URL(issuer).hostname, b = new URL(jwks).hostname; return a === b ? "" : b; };
 
 export interface ComposeSecret { name: string; target: string }
+
+/** The Dispatch worker process of the runtimes whose web workers do not hold a broker connection. */
+const WORKER_COMMANDS: Readonly<Record<string, string[]>> = { laravel: ["php", "artisan", "pso:work"], django: ["python", "manage.py", "pso_worker"] };
 /**
  * The secrets one container receives as files under /run/secrets (never as variables in the compose file, never in an image): its database
  * password, the declared secrets it uses, the secret:// variables of the application and, for a Redis client, the Redis address.
@@ -273,12 +280,29 @@ export function renderCompose(t: Topology, c: InfraContract, mode: "stack" | "de
     // the password is read from its secret file at start and handed to redis-server on standard input: it is never in this file, in
     // the container's command line or in its environment
     const conf = ["bind 0.0.0.0", "port 6379", "protected-mode yes", "requirepass $(cat /run/secrets/REDIS_PASSWORD)", ...(t.redis.persistence ? ["appendonly yes", "dir /data"] : ["appendonly no", "save \"\""])];
+    if (t.redis.persistence) {
+      // Redis runs as the user that can read its secret file: the image's own user (999:1000), or on a remote host the owner of the
+      // operator's files (PSO_CONTAINER_USER). Both mounts are "nocopy": Docker would otherwise copy the image's /data ownership (999:1000)
+      // into the volume at EVERY mount while it is empty, undoing the ownership given here. A new volume is then root's (0:0, mode 755),
+      // and this one-shot container gives it to the user Redis runs as and exits. chown needs root: it holds CHOWN as
+      // its only capability, has no network, no secret and a read-only file system, and touches nothing but /data of this volume (not
+      // recursive: the files inside are Redis's own). The owner must be numeric <uid>:<gid>, so the value can never become a chown option.
+      services["redis-volume"] = {
+        image: t.images.redis, restart: "no", user: "0:0",
+        entrypoint: ["/bin/sh", "-c", REDIS_VOLUME_SCRIPT],
+        environment: { PSO_RUN_AS: runAs("999:1000") },
+        volumes: [REDIS_DATA_MOUNT], network_mode: "none",
+        read_only: true, cap_drop: ["ALL"], cap_add: ["CHOWN"], security_opt: ["no-new-privileges:true"], logging,
+        deploy: { resources: { limits: { memory: "16M", cpus: "0.10", pids: 8 } } },
+      };
+    }
     services["redis"] = {
       image: t.images.redis, restart: "unless-stopped", user: runAs("999:1000"),
+      ...(t.redis.persistence ? { depends_on: { "redis-volume": { condition: "service_completed_successfully" } } } : {}),
       // the configuration (with the password) is written to the container's memory-only /tmp, readable by its user only
       entrypoint: ["/bin/sh", "-c", `set -eu; umask 077; printf '%s\\n' ${conf.map((l) => `"${l.replace(/"/g, '\\"')}"`).join(" ")} > /tmp/redis.conf; exec redis-server /tmp/redis.conf`],
       secrets: [{ source: "redis-password", target: "REDIS_PASSWORD" }],
-      ...(t.redis.persistence ? { volumes: ["redis-data:/data"] } : {}), tmpfs: ["/tmp"],
+      ...(t.redis.persistence ? { volumes: [REDIS_DATA_MOUNT] } : {}), tmpfs: ["/tmp"],
       healthcheck: { test: ["CMD-SHELL", "REDISCLI_AUTH=\"$(cat /run/secrets/REDIS_PASSWORD)\" redis-cli -p 6379 ping | grep -q PONG"], interval: "5s", timeout: "3s", retries: 20 },
       networks: ["internal"], ...(deps ? { ports: [`127.0.0.1:${t.redis.port}:6379`] } : {}),
       deploy: lim("redis", t.redis.resources), logging, ...hardening,
@@ -304,18 +328,24 @@ export function renderCompose(t: Topology, c: InfraContract, mode: "stack" | "de
           if (u.mtls) { env[`PSO_UPSTREAM_${up(u.name)}_TLS_CERT_FILE`] = `${CONTAINER_CLIENT_TLS}/tls.crt`; env[`PSO_UPSTREAM_${up(u.name)}_TLS_KEY_FILE`] = `${CONTAINER_CLIENT_TLS}/tls.key`; }
         }
         if (t.services.some((x) => x.mtls)) vols.push(`${tlsSourceDir(t, `${s.name}-client`)}:${CONTAINER_CLIENT_TLS}:ro`);
-      } else {
+      } else if (s.runtime === "spring-boot") {
         Object.assign(env, { SERVER_SSL_CERTIFICATE: `file:${CONTAINER_TLS}/tls.crt`, SERVER_SSL_CERTIFICATE_PRIVATE_KEY: `file:${CONTAINER_TLS}/tls.key`, SPRING_PROFILES_ACTIVE: dev ? "local" : "prod" });
         // mutual TLS: the service accepts only clients with a certificate issued by the environment's authority (the orchestrator's)
         if (s.mtls) Object.assign(env, { SERVER_SSL_CLIENT_AUTH: "need", SERVER_SSL_TRUST_CERTIFICATE: `file:${CONTAINER_TLS}/ca.crt` });
         if (s.db) Object.assign(env, { DB_URL: `jdbc:postgresql://${s.name}-db:5432/${dbName(s.name)}`, DB_USER: dbName(s.name) });
+      } else {
+        // ASP.NET Core, Laravel, FastAPI, Django: the neutral PSO environment contract their development kits read (the same meaning as the
+        // Spring properties above: TLS and mutual TLS from the same files, the prefix the service applies itself, its own database)
+        Object.assign(env, { PSO_SERVICE_NAME: s.name, PSO_SERVICE_PREFIX: s.prefix || "/", PSO_TLS_CERT_FILE: `${CONTAINER_TLS}/tls.crt`, PSO_TLS_KEY_FILE: `${CONTAINER_TLS}/tls.key`, PSO_ENV: dev ? "development" : "production" });
+        if (s.mtls) Object.assign(env, { PSO_TLS_CLIENT_CA_FILE: `${CONTAINER_TLS}/ca.crt`, PSO_TLS_CLIENT_AUTH: "require" });
+        if (s.db) Object.assign(env, { PSO_DB_HOST: `${s.name}-db`, PSO_DB_PORT: "5432", PSO_DB_NAME: dbName(s.name), PSO_DB_USER: dbName(s.name) });
       }
       const sec = secretsOf(t, c, s);
       for (const x of sec) addSecret(x.name);
       // Spring reads the mounted secret files as configuration properties (configtree): the value never becomes an environment variable.
       // A Node service reads the files it is told about into its own variables when it starts (PSO_SECRET_FILES, @pso/http).
       if (sec.length && s.runtime === "spring-boot") env["SPRING_CONFIG_IMPORT"] = "optional:configtree:/run/secrets/";
-      if (sec.length && s.runtime === "node") env["PSO_SECRET_FILES"] = [...new Set(sec.map((x) => x.target))].sort().join(",");
+      if (sec.length && s.runtime !== "spring-boot") env["PSO_SECRET_FILES"] = [...new Set(sec.map((x) => x.target))].sort().join(",");
       const healthPath = s.decl.health ?? (isOrch ? "/health/ready" : "/actuator/health");
       const health = isOrch || s.runtime === "node"
         ? ["CMD", "node", "-e", `require('https').get({host:'127.0.0.1',port:${s.port},path:'${healthPath}',ca:require('fs').readFileSync('${CONTAINER_TLS}/ca.crt'),servername:'${s.name}'},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))`]
@@ -335,12 +365,28 @@ export function renderCompose(t: Topology, c: InfraContract, mode: "stack" | "de
         user: runAs(isOrch || s.runtime === "node" ? "1000:1000" : "10001:10001"),
         environment: env,
         ...(sec.length ? { secrets: sec.map((x) => ({ source: x.name, target: x.target })) } : {}),
-        volumes: vols, tmpfs: ["/tmp"], healthcheck: { test: health, interval: "10s", timeout: "5s", retries: 12, start_period: s.startPeriod ?? (s.runtime === "spring-boot" ? "60s" : "15s") },
+        volumes: vols, tmpfs: ["/tmp"], healthcheck: { test: health, interval: "10s", timeout: "5s", retries: 12, start_period: s.startPeriod ?? RUNTIMES[s.runtime].startPeriod },
         ...(Object.keys(dependsOn).length ? { depends_on: dependsOn } : {}),
         networks: isOrch ? ["internal", "edge"] : ["internal"],
         ...(dev && t.decl.publishServices === true ? { ports: [`127.0.0.1:${s.port}:${s.port}`] } : {}),
         stop_grace_period: "40s", deploy: { ...(s.replicas > 1 ? { replicas: s.replicas } : {}), ...lim(s.runtime, c.services?.[s.name]?.resources) }, logging, ...hardening,
       };
+      // Laravel and Django serve each request in a short-lived worker: their Dispatch consumers and transactional-outbox relay run in a
+      // separate long-running process of the same image (php artisan pso:work / python manage.py pso_worker), with the same environment
+      const worker = WORKER_COMMANDS[s.runtime];
+      if (worker && RUNTIMES[s.runtime].dispatchWorker && /^(true|1)$/i.test(s.environment["PSO_DISPATCH_ENABLED"] ?? "")) {
+        const web = services[s.name] as Record<string, Y>;
+        services[`${s.name}-worker`] = {
+          image: web["image"]!, restart: "unless-stopped", user: web["user"]!, command: worker, environment: env,
+          // the image's HEALTHCHECK probes the web server, which a worker does not run. A worker has no endpoint: it is healthy while its
+          // process (pso:work, pso_worker) is the container's main process; the restart policy replaces it when it exits. A check that
+          // exists (rather than a disabled one) is what every Compose version accepts for `up --wait`
+          healthcheck: { test: ["CMD-SHELL", "grep -aq pso /proc/1/cmdline"], interval: "15s", timeout: "3s", retries: 3, start_period: "20s" },
+          ...(sec.length ? { secrets: sec.map((x) => ({ source: x.name, target: x.target })) } : {}), volumes: vols, tmpfs: ["/tmp"],
+          depends_on: { [s.name]: { condition: "service_healthy" } }, networks: ["internal"], stop_grace_period: "40s",
+          deploy: lim(s.runtime, c.services?.[s.name]?.resources), logging, ...hardening,
+        };
+      }
     }
     for (const f of t.frontends) {
       services[f.name] = {
@@ -443,7 +489,9 @@ export function renderProcessEnv(t: Topology, c: InfraContract, s: ResolvedServi
     ...(jwksTrusted(idp.issuer, idp.jwksHost) ? [`PSO_JWT_JWKS_TRUSTED_HOSTS=${jwksTrusted(idp.issuer, idp.jwksHost)}`] : []),
     ...(idp.privateHostsHost.length ? [`PSO_JWT_JWKS_PRIVATE_HOSTS=${idp.privateHostsHost.join(",")}`, `PSO_SECURITY_JWT_PRIVATE_HOSTS=${idp.privateHostsHost.join(",")}`] : []),
     ...(idp.provider !== "external" && t.tlsSource === "pso-dev-ca" ? [`PSO_JWT_JWKS_CA_FILE=${paths.ca(t.env)}/ca.crt`, `PSO_SECURITY_JWT_CA_FILE=${paths.ca(t.env)}/ca.crt`] : []));
-  if (s.db) lines.push(`DB_URL=jdbc:postgresql://127.0.0.1:${dbPort(t, s.name)}/${dbName(s.name)}`, `DB_USER=${dbName(s.name)}`, `DB_PASSWORD=${secretRef(`db-${s.name}`)}`);
+  if (s.db && s.runtime === "spring-boot") lines.push(`DB_URL=jdbc:postgresql://127.0.0.1:${dbPort(t, s.name)}/${dbName(s.name)}`, `DB_USER=${dbName(s.name)}`, `DB_PASSWORD=${secretRef(`db-${s.name}`)}`);
+  else if (s.db) lines.push(`PSO_DB_HOST=127.0.0.1`, `PSO_DB_PORT=${dbPort(t, s.name)}`, `PSO_DB_NAME=${dbName(s.name)}`, `PSO_DB_USER=${dbName(s.name)}`, `PSO_DB_PASSWORD=${secretRef(`db-${s.name}`)}`);
+  if (s.runtime !== "spring-boot" && s.role !== "orchestrator") lines.push(`PSO_SERVICE_NAME=${s.name}`, `PSO_SERVICE_PREFIX=${s.prefix || "/"}`);
   for (const n of c.services?.[s.name]?.secrets ?? []) lines.push(`${up(n)}=${secretRef(n)}`);
   if (t.redis) for (const v of s.redisVariables) lines.push(`${v}=${t.redis.provider === "container" ? `redis://default:\${${secretRef("redis-password")}}@127.0.0.1:${t.redis.port}/0` : secretRef("redis-url")}`);
   for (const [k, v] of Object.entries(s.environment).sort(([a], [b]) => (a < b ? -1 : 1))) lines.push(`${k}=${v}`);

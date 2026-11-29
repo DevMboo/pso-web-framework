@@ -14,7 +14,7 @@ Only the current documentation version is published; `docs/versions.json` lists 
 ## An upgrade procedure
 
 1. **Commit** your current state so the upgrade is a reviewable diff.
-2. Update a portable installation with the trusted package of the new release (for rc.8: `pso update install --package <extracted-zip>\.pso-install\packages\0.2.0-rc.8.psopkg`, from the ZIP on [Downloads](/downloads/index)), or update and rebuild a framework checkout. Run `pso java:install` after changing releases if you use Spring services ([installation](/getting-started/installation)); the installed rc.8 CLI uses `com.pso:*:0.2.0-rc.8`, while this source checkout builds its own `0.1.0-SNAPSHOT` artifacts.
+2. Update a portable installation with the trusted package of the new release (for 0.3.0-rc.1: `pso update install --package <extracted-zip>\.pso-install\packages\0.3.0-rc.1.psopkg`, from the ZIP on [Downloads](/downloads/index)), or update and rebuild a framework checkout. Run `pso java:install` after changing releases if you use Spring services ([installation](/getting-started/installation)); the installed rc.8 CLI uses `com.pso:*:0.3.0-rc.1`, while this source checkout builds its own `0.1.0-SNAPSHOT` artifacts.
 3. `pso validate` and `pso config:validate`: new rules show up as diagnostics, not as run-time surprises.
 4. Preview changes to generated files with the generators' `--dry-run`, e.g. `pso docker:init --dry-run`. A differing file is reported as a conflict and never overwritten silently.
 5. Apply what you want by hand or with `--force` for files you never edited; review the diff.
@@ -39,7 +39,7 @@ Nothing below changes the behavior of existing code without you opting in, excep
 | Configuration | `logging.level` is a schema key; `PSO_LOG_FORMAT`/`PSO_LOG_COLOR` are variables | none |
 | Telemetry | OTLP export defaults to protobuf; exporter packages were updated | see [observability](/devops/observability) |
 
-## Edge protection and Channels origins (0.2.0-rc.8)
+## Edge protection and Channels origins (0.3.0-rc.1)
 
 From rc.7, after updating the CLI and running `pso java:install`:
 

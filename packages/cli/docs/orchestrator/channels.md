@@ -145,6 +145,19 @@ The event travels as the Dispatch event `channels.publish`; the service never kn
 
 For consuming durable events between services keep using `@PsoEventHandler` and `@DispatchConsumer`: Channels has no listener annotation of its own.
 
+### Publish from ASP.NET Core, Laravel, FastAPI and Django (0.3.0)
+
+The native SDKs publish the same message, as the same `channels.publish` Dispatch event, with the same refusals (`PSO_CHANNEL_INVALID_CHANNEL`, `PSO_CHANNEL_INVALID_EVENT`, `PSO_CHANNEL_INVALID_PAYLOAD`, `PSO_CHANNEL_PAYLOAD_TOO_LARGE`, `PSO_CHANNEL_TRANSPORT`). `pso channels:enable --service <name>` writes the `channels.events.json` contract next to the service's events and prints the call for its runtime. It refuses to run until the service has a Dispatch provider. The channel must list the service as a publisher: `pso make:channel <module> <name> --publisher <service>`.
+
+| Runtime | Durable (outbox, same transaction as the data) | Best effort (sent now) |
+|---|---|---|
+| ASP.NET Core | `outbox.AddChannelEvent(channels, "products", "product.updated", payload)` before `SaveChangesAsync` (inject `IPsoChannels` and `IPsoOutbox`) | `await channels.PublishAsync("products", "product.updated", payload)` |
+| Laravel | `$outbox->publishChannel('products', 'product.updated', $payload)` inside `DB::transaction()` | `app(Dispatcher::class)->publishChannel(...)` |
+| FastAPI | `await Outbox(session, dispatch).publish_channel("products", "product.updated", payload)` | `await dispatch.publish_channel(...)` |
+| Django | `outbox.publish_channel("products", "product.updated", payload)` inside `transaction.atomic()` | `pso_django.dispatch.publish_channel(...)` |
+
+A durable event is stored in the transactional outbox and relayed at least once. It is never downgraded to best effort. A best-effort event outside a transaction is sent at once, and lost if the broker is down. The native SDKs have no after-commit scheduling: inside a transaction, use the durable form.
+
 ## 4. Connect the browser
 
 ```typescript
@@ -307,7 +320,7 @@ The hub, registry, protocol, limits and configuration are unit tested with hosti
 | closed with `4401` after a few seconds | no `auth` frame (or `getToken` failed) | pass `getToken` to the client |
 | `PSO_CHANNEL_FORBIDDEN` for every resource | the generated access provider is closed | write `canSubscribe` |
 | the page never connects and the console shows a refused WebSocket | the page origin is not in `allowedOrigins`, or a relative `url` points at the page server instead of the orchestrator | list the origin; pass the orchestrator address (`wss://api.example.com/channels`) |
-| events from Spring never arrive | event not declared, Dispatch disabled, source not in `publishers` | `pso channels:enable`; enable Dispatch; list the service in `publishers` (refused events are logged as `channel event from dispatch dropped`) |
+| events from a service never arrive | event not declared, Dispatch disabled, source not in `publishers` | `pso channels:enable`; enable Dispatch; list the service in `publishers` (refused events are logged as `channel event from dispatch dropped`) |
 | events arrive on one instance only | `bus: local` with several instances | `bus: redis` |
 | `DURABLE` fails | no transaction or no outbox | `@Transactional` and `pso.dispatch.outbox.enabled=true` |
 

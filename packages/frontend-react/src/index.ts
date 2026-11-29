@@ -1,4 +1,6 @@
 export { usePsoContext, usePsoContextOptional, PsoReactContext, createNotificationStore, useNotificationQueue, buildContext, resolveText } from "./context.tsx";
+export { createFeiRuntime, createMeiOutlet, mountMei } from "@pso/frontend-client";
+export type { FeiRuntime, GateResult } from "@pso/frontend-client";
 export type { Notification, NotificationStore, ContextSources } from "./context.tsx";
 export { createMeiModule, MeiBoundary, renderRoutes } from "./mei.tsx";
 export type { MeiModule, MeiRouteNode, CreateMeiModuleInput } from "./mei.tsx";

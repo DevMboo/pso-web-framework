@@ -1,4 +1,9 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { RUNTIMES } from "@pso/core";
+import { isNativeRuntime } from "./runtimes/integrations.ts";
+import { nativeDispatchEnv } from "./runtimes/dispatch-native.ts";
+import { nativeDevCommand } from "./runtimes/lifecycle.ts";
+import type { ToolchainMode } from "./runtimes/toolchain.ts";
 import { createServer } from "node:net";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -68,6 +73,8 @@ export interface DevOptions {
   readyTimeoutMs?: number;
   healthIntervalMs?: number;
   install?: boolean;
+  /** where the tools of ASP.NET Core / Laravel / FastAPI / Django services come from (auto, native, docker) */
+  toolchain?: string;
   log?: (line: string) => void;
   /** the external environment (default: process.env); a test passes its own */
   env?: NodeJS.ProcessEnv;
@@ -89,7 +96,10 @@ export function devEnvironment(root: string, s: ServiceDecl, base: NodeJS.Proces
   if (e.sources.length) notes.push(`environment: ${describeSources(e)}`);
   if (e.overriddenByEnvironment.length) notes.push(`${e.overriddenByEnvironment.join(", ")} ${e.overriddenByEnvironment.length > 1 ? "come" : "comes"} from the environment of \`pso dev\`, which takes precedence over the service's files`);
   if (e.ignoredDeclared.length) notes.push(`${e.ignoredDeclared.join(", ")} in an environment file ${e.ignoredDeclared.length > 1 ? "are" : "is"} ignored: ${e.ignoredDeclared.length > 1 ? "they come" : "it comes"} from pso.workspace.json`);
+  // a native service's Dispatch declaration (dispatch/pso.dispatch.json) gives defaults: its own files and the environment still win
+  const dispatchDefaults = isNativeRuntime(s.runtime) ? nativeDispatchEnv(join(root, ...s.path.split("/"))) : {};
   const env: NodeJS.ProcessEnv = {
+    ...dispatchDefaults,
     ...e.env,
     PORT: String(s.port), HOST: "127.0.0.1", PSO_WORKSPACE: join(root, WORKSPACE_FILE), PSO_SERVICE: s.name,
     // `pso dev` is a local development session: Spring services get the "local" profile unless the developer chose another one
@@ -204,7 +214,7 @@ export async function startDev(opts: DevOptions): Promise<DevSession> {
   };
 
   for (const s of services) {
-    const e: RegistryEntry = { name: s.name, runtime: s.runtime, role: s.role ?? "service", url: `http://127.0.0.1:${s.port}`, health: s.health ?? "/actuator/health", port: s.port, pid: null, state: "REGISTERED", status: "UNKNOWN", lastCheck: null };
+    const e: RegistryEntry = { name: s.name, runtime: s.runtime, role: s.role ?? "service", url: `http://127.0.0.1:${s.port}`, health: s.health ?? RUNTIMES[s.runtime].health, port: s.port, pid: null, state: "REGISTERED", status: "UNKNOWN", lastCheck: null };
     entries.set(s.name, e);
     const dir = join(opts.root, ...s.path.split("/"));
     lc.register({
@@ -222,7 +232,6 @@ export async function startDev(opts: DevOptions): Promise<DevSession> {
         }
       },
       async start() {
-        const [cmd, ...args] = devCommand(s);
         const serviceIndex = [...names].indexOf(s.name);
         const color = devColor();
         // every service gets its own environment: its files, then the environment of this command, then what the workspace declares
@@ -239,6 +248,8 @@ export async function startDev(opts: DevOptions): Promise<DevSession> {
             if (pe.missing.length) throw new Error(`secret(s) ${pe.missing.join(", ")} are not provisioned for "${pe.env}": run pso infra:apply --env ${pe.env}`);
           }
         }
+        // ASP.NET Core, Laravel, FastAPI, Django: the framework's development server, natively or in the PSO toolchain image
+        const [cmd, ...args] = isNativeRuntime(s.runtime) && !s.dev?.command ? nativeDevCommand(s, dir, started.env, (opts.toolchain ?? "auto") as ToolchainMode).argv : devCommand(s);
         const child = spawn(cmd!, args, { cwd: dir, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"], env: started.env });
         procs.set(s.name, child);
         e.pid = child.pid ?? null;

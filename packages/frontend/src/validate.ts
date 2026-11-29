@@ -1,5 +1,5 @@
 import {
-  BUILTIN_MIDDLEWARES, CONTEXT_CONTRACT_VERSION, DEFAULT_FEI_PORT, DEFAULT_MEI_PORT, RESERVED_PATH_PREFIXES,
+  BUILTIN_MIDDLEWARES, CONTEXT_CONTRACT_VERSION, DEFAULT_FEI_PORT, FRONTEND_FRAMEWORKS, DEFAULT_MEI_PORT, RESERVED_PATH_PREFIXES,
   type FeiDefinition, type FrontendRoute, type FrontendRoutesDefinition, type MeiDefinition,
 } from "./contracts.ts";
 
@@ -26,6 +26,11 @@ export const SHELL_PATHS = ["/auth/callback", "/forbidden"] as const;
 const reserved = (p: string): string | undefined => RESERVED_PATH_PREFIXES.find((r) => p === r || p.startsWith(`${r}/`));
 const overlaps = (a: string, b: string): boolean => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
 
+const validFramework = (v: unknown): boolean => v === undefined || (FRONTEND_FRAMEWORKS as readonly unknown[]).includes(v);
+/** The framework a declaration uses (`react` when it does not say). */
+/** "a React", "an Angular", "a Vue" */
+export const withArticle = (fw: string): string => { const n = fw === "angular" ? "Angular" : fw === "vue" ? "Vue" : "React"; return `${n === "Angular" ? "an" : "a"} ${n}`; };
+export const frameworkOfDecl = (d: { framework?: string | undefined } | undefined): "react" | "angular" | "vue" => (d?.framework === "angular" || d?.framework === "vue" ? d.framework : "react");
 function validPort(v: unknown): boolean { return typeof v === "number" && Number.isInteger(v) && v >= 1024 && v <= 65535; }
 
 export function validateFei(raw: unknown, file = "FEI.pso.ts"): FrontendDiagnostic[] {
@@ -34,6 +39,7 @@ export function validateFei(raw: unknown, file = "FEI.pso.ts"): FrontendDiagnost
   if (!isObj(raw)) return [d("error", "PSO_FEI_SHAPE", "the FEI declaration must be an object: export default defineFEI({ ... })", file)];
   const f = raw as unknown as Partial<FeiDefinition> & Record<string, unknown>;
   if (typeof f.name !== "string" || !KEBAB.test(f.name) || !f.name.startsWith("fei-")) err("PSO_FEI_NAME", `"name" must be kebab-case and start with "fei-" (got ${JSON.stringify(f.name)})`, `Example: "fei-commerce"`);
+  if (!validFramework(f["framework"])) err("PSO_FEI_FRAMEWORK", `"framework" must be one of ${FRONTEND_FRAMEWORKS.join(", ")} (got ${JSON.stringify(f["framework"])})`, "Omit it for React");
   if (f.server !== undefined && (!isObj(f.server) || (f.server.port !== undefined && !validPort(f.server.port)))) err("PSO_FEI_PORT", `"server.port" must be an integer between 1024 and 65535`);
   if (!isObj(f.orchestrator) || typeof f.orchestrator.service !== "string" || !KEBAB.test(f.orchestrator.service)) err("PSO_FEI_ORCHESTRATOR", `"orchestrator.service" must name the PSO orchestrator of the workspace (kebab-case)`, "The frontend talks only to the orchestrator");
   else if (f.orchestrator.basePath !== undefined && (!isSafeAppPath(f.orchestrator.basePath) || f.orchestrator.basePath === "/")) err("PSO_FEI_BASEPATH", `"orchestrator.basePath" must be a same-origin path such as "/api"`, "The API client never accepts an absolute URL");
@@ -122,6 +128,7 @@ export function validateMei(raw: unknown, file = "MEI.pso.ts"): FrontendDiagnost
   const m = raw as Partial<MeiDefinition> & Record<string, unknown>;
   if (typeof m.name !== "string" || !KEBAB.test(m.name) || !m.name.startsWith("mei-")) err("PSO_MEI_NAME", `"name" must be kebab-case and start with "mei-" (got ${JSON.stringify(m.name)})`, `Example: "mei-customers"`);
   if (typeof m.host !== "string" || !KEBAB.test(m.host) || !m.host.startsWith("fei-")) err("PSO_MEI_HOST", `"host" must name the FEI this MEI is built for (kebab-case, starts with "fei-"; got ${JSON.stringify(m.host)})`);
+  if (!validFramework(m["framework"])) err("PSO_MEI_FRAMEWORK", `"framework" must be one of ${FRONTEND_FRAMEWORKS.join(", ")} (got ${JSON.stringify(m["framework"])})`, "Omit it for React");
   if (m.server !== undefined && (!isObj(m.server) || (m.server.port !== undefined && !validPort(m.server.port)))) err("PSO_MEI_PORT", `"server.port" must be an integer between 1024 and 65535`);
   if (!isObj(m.orchestrator) || typeof m.orchestrator.service !== "string" || !KEBAB.test(m.orchestrator.service)) err("PSO_MEI_ORCHESTRATOR", `"orchestrator.service" must name the PSO orchestrator (kebab-case)`, "A MEI never talks to a microservice directly");
   if (m.expose !== undefined) {
@@ -199,6 +206,11 @@ export function validateRelationships(fei: { file: string; definition: FeiDefini
     if (def.orchestrator.service !== fei.definition.orchestrator.service) out.push(d("error", "PSO_MEI_ORCHESTRATOR_MISMATCH", `${def.name} (${mei.file}) uses orchestrator "${def.orchestrator.service}" but its host uses "${fei.definition.orchestrator.service}": all frontends of an ecosystem share one orchestrator`, mei.file));
     const cc = contractCompatible(def.contract?.context ?? CONTEXT_CONTRACT_VERSION);
     if (!cc.ok) out.push(d("error", "PSO_MEI_CONTRACT_INCOMPATIBLE", `${def.name} (${mei.file}): ${cc.reason}`, mei.file));
+    // contract 1.0 MEIs are React components only: a host of another framework needs the mount lifecycle of 1.1
+    const hostFw = frameworkOfDecl(fei.definition), meiFw = frameworkOfDecl(def);
+    const pc = parseContract(def.contract?.context ?? CONTEXT_CONTRACT_VERSION);
+    if (pc && pc.major === 1 && pc.minor < 1 && (hostFw !== "react" || meiFw !== "react")) out.push(d("error", "PSO_MEI_CONTRACT_LIFECYCLE", `${def.name} (${meiFw}) declares context contract ${def.contract?.context}, which has no framework-neutral lifecycle: it cannot run in the ${hostFw} shell ${fei.definition.name}`, mei.file, "Remove contract.context (the current contract is used) or set it to \"1.1\""));
+    if (hostFw !== meiFw) out.push(d("info", "PSO_MEI_CROSS_FRAMEWORK", `${def.name} is ${withArticle(meiFw)} microfrontend in the ${hostFw} shell ${fei.definition.name}: it runs with its own ${meiFw} runtime, mounted through the framework-neutral lifecycle`, mei.file));
     const need = reg.m.scopes ?? [], has = new Set(def.security?.scopes ?? []);
     for (const s of need) if (def.security?.scopes && !has.has(s)) out.push(d("error", "PSO_MEI_SCOPE_MISMATCH", `${fei.file} microfrontends[${reg.i}] requires scope "${s}" to enter ${def.name}, but ${def.name} does not declare it in security.scopes`, fei.file, `Add "${s}" to security.scopes of ${def.name} or remove it from the FEI entry`));
     for (const s of def.security?.scopes ?? []) if (!need.includes(s)) out.push(d("info", "PSO_MEI_SCOPE_NOT_GATED", `${def.name} uses scope "${s}" but ${fei.file} does not require it to enter "${reg.m.path}": the navigation will not hide the MEI from users without it (the orchestrator still enforces it)`, mei.file));
@@ -241,7 +253,7 @@ export function validateRoutes(raw: unknown, file = "ROUTES.pso.ts", options: { 
       const kinds = ["page", "redirect"].filter((k) => r[k] !== undefined);
       if (kinds.length === 0 && !Array.isArray(r["children"])) out.push(d("error", "PSO_ROUTE_EMPTY", `${here} ("${path}") needs a "page", a "redirect" or "children"`, file));
       if (kinds.length === 2) out.push(d("error", "PSO_ROUTE_AMBIGUOUS", `${here} ("${path}") has both "page" and "redirect"`, file));
-      for (const k of ["page", "layout"] as const) if (r[k] !== undefined && (typeof r[k] !== "string" || !/^\.\/(?!.*\.\.)[A-Za-z0-9_./\-[\]]+\.(tsx|ts|jsx|js)$/.test(r[k] as string))) out.push(d("error", "PSO_ROUTE_FILE", `${here} ("${path}"): "${k}" must be a project-relative file like "./src/pages/Home.tsx" (got ${JSON.stringify(r[k])})`, file, "No \"..\" and no absolute paths: a route can only point inside its own project"));
+      for (const k of ["page", "layout"] as const) if (r[k] !== undefined && (typeof r[k] !== "string" || !/^\.\/(?!.*\.\.)[A-Za-z0-9_./\-[\]]+\.(tsx|ts|jsx|js|vue)$/.test(r[k] as string))) out.push(d("error", "PSO_ROUTE_FILE", `${here} ("${path}"): "${k}" must be a project-relative file like "./src/pages/Home.tsx" (React), "./src/pages/home.page.ts" (Angular) or "./src/pages/HomePage.vue" (Vue) (got ${JSON.stringify(r[k])})`, file, "No \"..\" and no absolute paths: a route can only point inside its own project"));
       if (r["redirect"] !== undefined && !isSafeAppPath(r["redirect"])) out.push(d("error", "PSO_ROUTE_REDIRECT", `${here} ("${path}"): "redirect" must be a path inside the application`, file));
       if (r["scopes"] !== undefined && (!Array.isArray(r["scopes"]) || !r["scopes"].every((s) => typeof s === "string" && SCOPE.test(s)))) out.push(d("error", "PSO_ROUTE_SCOPES", `${here} ("${path}"): "scopes" must be a list of scope names`, file));
       if (r["public"] !== undefined) {

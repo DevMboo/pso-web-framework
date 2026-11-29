@@ -7,7 +7,7 @@ import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
 import { generateKeyPair, packStage, fingerprintOf, type PackageMeta, type TrustedKey } from "../src/psopkg.ts";
 import { InstallError, installPackage, integrityCheck, repair, uninstall, installState, loadTrust } from "../src/install.ts";
-import { signCatalog, verifyCatalog, checkForUpdate, installUpdate, rollback, recoverInterrupted, compareVersions, UpdateError, type CatalogBody, type Release } from "../src/update.ts";
+import { signCatalog, verifyCatalog, checkForUpdate, installUpdate, rollback, installedVersions, recoverInterrupted, compareVersions, UpdateError, type CatalogBody, type Release } from "../src/update.ts";
 import { pso } from "./helpers.ts";
 
 const dirs: string[] = [];
@@ -145,6 +145,21 @@ test("update: signed catalog, channels, side-by-side install, atomic activation,
   assert.equal(await errAsync(() => installUpdate(root2, { channel: "stable", packageFile: build(pk, "0.9.0") })), "NO_UPDATE", "no downgrade by accident");
   assert.equal((await installUpdate(root2, { channel: "stable", packageFile: build(pk, "0.9.0"), allowDowngrade: true })).to, "0.9.0", "unless explicitly allowed");
   assert.equal(err(() => rollback(freshRootWith(pk))), "NO_PREVIOUS");
+});
+test("update rollback --to: any installed version, verified first; a version that is not installed is refused", async () => {
+  const pk = tmp(), root = freshRoot();
+  installPackage({ root, packageFile: build(pk, "1.0.0"), trustedKeys: trust });
+  await installUpdate(root, { channel: "stable", packageFile: build(pk, "1.1.0") });
+  await installUpdate(root, { channel: "stable", packageFile: build(pk, "1.2.0") });
+  assert.deepEqual(installedVersions(root), { current: "1.2.0", previous: "1.1.0", versions: ["1.0.0", "1.1.0", "1.2.0"] });
+  const r = rollback(root, "1.0.0"); // not the previous one: an explicitly selected installed version
+  assert.deepEqual([r.from, r.to], ["1.2.0", "1.0.0"]);
+  assert.deepEqual([installState(root).current, installState(root).previous], ["1.0.0", "1.2.0"], "the version that was active becomes the previous one");
+  assert.equal(err(() => rollback(root, "0.9.0")), "NOT_INSTALLED");
+  assert.equal(err(() => rollback(root, "1.0.0")), "ALREADY_ACTIVE");
+  rmSync(join(root, "versions", "1.1.0", "cli", "bin", "pso.js"));
+  assert.equal(err(() => rollback(root, "1.1.0")), "PREVIOUS_DAMAGED", "a damaged target is refused before any switch");
+  assert.equal(installState(root).current, "1.0.0");
 });
 const freshRootWith = (pk: string): string => { const r = freshRoot(); installPackage({ root: r, packageFile: build(pk, "1.0.0"), trustedKeys: trust }); return r; };
 

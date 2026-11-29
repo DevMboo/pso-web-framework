@@ -7,6 +7,7 @@ export * from "./validate.ts";
 export * from "./graph.ts";
 export * from "./manifest.ts";
 export * from "./lifecycle.ts";
+export * from "./runtimes.ts";
 export * from "./workspace.ts";
 export * from "./layout.ts";
 export * from "./config.ts";

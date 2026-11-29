@@ -4,5 +4,6 @@ import { defineFrontendRoutes } from "@pso/frontend";
 export default defineFrontendRoutes({
   routes: [
     { path: "/", page: "./src/pages/Home.tsx", title: "{{Domain}}" },
+    { path: "/:id", page: "./src/pages/Detail.tsx", title: "{{Domain}} details" },
   ],
 });

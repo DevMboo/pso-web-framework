@@ -1,0 +1,140 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { BackendRuntime } from "@pso/core";
+import type { Vars } from "../templates.ts";
+import { pascal } from "../templates.ts";
+import type { Ecosystem } from "./sdk.ts";
+import { PSO_SDK_VERSION } from "./sdk.ts";
+
+/**
+ * What PSO knows about each non-Spring backend runtime: its template, the tools and commands of its ecosystem, its production server and,
+ * for the request-per-process frameworks, its Dispatch worker. Spring Boot keeps its own, older code paths (Maven, the layered structure);
+ * Node is the orchestrator. Every command dispatches on the runtime registered for the service in pso.workspace.json.
+ */
+export type NativeRuntime = Exclude<BackendRuntime, "spring-boot">;
+
+export interface CreateInput { name: string; port: number; prefix: string; dbname: string; crud: boolean }
+
+export interface RuntimeIntegration {
+  runtime: NativeRuntime;
+  label: string;
+  ecosystem: Ecosystem;
+  template: string;
+  vars(i: CreateInput): Vars;
+  /** files of the reference CRUD (left out with --template empty) */
+  crudFiles(i: CreateInput): (rel: string) => boolean;
+  /** resolves and writes the lock file (run once at creation, and by `pso build` when it is missing) */
+  lock: string[][];
+  /** installs the locked dependencies */
+  install: string[][];
+  /** compiles / packages */
+  build: string[][];
+  test: string[][];
+  /** the development server (with reload), on `port` */
+  dev(port: number): string[];
+  /** a Dispatch worker process, for the frameworks whose web workers do not hold a broker connection */
+  worker?: string[];
+  /** where `pso make:migration <name>` puts its file, or the command that creates it */
+  migration(projectDir: string, name: string): { argv?: string[]; files?: Record<string, string> };
+  /** the production image's user (matches the Dockerfile of the template) */
+  containerUser: string;
+  /** the health check command run inside the container */
+  healthcheck(port: number, mtls: boolean, healthPath: string): string[];
+}
+
+const curlHealth = (port: number, mtls: boolean, path: string): string[] =>
+  ["CMD-SHELL", `curl -fsS --cacert /run/pso/tls/ca.crt ${mtls ? "--cert /run/pso/tls/tls.crt --key /run/pso/tls/tls.key " : ""}--resolve "$PSO_SERVICE_NAME:${port}:127.0.0.1" "https://$PSO_SERVICE_NAME:${port}${path}" >/dev/null || exit 1`];
+
+const stamp = (): string => new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+
+export const INTEGRATIONS: Readonly<Record<NativeRuntime, RuntimeIntegration>> = {
+  dotnet: {
+    runtime: "dotnet", label: "ASP.NET Core (.NET 10 LTS)", ecosystem: "nuget", template: "service-dotnet",
+    vars: (i) => ({ name: i.name, Name: pascal(i.name), port: i.port, prefix: i.prefix, dbname: i.dbname, psoVersion: PSO_SDK_VERSION }),
+    crudFiles: () => (rel) => /Controllers\/ProductsController\.cs$|Contracts\/ProductContracts\.cs$|Domain\/Product\.cs$|Services\/ProductService\.cs$|ProductsApiTests\.cs$|Data\/Migrations\//.test(rel),
+    lock: [["dotnet", "restore", "--force-evaluate"]],
+    install: [["dotnet", "tool", "restore"], ["dotnet", "restore"]],
+    build: [["dotnet", "build", "-c", "Release", "--no-restore", "-nologo", "-v", "q"]],
+    test: [["dotnet", "test", "-c", "Release"]],
+    dev: () => ["dotnet", "watch", "run", "--non-interactive"],
+    migration: (dir, name) => {
+      const project = readdirProject(dir);
+      return { argv: ["dotnet", "ef", "migrations", "add", pascal(name), "--project", `src/${project}`, "--output-dir", "Data/Migrations"] };
+    },
+    containerUser: "1654:1654",
+    healthcheck: (p, m, h) => curlHealth(p, m, h),
+  },
+  laravel: {
+    runtime: "laravel", label: "Laravel 13 (PHP 8.4)", ecosystem: "composer", template: "service-laravel",
+    vars: (i) => ({ name: i.name, port: i.port, prefix: i.prefix, dbname: i.dbname, psoVersion: PSO_SDK_VERSION }),
+    crudFiles: () => (rel) => /ProductController\.php$|ProductRequest\.php$|ProductResource\.php$|Models\/Product\.php$|ProductService\.php$|create_products_table\.php$|ProductApiTest\.php$/.test(rel),
+    lock: [["composer", "update", "--no-install", "--no-interaction", "--no-progress", "--no-scripts"]],
+    install: [["composer", "install", "--no-interaction", "--no-progress"]],
+    build: [["composer", "install", "--no-dev", "--dry-run", "--no-interaction"], ["php", "artisan", "route:list", "--json"]],
+    test: [["php", "vendor/bin/phpunit"]],
+    dev: (port) => ["php", "artisan", "serve", "--host=0.0.0.0", `--port=${port}`],
+    worker: ["php", "artisan", "pso:work"],
+    migration: (_dir, name) => ({ files: { [`database/migrations/${laravelStamp()}_${name.replace(/-/g, "_")}.php`]: laravelMigration(name) } }),
+    containerUser: "10001:10001",
+    healthcheck: (p, m, h) => curlHealth(p, m, h),
+  },
+  fastapi: {
+    runtime: "fastapi", label: "FastAPI (Python 3.13)", ecosystem: "python", template: "service-fastapi",
+    vars: (i) => ({ name: i.name, port: i.port, prefix: i.prefix, dbname: i.dbname, psoVersion: PSO_SDK_VERSION }),
+    crudFiles: () => (rel) => /routers\/products\.py$|schemas\/product\.py$|models\/product\.py$|services\/product_service\.py$|0001_create_products\.py$|test_products\.py$/.test(rel),
+    lock: [["uv", "lock"]],
+    install: [["uv", "sync", "--locked"]],
+    build: [["uv", "sync", "--locked"], ["uv", "run", "python", "-m", "compileall", "-q", "app"]],
+    test: [["uv", "run", "pytest", "-q"]],
+    dev: (port) => ["uv", "run", "uvicorn", "app.main:app", "--reload", "--host", "0.0.0.0", "--port", String(port)],
+    migration: (_dir, name) => ({ argv: ["uv", "run", "alembic", "revision", "-m", name.replace(/-/g, " "), `--rev-id=${stamp()}`] }),
+    containerUser: "10001:10001",
+    healthcheck: (p, m, h) => curlHealth(p, m, h),
+  },
+  django: {
+    runtime: "django", label: "Django 5.2 LTS (Python 3.13)", ecosystem: "python", template: "service-django",
+    vars: (i) => ({ name: i.name, port: i.port, prefix: i.prefix, dbname: i.dbname, psoVersion: PSO_SDK_VERSION }),
+    crudFiles: () => (rel) => /^products\//.test(rel),
+    lock: [["uv", "lock"]],
+    install: [["uv", "sync", "--locked"]],
+    build: [["uv", "sync", "--locked"], ["uv", "run", "python", "manage.py", "check", "--deploy", "--fail-level", "ERROR", "--settings", "config.test_settings"]],
+    test: [["uv", "run", "pytest", "-q"]],
+    dev: (port) => ["uv", "run", "python", "manage.py", "runserver", `0.0.0.0:${port}`],
+    worker: ["python", "manage.py", "pso_worker"],
+    migration: (_dir, name) => ({ argv: ["uv", "run", "python", "manage.py", "makemigrations", "--name", name.replace(/-/g, "_")] }),
+    containerUser: "10001:10001",
+    healthcheck: (p, m, h) => curlHealth(p, m, h),
+  },
+};
+
+export const isNativeRuntime = (r: string): r is NativeRuntime => r in INTEGRATIONS;
+export const integrationOf = (r: NativeRuntime): RuntimeIntegration => INTEGRATIONS[r];
+
+/** The application project of a .NET service: the first project of its solution under src/. */
+function readdirProject(dir: string): string {
+  const slnx = existsSync(dir) ? readdirSync(dir).find((f) => f.endsWith(".slnx")) : undefined;
+  const m = slnx ? /src\/([A-Za-z0-9_.]+)\//.exec(readFileSync(join(dir, slnx), "utf8")) : null;
+  return m?.[1] ?? pascal(dirName(dir));
+}
+const dirName = (dir: string): string => dir.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? dir;
+const laravelStamp = (): string => { const s = stamp(); return `${s.slice(0, 4)}_${s.slice(4, 6)}_${s.slice(6, 8)}_${s.slice(8, 14)}`; };
+
+function laravelMigration(name: string): string {
+  return `<?php
+
+use Illuminate\\Database\\Migrations\\Migration;
+use Illuminate\\Database\\Schema\\Blueprint;
+use Illuminate\\Support\\Facades\\Schema;
+
+// ${name.replace(/-/g, " ")}. Migrations are append-only: never edit an applied one, add a new one.
+return new class () extends Migration {
+    public function up(): void
+    {
+    }
+
+    public function down(): void
+    {
+    }
+};
+`;
+}

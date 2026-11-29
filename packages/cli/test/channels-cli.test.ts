@@ -1,7 +1,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { exportSPKI, generateKeyPair, SignJWT } from "jose";
 import WebSocket from "ws";
@@ -173,4 +173,32 @@ test("channels:enable connects the orchestrator and a Spring service to Channels
   const out = r.stdout + r.stderr;
   assert.equal(r.status, 0, out.split("\n").filter((l) => /ERROR|FAIL|Tests run/.test(l)).slice(0, 20).join("\n"));
   assert.match(out, /Tests run: \d+, Failures: 0, Errors: 0/);
+});
+
+test("channels:enable for the native runtimes: refused without a Dispatch provider; then the channels.publish contract next to the service's events, idempotent", { timeout: 300_000 }, async () => {
+  const { planNativeInstall } = await import("../src/runtimes/dispatch-native.ts");
+  const base = tmp("pso-ch-native-"); dirs.push(base);
+  await pso(base, "create", "workspace", "w");
+  const root = join(base, "w");
+  const expected: Record<string, string> = { dotnet: "src/Billing/dispatch/channels.events.json", laravel: "dispatch/channels.events.json", fastapi: "dispatch/channels.events.json", django: "dispatch/channels.events.json" };
+  for (const [runtime, rel] of Object.entries(expected)) {
+    const name = runtime === "dotnet" ? "billing" : `svc-${runtime}`;
+    const c = await pso(root, "create", "service", name, "--runtime", runtime);
+    assert.equal(c.code, 0, c.out + c.err);
+    const dir = join(root, "services", name);
+    const refused = await pso(root, "channels:enable", "--service", name);
+    assert.equal(refused.code, 1);
+    assert.match(refused.out + refused.err, /no Dispatch provider[\s\S]*Nothing was changed/);
+    // the provider (what `pso dispatch:install redis` writes, without re-locking through the toolchain here)
+    for (const [f, t] of planNativeInstall({ name, path: `services/${name}`, runtime, port: 8081 } as never, dir, "redis").writes) { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, t); }
+    const r = await pso(root, "channels:enable", "--service", name);
+    assert.equal(r.code, 0, r.out + r.err);
+    assert.match(r.out, new RegExp(`${rel.replace(/[./]/g, "\$&")}: the channels\.publish event`));
+    assert.match(r.out, /publish: durable: /);
+    assert.match(r.out, new RegExp(`--publisher ${name}`));
+    const decl = JSON.parse(read(dir, ...rel.split("/"))).events[0];
+    assert.deepEqual([decl.name, decl.version, decl.channel, decl.key], ["channels.publish", 1, "channels-events", "channel"]);
+    const again = await pso(root, "channels:enable", "--service", name);
+    assert.match(again.out, /already connected to Channels/);
+  }
 });

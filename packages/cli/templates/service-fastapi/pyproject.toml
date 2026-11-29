@@ -1,0 +1,34 @@
+[project]
+name = "{{name}}"
+version = "0.1.0"
+description = "{{name}}: a FastAPI service of the PSO workspace"
+requires-python = ">=3.13,<3.14"
+# direct dependencies pinned exactly; the full resolution (with hashes) is locked in uv.lock
+dependencies = [
+  "pso-fastapi=={{psoVersion}}",
+  "pso-sdk=={{psoVersion}}",
+  "fastapi==0.165.0",
+  "pydantic==2.14.4",
+  "pydantic-settings==2.16.3",
+  "sqlalchemy[asyncio]==2.1.9",
+  "asyncpg==0.32.0",
+  "alembic==1.20.1",
+  "uvicorn==0.54.0",
+]
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "pytest-asyncio==1.5.0", "aiosqlite==0.22.1", "httpx2==2.16.2"]
+
+[tool.uv]
+package = false
+
+# the PSO development kit of this workspace's PSO version: the exact wheels in .pso/vendor/python (pso install / pso docker:build copy them
+# there; not committed). Path sources are recorded relative to the project in uv.lock, so the lock is the same on every machine and in the image.
+[tool.uv.sources]
+pso-fastapi = { path = ".pso/vendor/python/pso_fastapi-{{psoVersion}}-py3-none-any.whl" }
+pso-sdk = { path = ".pso/vendor/python/pso_sdk-{{psoVersion}}-py3-none-any.whl" }
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]

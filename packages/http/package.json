@@ -1,6 +1,6 @@
 {
   "name": "@pso/http",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "Apache-2.0",
   "author": "DevMboo",
   "homepage": "https://devmboo.github.io/pso-web-docs/",
@@ -14,9 +14,9 @@
     }
   },
   "dependencies": {
-    "@pso/core": "0.2.0",
+    "@pso/core": "0.3.0",
     "reflect-metadata": "^0.2.2",
-    "@pso/security": "0.2.0"
+    "@pso/security": "0.3.0"
   },
   "optionalDependencies": {
     "@opentelemetry/api": "1.9.1",

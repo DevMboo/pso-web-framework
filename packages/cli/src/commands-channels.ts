@@ -13,6 +13,9 @@ import { addNamedImport, addToArrayProperty } from "./ts-edit.ts";
 import { addPomDependency } from "./commands-java.ts";
 import { frameworkSpecs } from "./specs.ts";
 import { discoverDispatch } from "./dispatch-static.ts";
+import { isNativeRuntime } from "./runtimes/integrations.ts";
+import { installedNativeProvider } from "./runtimes/dispatch-native.ts";
+import { eventsFileOf } from "./runtimes/dispatch-make.ts";
 
 /**
  * PSO Channels on the CLI side. `make:channel` writes a channel class (and, for a resource channel, a deny-by-default access provider and the
@@ -134,7 +137,7 @@ export const CHANNEL_COMMANDS: Record<string, Command> = {
 
   "channels:enable": {
     usage: "pso channels:enable [--service <name>] [--dry-run] [--json]",
-    summary: "Connect a service to PSO Channels through Dispatch: for a Spring service the starter, pso.channels and the channels.publish event; for the orchestrator @pso/channels and the Dispatch consumer that delivers events to browsers",
+    summary: "Connect a service to PSO Channels through Dispatch: for a Spring service the starter, pso.channels and the channels.publish event; for an ASP.NET Core, Laravel, FastAPI or Django service the channels.publish event its SDK publishes; for the orchestrator @pso/channels and the Dispatch consumer that delivers events to browsers",
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
       const dry = ctx.flags["dry-run"] === true;
@@ -177,9 +180,25 @@ export const CHANNEL_COMMANDS: Record<string, Command> = {
           changes.push("src/dispatch/channels/: EVENTS.pso.ts and the Dispatch consumer that hands events to the channel hub");
         }
         notes.push("note: enable Dispatch for the orchestrator (`pso dispatch:install <provider>`); production needs PSO_CHANNELS_BUS=redis with several instances");
+      } else if (isNativeRuntime(svc.runtime)) {
+        // ASP.NET Core, Laravel, FastAPI and Django publish with their SDK's Channels publisher: only the contract file is needed
+        if (!installedNativeProvider(dir, svc.runtime)) throw new CliError(`${svc.name} has no Dispatch provider: channel events travel through Dispatch. Nothing was changed`, `Run: pso dispatch:install <redis|rabbitmq|kafka> --service ${svc.name}, then pso channels:enable --service ${svc.name}`);
+        const rel = eventsFileOf(dir, svc.runtime, svc.name).replace(/[^/]+\.events\.json$/, "channels.events.json");
+        if (!existsSync(join(dir, ...rel.split("/")))) {
+          writes.push([join(dir, ...rel.split("/")), JSON.stringify({ events: [{ name: "channels.publish", version: 1, channel: "channels-events", key: "channel", compatibility: "full", schema: PUBLISH_SCHEMA }] }, null, 2) + "\n"]);
+          changes.push(`${rel}: the channels.publish event (the contract between this service and the orchestrator)`);
+        }
+        const usage: Record<string, string> = {
+          dotnet: 'durable: outbox.AddChannelEvent(channels, "products", "product.updated", payload) before SaveChangesAsync (inject IPsoChannels); best effort: await channels.PublishAsync("products", "product.updated", payload)',
+          laravel: "durable: $outbox->publishChannel('products', 'product.updated', $payload) inside DB::transaction(); best effort: app(\\Pso\\Dispatch\\Dispatcher::class)->publishChannel(...)",
+          fastapi: 'durable: await Outbox(session, dispatch).publish_channel("products", "product.updated", payload) in the transaction; best effort: await dispatch.publish_channel(...)',
+          django: 'durable: outbox.publish_channel("products", "product.updated", payload) inside transaction.atomic(); best effort: pso_django.dispatch.publish_channel(...)',
+        };
+        notes.push(`publish: ${usage[svc.runtime]}`);
+        notes.push(`note: the orchestrator delivers only to channels that list "${svc.name}" as a publisher (pso make:channel ... --publisher ${svc.name})`);
       } else throw new CliError(`Unsupported runtime ${svc.runtime}`);
       if (!dry) for (const [f, t] of writes) { mkdirSync(join(f, ".."), { recursive: true }); writeFileSync(f, t); }
-      emit(ctx, { service: svc.name, dryRun: dry, changes }, changes.map((c) => `${dry ? "[dry-run] " : ""}${c}`).join("\n") || `${svc.name} is already connected to Channels`);
+      emit(ctx, { service: svc.name, dryRun: dry, changes, notes }, [changes.map((c) => `${dry ? "[dry-run] " : ""}${c}`).join("\n") || `${svc.name} is already connected to Channels`, ...notes].join("\n"));
       return 0;
     },
   },

@@ -1,4 +1,6 @@
 import { spawnSync } from "node:child_process";
+import { integrationOf, isNativeRuntime } from "./runtimes/integrations.ts";
+import { ensurePrepared } from "./runtimes/lifecycle.ts";
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -61,6 +63,15 @@ function prepareBuildContexts(ctx: Ctx, root: string, t: Topology, only: string[
     const stale = (label: string, i: VendorInspection): never => {
       throw new CliError(`${s.name}: ${label} is ${i.state} (${i.state === "corrupt" ? "PSO_VENDOR_CORRUPT" : "PSO_VENDOR_OUTDATED"}): ${i.reasons.join("; ")}`, `Re-run with --vendor: PSO replaces it with the ${i.wanted} artifacts (the current copy stays until the new one is complete and verified). Deleting the directory by hand is not needed`);
     };
+    if (isNativeRuntime(s.runtime)) {
+      // ASP.NET Core, Laravel, FastAPI, Django: the PSO development kit travels in .pso/vendor/<ecosystem> (verified against the CLI's kit) and
+      // the image installs exactly the locked dependencies; the Dockerfile is the project's own (generated with it)
+      const tc = ensurePrepared(ctx, dir, s.runtime);
+      void tc;
+      notes.push(`${s.decl.path}/.pso/vendor/${integrationOf(s.runtime).ecosystem}: PSO development kit current`);
+      if (!existsSync(df)) throw new CliError(`${s.name}: ${s.decl.path}/Dockerfile is missing`, `Every ${integrationOf(s.runtime).label} service has its own Dockerfile (generated with the service): restore it from version control`);
+      continue;
+    }
     if (s.runtime === "node") {
       const insp = inspectNodeVendor(dir);
       const vendored = insp.state !== "absent";

@@ -28,7 +28,7 @@ const read = (root: string, rel: string) => readFileSync(join(root, ...rel.split
 const hasCompose = spawnSync("docker", ["compose", "version"], { encoding: "utf8" }).status === 0;
 const skipNoCompose = { skip: hasCompose ? false : "docker compose is not available" };
 
-interface Model { services: Record<string, { depends_on?: Record<string, unknown>; networks?: Record<string, unknown> | string[]; environment?: Record<string, string>; secrets?: Array<{ source: string; target: string }>; ports?: unknown[]; volumes?: Array<{ source?: string; target?: string; type?: string }>; healthcheck?: { test?: string[]; start_period?: string }; deploy?: { replicas?: number } }>; volumes?: Record<string, unknown> }
+interface Model { services: Record<string, { depends_on?: Record<string, unknown>; networks?: Record<string, unknown> | string[]; environment?: Record<string, string>; secrets?: Array<{ source: string; target: string }>; ports?: unknown[]; volumes?: Array<{ source?: string; target?: string; type?: string; volume?: { nocopy?: boolean } }>; healthcheck?: { test?: string[]; start_period?: string }; deploy?: { replicas?: number; resources?: { limits?: { memory?: string; cpus?: string; pids?: number } } }; user?: string; cap_drop?: string[]; cap_add?: string[]; network_mode?: string; read_only?: boolean; restart?: string; security_opt?: string[]; entrypoint?: string[]; tmpfs?: string[] }>; volumes?: Record<string, unknown> }
 function composeModel(root: string, file = "compose.yml"): Model {
   const f = join(root, ".infra", "docker", "local", file);
   const r = spawnSync("docker", ["compose", "-f", f, "--project-directory", root, "config", "--format", "json"], { encoding: "utf8" });
@@ -131,6 +131,18 @@ test("D3: Redis is provisioned only where it is declared: private network, passw
   assert.deepEqual(redis.secrets?.map((x) => x.target), ["REDIS_PASSWORD"]);
   assert.ok(redis.volumes?.some((v) => v.source === "redis-data" && v.target === "/data"), "data in a named volume (kept by docker:down)");
   assert.ok(m.volumes?.["redis-data"]);
+  // the volume is given to the user Redis runs as (another uid on a remote host) by a one-shot container with CHOWN as its only capability
+  const init = m.services["redis-volume"]!;
+  assert.deepEqual([init.user, init.cap_drop, init.cap_add, init.network_mode, init.read_only, init.restart, init.secrets], ["0:0", ["ALL"], ["CHOWN"], "none", true, "no", undefined]);
+  assert.equal(init.environment!["PSO_RUN_AS"], redis.user, "it chowns to exactly the user Redis runs as");
+  assert.ok(init.volumes?.length === 1 && init.volumes.every((v) => v.source === "redis-data" && v.target === "/data"), "it mounts nothing but the Redis volume");
+  // Docker copies the image's /data ownership into an EMPTY volume at every mount: both mounts must be nocopy or the chown is undone
+  for (const s of [init, redis]) assert.equal(s.volumes?.find((v) => v.source === "redis-data")?.volume?.nocopy, true);
+  assert.deepEqual([init.security_opt, init.deploy?.resources?.limits?.pids, Number(init.deploy?.resources?.limits?.memory), init.ports, init.networks, init.tmpfs], [["no-new-privileges:true"], 8, 16 * 1024 * 1024, undefined, undefined, undefined]);
+  const script = init.entrypoint!.at(-1)!.split("$$").join("$"); // the effective model keeps Compose's escape of a literal $
+  assert.match(script, /exec chown -- "\$PSO_RUN_AS" \/data/, "one non-recursive chown of the volume root, the owner never parsed as an option");
+  assert.ok(!/chown -R|chmod|\brm\b|mkdir|>\s*\/|\bsu\b|wget|curl/.test(script) && (script.match(/chown/g) ?? []).length === 1, "nothing else is done");
+  assert.equal(redis.depends_on?.["redis-volume"]?.condition, "service_completed_successfully");
   assert.match(JSON.stringify(redis.healthcheck?.test), /redis-cli -p 6379 ping/);
   const pw = read(root, ".infra/secrets/local/redis-password").trim();
   assert.equal(read(root, ".infra/secrets/local/redis-url").trim(), `redis://default:${pw}@redis:6379/0`, "the clients' address is derived from the password");

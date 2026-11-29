@@ -40,15 +40,37 @@ Nothing leaves the process by default. Setting the standard `OTEL_EXPORTER_OTLP_
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http(s)://collector:4318`; no credentials in the URL; in production a remote endpoint must be `https://` |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` (default, per the specification) or `http/json`; gRPC is not supported |
 | `OTEL_EXPORTER_OTLP_HEADERS` | `name=value,name2=value2` (for example an API key; never logged) |
-| `OTEL_SERVICE_NAME` | resource `service.name` (default: the service name) |
+| `OTEL_SERVICE_NAME` | resource `service.name` (default: the service name: `PSO_SERVICE`, else the `name` of the project's `package.json`, else its directory; in a container the directory is `/app`, so the package name is used) |
 | `PSO_OTEL_EXPORT_INTERVAL_MS` | export period, 500 to 600000 (default 10000) |
 | `PSO_OTEL_TRACES=false` | export metrics only |
 
 Metric names: `http.server.request.duration`, `http.server.active_requests`, `pso.upstream.request.duration`, `pso.upstream.requests`, `pso.auth.failures`, `pso.ratelimit.decisions` (only when rate limiting is configured), and `pso.dispatch.{published,publish_failures,consumed,handler_failures,retries,dead_lettered,duplicates}` (only when dispatch is installed): a subsystem that is not configured exports no data point, never a zero. Span buffering is bounded (1000 spans), shutdown flushes with a 5 s deadline, and export failures never affect requests. Sampling follows the incoming sampled flag; other sampling policies and OTLP logs are not implemented.
 
+## ASP.NET Core, Laravel, FastAPI and Django services (0.3.0)
+
+Tracing is part of each native SDK (`Pso.AspNetCore`, `pso/laravel`, `pso-sdk` with `pso-fastapi` / `pso-django`), built on the official OpenTelemetry SDKs (.NET 1.21, PHP 1.18, Python 1.45). It reads the same variables as the orchestrator: `OTEL_EXPORTER_OTLP_ENDPOINT` turns export on (spans go to `<endpoint>/v1/traces`), plus `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME` and `PSO_OTEL_TRACES`. **Without an endpoint nothing is sent and no collector is needed**: spans are still created, so W3C `traceparent` propagates and log lines carry the trace id. A remote endpoint must be `https://` in production. An unreachable collector costs a dropped batch, never a request.
+
+| Span | .NET | Laravel | FastAPI / Django |
+|---|---|---|---|
+| incoming request (SERVER, child of the caller's `traceparent`) | ASP.NET Core instrumentation | PSO request middleware | PSO middleware |
+| outgoing call (CLIENT, `traceparent` injected) | HttpClient instrumentation | `ServiceClient` | `ServiceClient` |
+| Dispatch publish (PRODUCER) and delivery (CONSUMER) | `Pso.Dispatch` activity source | `Dispatcher` | `Dispatch` |
+
+The producer span travels in the envelope's `trace` member, so a consumer in **any** runtime continues the trace of the request that published the event. Through the transactional outbox, the envelope keeps the trace of the request that wrote the event. Spans record the method, the route template, the path, the status, the peer service and the event type and channel. They never record bodies, headers, query strings or credentials, and health and metrics requests are not traced. Laravel exports after the response is sent, and the `pso:work` worker exports as it goes.
+
 ## Spring Boot services
 
-Add `com.pso:pso-observability-starter`. It brings Micrometer Tracing with the OpenTelemetry bridge and the official OTLP exporters, and maps the same variables (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`, `PSO_OTEL_EXPORT_INTERVAL_MS`) onto Spring Boot's `management.otlp.*` properties at the lowest precedence. **Without an endpoint both exporters are switched off** (Boot would otherwise push to `localhost:4318`), while W3C `traceparent` propagation stays on. `PsoHttpClient` calls are observed (client span, `http.client.requests`, `traceparent` to the remote), inbound requests produce server spans and `http.server.requests`, and dispatch/outbox counters (`pso.dispatch.*`, `pso.outbox.*`, `pso.dispatch.broker.up`, `pso.ratelimit.decisions`) are Micrometer meters exported with the rest. The resource carries `service.name` from `pso.service.name`. Studio does not read Spring services' telemetry (only the orchestrator's diagnostics endpoint): use your collector.
+Add `com.pso:pso-observability-starter`. It brings Micrometer Tracing with the OpenTelemetry bridge and the official OTLP exporters, and maps the same variables (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`, `PSO_OTEL_EXPORT_INTERVAL_MS`) onto Spring Boot's `management.otlp.*` properties at the lowest precedence. **Without an endpoint both exporters are switched off** (Boot would otherwise push to `localhost:4318`), while W3C `traceparent` propagation stays on. `PsoHttpClient` calls are observed (client span, `http.client.requests`, `traceparent` to the remote), inbound requests produce server spans and `http.server.requests`, and dispatch/outbox counters (`pso.dispatch.*`, `pso.outbox.*`, `pso.dispatch.broker.up`, `pso.ratelimit.decisions`) are Micrometer meters exported with the rest. The resource carries `service.name` from `pso.service.name`.
+
+With the starter, **Dispatch is traced like in the native SDKs** (0.3.0), on the tracer Spring Boot configured:
+
+| Span | When | Parent |
+|---|---|---|
+| `<channel> publish` (PRODUCER) | `PsoDispatch.publish` | the current span (the request, or the handler that publishes) |
+| `<channel> publish` (PRODUCER, `pso.outbox=true`) | the outbox relay sends a stored event | the context stored with the event: the span that called `Outbox.publish` |
+| `<channel> process` (CONSUMER, one per attempt) | a `@PsoEventHandler` runs | the context in the envelope's `trace` (a new trace when the message has none) |
+
+The envelope carries the producer span's `traceparent` (and `tracestate`), so a consumer in any runtime continues the trace, and a Spring consumer continues a trace started in .NET, PHP, Python or a browser request. While a handler runs its span is current: its log lines carry the trace id and its `PsoHttpClient` calls are children of it. A failed attempt is marked as an error with the exception type only (never its message). The outbox stores the context when the event is stored and the relay sends the stored bytes unchanged, so publisher signatures still verify. Messages, signatures, delivery and retries are the same with and without the starter: without it the envelope simply has no `trace` field, and a tracing failure never changes delivery. Studio does not read Spring services' telemetry (only the orchestrator's diagnostics endpoint): use your collector.
 
 ## What Studio shows
 

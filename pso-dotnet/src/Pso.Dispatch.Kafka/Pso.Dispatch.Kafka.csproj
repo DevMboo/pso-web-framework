@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>PSO Dispatch over Kafka for ASP.NET Core services: wire-identical to the TypeScript, Java, PHP and Python transports.</Description>
+    <PackageId>Pso.Dispatch.Kafka</PackageId>
+    <RootNamespace>Pso.Dispatch.Kafka</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Confluent.Kafka" />
+    <ProjectReference Include="../Pso.AspNetCore/Pso.AspNetCore.csproj" />
+  </ItemGroup>
+</Project>

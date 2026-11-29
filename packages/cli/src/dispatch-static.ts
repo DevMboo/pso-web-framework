@@ -1,8 +1,10 @@
+import { installedNativeProvider, nativeConsumers, readNativeDispatch } from "./runtimes/dispatch-native.ts";
+import { isNativeRuntime, type NativeRuntime } from "./runtimes/integrations.ts";
 import ts from "typescript";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
-import { walkFiles, type ServiceDecl, type WorkspaceConfig } from "@pso/core";
+import { walkFiles, type ServiceDecl, type ServiceRuntime, type WorkspaceConfig } from "@pso/core";
 import { compatibilityProblems, definitionProblems, isChannelName, isEventName, schemaProblems, type Compatibility, type Schema } from "@pso/dispatch";
 import { springSummary } from "./spring-config.ts";
 
@@ -15,7 +17,7 @@ export interface EventInfo { name: string; version: number; channel: string; pub
 export interface ConsumerInfo { event: string; target: string; file: string; group?: string }
 export interface Finding { code: string; severity: "error" | "warning" | "info"; message: string; file?: string; hint?: string }
 export interface ServiceDispatch {
-  service: string; runtime: "node" | "spring-boot"; provider: string; enabled: boolean;
+  service: string; runtime: ServiceRuntime; provider: string; enabled: boolean;
   /** the provider whose adapter is a dependency of the project (null: none) */
   installed: string | null; events: EventInfo[]; consumers: ConsumerInfo[]; findings: Finding[]; configured: Record<string, unknown>;
 }
@@ -146,13 +148,8 @@ function nodeDispatch(root: string, s: ServiceDecl): ServiceDispatch {
   return out;
 }
 
-function springDispatch(root: string, s: ServiceDecl): ServiceDispatch {
-  const dir = join(root, ...s.path.split("/"));
-  const sum = springSummary(root, s);
-  const pom = existsSync(join(dir, "pom.xml")) ? readFileSync(join(dir, "pom.xml"), "utf8") : "";
-  const installed = PROVIDERS.find((p) => new RegExp(`<artifactId>pso-dispatch-${p}-starter</artifactId>`).test(pom)) ?? null;
-  const out: ServiceDispatch = { service: s.name, runtime: "spring-boot", provider: sum.dispatch.provider, enabled: sum.dispatch.enabled, installed, events: [], consumers: [], findings: [], configured: {} };
-  const resources = join(dir, "src", "main", "resources", "dispatch");
+/** Reads the `*.events.json` contracts of `resources` (the same format in every runtime) into `out`. */
+function readEventFiles(dir: string, resources: string, out: ServiceDispatch): void {
   for (const f of files(resources, /\.events\.json$/)) {
     const at = rel(dir, f);
     let doc: { events?: Array<Record<string, unknown>> };
@@ -171,6 +168,27 @@ function springDispatch(root: string, s: ServiceDecl): ServiceDispatch {
       out.events.push(info);
     }
   }
+}
+
+/** A native service (ASP.NET Core, Laravel, FastAPI, Django): contracts in dispatch/, the provider in dispatch/pso.dispatch.json, handlers from the sources. */
+function nativeDispatchOf(root: string, s: ServiceDecl): ServiceDispatch {
+  const dir = join(root, ...s.path.split("/"));
+  const settings = readNativeDispatch(dir);
+  const runtime = s.runtime as NativeRuntime;
+  const out: ServiceDispatch = { service: s.name, runtime: s.runtime, provider: settings?.provider ?? "none", enabled: settings?.enabled ?? false, installed: installedNativeProvider(dir, runtime), events: [], consumers: [], findings: [], configured: settings ? { ...settings } : {} };
+  readEventFiles(dir, runtime === "dotnet" ? join(dir, "src", s.name.split("-").map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(""), "dispatch") : join(dir, "dispatch"), out);
+  out.consumers.push(...nativeConsumers(dir, runtime));
+  for (const c of out.consumers) if (!out.events.some((e) => e.name === c.event)) out.findings.push({ code: "PSO_DISPATCH_007", severity: "error", file: c.file, message: `the handler of "${c.event}" handles an event that is not declared in dispatch/*.events.json` });
+  return out;
+}
+
+function springDispatch(root: string, s: ServiceDecl): ServiceDispatch {
+  const dir = join(root, ...s.path.split("/"));
+  const sum = springSummary(root, s);
+  const pom = existsSync(join(dir, "pom.xml")) ? readFileSync(join(dir, "pom.xml"), "utf8") : "";
+  const installed = PROVIDERS.find((p) => new RegExp(`<artifactId>pso-dispatch-${p}-starter</artifactId>`).test(pom)) ?? null;
+  const out: ServiceDispatch = { service: s.name, runtime: "spring-boot", provider: sum.dispatch.provider, enabled: sum.dispatch.enabled, installed, events: [], consumers: [], findings: [], configured: {} };
+  readEventFiles(dir, join(dir, "src", "main", "resources", "dispatch"), out);
   for (const f of files(join(dir, "src", "main", "java"), /\.java$/)) {
     const text = readFileSync(f, "utf8");
     for (const m of text.matchAll(/@PsoEventHandler\(\s*(?:value\s*=\s*)?"([^"]+)"([^)]*)\)\s*(?:public\s+|protected\s+|private\s+)?(?:[\w<>\[\], ?]+\s+)(\w+)\s*\(/g)) {
@@ -204,6 +222,7 @@ export function discoverDispatch(root: string, ws: WorkspaceConfig): ServiceDisp
   const out: ServiceDispatch[] = [];
   for (const s of ws.services) {
     if (s.runtime === "spring-boot") { if (existsSync(join(root, ...s.path.split("/"), "pom.xml"))) out.push(springDispatch(root, s)); }
+    else if (isNativeRuntime(s.runtime)) out.push(nativeDispatchOf(root, s));
     else if (s.role === "orchestrator") out.push(nodeDispatch(root, s));
   }
   for (const d of out) common(d);

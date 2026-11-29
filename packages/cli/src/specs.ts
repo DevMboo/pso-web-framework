@@ -8,7 +8,7 @@ import { TEMPLATES_DIR } from "./templates.ts";
  */
 export function frameworkSpecs(): { coreSpec: string; httpSpec: string; securitySpec: string; dispatchSpec: string; channelsSpec: string; channelsClientSpec: string; reactChannelsSpec: string } {
   const pk = (n: string) => resolve(TEMPLATES_DIR, "..", "..", n);
-  const local = (n: string) => (existsSync(join(pk(n), "package.json")) && existsSync(join(pk(n), "dist")) ? `file:${pk(n).split("\\").join("/")}` : "^0.2.0");
+  const local = (n: string) => (existsSync(join(pk(n), "package.json")) && existsSync(join(pk(n), "dist")) ? `file:${pk(n).split("\\").join("/")}` : "^0.3.0");
   return { coreSpec: local("core"), httpSpec: local("http"), securitySpec: local("security"), dispatchSpec: local("dispatch"), channelsSpec: local("channels"), channelsClientSpec: local("channels-client"), reactChannelsSpec: local("react-channels") };
 }
 
@@ -39,7 +39,7 @@ export function bundledMavenRepository(): string | undefined {
  * version: the generated templates and the Java libraries change together, so an older or newer release found on the machine is
  * never used instead (it may lack what the templates need). `pso java:install` installs it from the release's Maven repository.
  */
-export const PSO_JAVA_VERSION = "0.2.0-rc.8";
+export const PSO_JAVA_VERSION = "0.3.0-rc.1";
 
 /**
  * The version of the PSO Java artifacts that generated services depend on: the checkout's (parent pom) when the CLI runs from a

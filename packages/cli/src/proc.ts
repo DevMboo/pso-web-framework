@@ -43,5 +43,5 @@ export function npmInvocation(name: "npm" | "npx", args: readonly string[], plat
 export function programInvocation(program: string, args: readonly string[], platform: NodeJS.Platform = process.platform): Invocation {
   if (program === "npm" || program === "npx") return npmInvocation(program, args, platform);
   // java.exe and docker.exe are real executables; only wrappers need cmd.exe
-  return platform === "win32" && program === "mvn" ? viaCmd(program, args) : { command: program, args: [...args] };
+  return platform === "win32" && (program === "mvn" || program === "composer") ? viaCmd(program, args) : { command: program, args: [...args] };
 }

@@ -1,0 +1,35 @@
+{
+    "name": "pso/{{name}}",
+    "description": "{{name}}: a Laravel service of the PSO workspace",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": "^8.4",
+        "laravel/framework": "13.44.1",
+        "pso/laravel": "{{psoVersion}}"
+    },
+    "require-dev": {
+        "mockery/mockery": "1.6.15",
+        "phpunit/phpunit": "13.4.8"
+    },
+    "repositories": [
+        { "type": "artifact", "url": ".pso/vendor/composer", "only": ["pso/*"] }
+    ],
+    "autoload": {
+        "psr-4": { "App\\": "app/", "Database\\Factories\\": "database/factories/", "Database\\Seeders\\": "database/seeders/" }
+    },
+    "autoload-dev": {
+        "psr-4": { "Tests\\": "tests/" }
+    },
+    "scripts": {
+        "post-autoload-dump": ["Illuminate\\Foundation\\ComposerScripts::postAutoloadDump", "@php artisan package:discover --ansi"]
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "preferred-install": "dist",
+        "sort-packages": true,
+        "allow-plugins": { "php-http/discovery": false, "tbachert/spi": false }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

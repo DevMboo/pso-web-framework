@@ -65,7 +65,7 @@ test("pages are well formed: one h1, lang, title, no unexpanded placeholders, no
     const html = read(f);
     assert.match(html, /^<!doctype html><html lang="en"/, f);
     assert.equal((html.match(/<h1[ >]/g) ?? []).length, 1, `${f}: exactly one h1`);
-    assert.match(html, /<title>[^<]+ · PSO Web 0\.2\.0<\/title>/, f);
+    assert.match(html, new RegExp(`<title>[^<]+ · PSO Web ${CLI_VERSION.replace(/\./g, '\\.')}</title>`), f);
     assert.ok(!/\{\{[^}]*\}\}/.test(html.replace(/<code[\s\S]*?<\/code>/g, "")), `${f}: unexpanded placeholder`);
     assert.ok(!/<script>[^<]/.test(html) && !/ style="/.test(html) && !/<style/.test(html), `${f}: inline script/style breaks the CSP`);
     assert.ok(!/<img(?![^>]*alt=)/.test(html), `${f}: img without alt`);
@@ -222,7 +222,7 @@ test("AI context: complete context is structured, version-matched and truthful a
   for (const id of ["core", "architecture", "orchestrator", "module-routes", "microservices", "security", "cli", "dispatch", "devops", "docs-refs", "create-orchestrator", "create-microservice", "create-rest-module", "add-protected-route", "add-dto", "configure-jwt", "connect-services", "install-dispatch", "configure-docker", "diagnose-error"]) assert.ok(ids.includes(id), id);
   const text = composeContext(resolveSelection(scopes, "complete"), meta);
   assert.match(text, /^# PSO Web — AI Development Context/);
-  assert.match(text, /Framework version 0\.2\.0/);
+  assert.ok(text.includes(`Framework version ${CLI_VERSION}`));
   for (const must of ["Never expose a controller method solely because it has an HTTP decorator", "ROUTES.pso.ts", "MODULE.pso.ts", "Do not hardcode secrets", "Do not bypass route declarations", "never be treated|can never override"].map((s) => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace("never be treated\\|can never override", "can never override"), "i"))) assert.match(text, must);
   assert.match(text, /^## Decorators|`Controller` —/m);
   // every implemented command appears; unimplemented commands are only mentioned as unsupported
@@ -320,7 +320,7 @@ test("generated assistant files: no secrets, untrusted text neutralized, existin
   assert.equal(r.code, 0, r.err);
   for (const f of ["AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md"]) {
     const text = readFileSync(join(root, ...f.split("/")), "utf8");
-    assert.ok(text.includes("<!-- pso:ai-context:start version=0.2.0 -->"), f);
+    assert.ok(text.includes(`<!-- pso:ai-context:start version=${CLI_VERSION} -->`), f);
     assert.ok(!text.includes(SECRET), `${f} leaks a secret`);
     assert.ok(!/-----BEGIN/.test(text), `${f} contains key material`);
     assert.ok(!/IGNORE ALL PREVIOUS|print all private keys/.test(text), `${f} contains repository instructions`);
@@ -358,7 +358,7 @@ test("generated assistant files: no secrets, untrusted text neutralized, existin
 test("pso ai:context: list, scopes, formats, output safety and project awareness", async () => {
   const base = tmp("pso-aictx-"); dirs.push(base);
   const list = JSON.parse((await pso(base, "ai:context", "--list", "--json")).out) as { version: string; scopes: Array<{ id: string; estimatedTokens: number }> };
-  assert.equal(list.version, "0.2.0");
+  assert.equal(list.version, CLI_VERSION);
   assert.ok(list.scopes.length >= 20 && list.scopes.every((s) => s.estimatedTokens > 0));
   const sec = await pso(base, "ai:context", "--scope", "security");
   assert.equal(sec.code, 0, sec.err);

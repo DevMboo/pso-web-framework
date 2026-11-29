@@ -1,0 +1,8 @@
+vendor/
+.git
+.env
+.env.*
+*.pem
+storage/logs/*
+tests/
+.phpunit.result.cache

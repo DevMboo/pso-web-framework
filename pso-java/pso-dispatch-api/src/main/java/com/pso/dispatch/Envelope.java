@@ -25,6 +25,17 @@ public record Envelope(String id, String type, int version, String source, Strin
                        Trace trace, JsonNode payload) {
 
     public record Trace(String traceparent, String tracestate) {
+        /**
+         * A context taken from a tracing library, or {@code null} when it is not a valid W3C context (an all-zero trace or span id, a
+         * malformed value). An invalid tracestate is dropped, the traceparent is kept.
+         */
+        public static Trace of(String traceparent, String tracestate) {
+            if (traceparent == null || !TRACEPARENT.matcher(traceparent).matches() || traceparent.substring(3, 35).equals("0".repeat(32))
+                || traceparent.substring(36, 52).equals("0".repeat(16))) {
+                return null;
+            }
+            return new Trace(traceparent, tracestate == null || tracestate.isEmpty() || tracestate.length() > 512 ? null : tracestate);
+        }
     }
 
     public static final int MAX_BYTES = 1_048_576;

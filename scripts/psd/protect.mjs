@@ -8,7 +8,7 @@
 //      mangled, syntax and whitespace are minified, comments and source-map references are dropped. Public export NAMES are preserved
 //      (esbuild keeps the names an entry exports), bare imports stay external (so peer packages, optional drivers and `typescript` resolve as before),
 //      and `import.meta.url` is rewritten to the URL the module had BEFORE bundling, so the resource lookups relative to it keep working.
-//   B  public SDK (core, http, security, dispatch, channels, channels-client, react-channels, frontend-client, frontend-react): comments and
+//   B  public SDK (core, http, security, dispatch, channels, channels-client, react-channels, frontend-client, frontend-react, frontend-angular, frontend-vue): comments and
 //      whitespace only. No identifier mangling: decorators, `reflect-metadata` design types and class/function names stay exactly as developers see them.
 //   S  browser assets (Studio, documentation portal scripts and styles): per-file minification; ES module structure unchanged.
 // Property-name mangling, control-flow flattening and string encoding are NOT applied: see the compatibility report for why.
@@ -45,7 +45,7 @@ if (wantObfuscation) {
   try { Obfuscator = createRequire(join(toolsDir, "package.json"))("javascript-obfuscator"); }
   catch { console.error(`--obfuscate needs javascript-obfuscator installed in ${toolsDir} (maintainer tooling, never part of the repository or an artifact)`); process.exit(2); }
 }
-const PROFILE_B = ["core", "http", "security", "dispatch", "channels", "channels-client", "react-channels", "frontend-client", "frontend-react"];
+const PROFILE_B = ["core", "http", "security", "dispatch", "channels", "channels-client", "react-channels", "frontend-client", "frontend-react", "frontend-angular", "frontend-vue"];
 const posix = (p) => p.split(sep).join("/");
 const walk = (d, acc = []) => { if (!existsSync(d)) return acc; for (const n of readdirSync(d).sort()) { const f = join(d, n); statSync(f).isDirectory() ? walk(f, acc) : acc.push(f); } return acc; };
 const put = (rel, data) => { const f = join(out, ...rel.split("/")); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, data); };

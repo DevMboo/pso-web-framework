@@ -8,6 +8,10 @@ import { emit, requireWorkspace, type Command, type Ctx } from "./commands.ts";
 import { addPomDependency } from "./commands-java.ts";
 import { buildLock, discoverDispatch, lockFindings, LOCK_FILE, PROVIDERS, readLock, type Finding, type Provider, type ServiceDispatch } from "./dispatch-static.ts";
 import { frameworkSpecs } from "./specs.ts";
+import { planNativeInstall, planNativeRemove } from "./runtimes/dispatch-native.ts";
+import { integrationOf, isNativeRuntime, type NativeRuntime } from "./runtimes/integrations.ts";
+import { resolveToolchain } from "./runtimes/toolchain.ts";
+import { runSteps, toolchainMode } from "./runtimes/lifecycle.ts";
 import { parseYaml, get } from "./yaml-lite.ts";
 
 const CAPS: Record<Provider, { publishAck: string; ordering: string; redelivery: string; deadLetter: string; lag: boolean; notes: string }> = {
@@ -77,13 +81,32 @@ const OUTBOX_SQL = `CREATE TABLE IF NOT EXISTS pso_outbox (
 CREATE INDEX IF NOT EXISTS pso_outbox_pending ON pso_outbox (next_attempt_at) WHERE published_at IS NULL AND failed_at IS NULL;
 `;
 
+/** Where the outbox of each native SDK is, and the one migration it needs. */
+const NATIVE_OUTBOX: Record<NativeRuntime, string> = {
+  dotnet: "The generated service already has it: modelBuilder.AddPsoOutbox() in the DbContext and its migration, and pso.AddPsoDatabase<YourDbContext>() registers IPsoOutbox (plus the relay when PSO_DISPATCH_OUTBOX_ENABLED=true). Add IPsoOutbox.Add(...) before SaveChangesAsync; for a DbContext of your own, add modelBuilder.AddPsoOutbox() and an EF Core migration",
+  laravel: "The pso_outbox migration ships with pso/laravel (php artisan migrate creates it). Publish with Pso\\Laravel\\Outbox::publish() inside DB::transaction(); php artisan pso:work relays it",
+  fastapi: "Use pso_fastapi.database.Outbox with your SQLAlchemy session (it writes to pso_outbox in the same transaction) and add the table to an Alembic revision (pso.outbox.OUTBOX_TABLE_SQL)",
+  django: "Add \"pso_django\" to INSTALLED_APPS (its migration creates pso_outbox) and publish with pso_django.dispatch.outbox() inside transaction.atomic(); python manage.py pso_worker relays it",
+};
+
 function target(ctx: Ctx): { root: string; svc: ServiceDecl; dir: string } {
   const { root, config } = requireWorkspace(ctx);
-  const candidates = config.services.filter((s) => (s.runtime === "spring-boot") || s.role === "orchestrator");
+  const candidates = config.services.filter((s) => s.runtime === "spring-boot" || isNativeRuntime(s.runtime) || s.role === "orchestrator");
   const name = str(ctx.flags["service"]);
   const svc = name ? candidates.find((s) => s.name === name) : candidates.length === 1 ? candidates[0] : undefined;
-  if (!svc) throw new CliError(name ? `"${name}" is not a Spring service or the orchestrator` : "Name the service with --service", `Candidates: ${candidates.map((s) => s.name).join(", ") || "(none)"}`);
+  if (!svc) throw new CliError(name ? `"${name}" is not a backend service of this workspace` : "Name the service with --service", `Candidates: ${candidates.map((s) => s.name).join(", ") || "(none)"}`);
   return { root, svc, dir: join(root, ...svc.path.split("/")) };
+}
+
+
+/** Re-resolves the lock file of a native service after a dependency change (its own tool, natively or in the pinned toolchain image). */
+function relockNative(ctx: Ctx, dir: string, runtime: NativeRuntime, changes: string[]): void {
+  const integ = integrationOf(runtime);
+  try {
+    const tc = resolveToolchain(runtime, toolchainMode(ctx));
+    runSteps(tc, dir, integ.lock, `locking the dependencies of ${integ.label}`);
+    changes.push(`${runtime === "dotnet" ? "packages.lock.json" : runtime === "laravel" ? "composer.lock" : "uv.lock"}: re-locked (${tc.mode === "native" ? "installed tools" : `toolchain image ${tc.image}`})`);
+  } catch (e) { changes.push(`warning: the lock file could not be updated now (${(e as Error).message.split("\n")[0]}); \`pso build --service ${dir.split(/[\\/]/).pop()}\` updates it`); }
 }
 
 const sev = (f: Finding) => (f.severity === "error" ? 2 : f.severity === "warning" ? 1 : 0);
@@ -145,8 +168,8 @@ export const DISPATCH_COMMANDS: Record<string, Command> = {
   },
 
   "dispatch:install": {
-    usage: "pso dispatch:install <redis|rabbitmq|kafka> [--service <name>] [--dry-run] [--json]",
-    summary: "Install a dispatch provider into a Spring service or the orchestrator (dependency, configuration, local broker file). Dispatch stays disabled until you enable it",
+    usage: "pso dispatch:install <redis|rabbitmq|kafka> [--service <name>] [--toolchain auto|native|docker] [--dry-run] [--json]",
+    summary: "Install a dispatch provider into a backend service (Spring Boot, ASP.NET Core, Laravel, FastAPI, Django) or the orchestrator: the ecosystem's own dependency, its wiring, the configuration and a local broker file. Dispatch stays disabled until you enable it",
     run(ctx) {
       const provider = ctx.positionals[0] as Provider | undefined;
       if (!provider || !PROVIDERS.includes(provider)) throw new CliError(`Unknown provider "${provider ?? ""}"`, `Supported: ${PROVIDERS.join(", ")}`);
@@ -157,7 +180,11 @@ export const DISPATCH_COMMANDS: Record<string, Command> = {
       const existing = discoverDispatch(root, requireWorkspace(ctx).config).find((d) => d.service === svc.name);
       if (existing?.installed && existing.installed !== provider) throw new CliError(`${svc.name} already has the ${existing.installed} adapter`, `A service uses one provider. Run \`pso dispatch:remove --service ${svc.name}\` first, or migrate deliberately (see the provider migration guide)`);
 
-      if (svc.runtime === "spring-boot") {
+      let relock = false;
+      if (isNativeRuntime(svc.runtime)) {
+        const plan = planNativeInstall(svc, dir, provider);
+        writes.push(...plan.writes); changes.push(...plan.changes); relock = plan.relock;
+      } else if (svc.runtime === "spring-boot") {
         const pomFile = join(dir, "pom.xml");
         const pom = readFileSync(pomFile, "utf8");
         const dep = addPomDependency(pom, `pso-dispatch-${provider}-starter`, starterDep(provider));
@@ -220,7 +247,10 @@ export const DISPATCH_COMMANDS: Record<string, Command> = {
       const composeFile = join(root, "infra", "dispatch", `${provider}.compose.yml`);
       if (!existsSync(composeFile)) { writes.push([composeFile, COMPOSE[provider]]); changes.push(`infra/dispatch/${provider}.compose.yml: a local development broker (not started by PSO)`); }
       if (!dry) for (const [f, c] of writes) { mkdirSync(join(f, ".."), { recursive: true }); writeFileSync(f, c); }
-      const next = changes.length ? `\nNext: declare your events, then set pso.dispatch.enabled=true (and the broker URL) to activate. See /docs/dispatch/overview.` : "";
+      if (!dry && relock) relockNative(ctx, dir, svc.runtime as NativeRuntime, changes);
+      const next = !changes.length ? "" : isNativeRuntime(svc.runtime)
+        ? `\nNext: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_${provider.toUpperCase()}_${provider === "kafka" ? "BROKERS" : "URL"}). See /docs/dispatch/overview.`
+        : `\nNext: declare your events, then set pso.dispatch.enabled=true (and the broker URL) to activate. See /docs/dispatch/overview.`;
       emit(ctx, { service: svc.name, provider, dryRun: dry, changes }, changes.length ? `${dry ? "[dry-run] " : ""}${changes.join(`\n${dry ? "[dry-run] " : ""}`)}${next}` : `${svc.name} already has ${provider} installed: nothing to change`);
       return 0;
     },
@@ -237,7 +267,11 @@ export const DISPATCH_COMMANDS: Record<string, Command> = {
       const changes: string[] = [];
       const writes: Array<[string, string]> = [];
       const p = (d?.installed ?? d?.provider) as Provider;
-      if (svc.runtime === "spring-boot") {
+      let relock = false;
+      if (isNativeRuntime(svc.runtime)) {
+        const plan = planNativeRemove(svc, dir);
+        writes.push(...plan.writes); changes.push(...plan.changes); relock = plan.relock;
+      } else if (svc.runtime === "spring-boot") {
         const pomFile = join(dir, "pom.xml");
         const pom = readFileSync(pomFile, "utf8");
         const re = new RegExp(`\\n?[ \\t]*<dependency>\\s*<groupId>com\\.pso</groupId>\\s*<artifactId>pso-dispatch-${p}-starter</artifactId>\\s*</dependency>`, "");
@@ -260,6 +294,7 @@ export const DISPATCH_COMMANDS: Record<string, Command> = {
       }
       if (d && d.events.length) changes.push(`kept: ${d.events.length} event declaration(s) and ${d.consumers.length} consumer(s) (they stay valid and are inactive)`);
       if (!dry) for (const [f, c] of writes) writeFileSync(f, c);
+      if (!dry && relock) relockNative(ctx, dir, svc.runtime as NativeRuntime, changes);
       emit(ctx, { service: svc.name, provider: p, dryRun: dry, changes }, changes.map((c) => `${dry ? "[dry-run] " : ""}${c}`).join("\n"));
       return 0;
     },
@@ -271,7 +306,8 @@ export const DISPATCH_COMMANDS: Record<string, Command> = {
     run(ctx) {
       const { svc, dir } = target(ctx);
       const dry = ctx.flags["dry-run"] === true;
-      if (svc.runtime !== "spring-boot") throw new CliError("The transactional outbox is implemented for Spring Boot services only", "Node services publish directly; there is no TypeScript outbox in this version");
+      if (isNativeRuntime(svc.runtime)) throw new CliError(`${svc.name} (${svc.runtime}) has its transactional outbox in the PSO SDK already`, NATIVE_OUTBOX[svc.runtime as NativeRuntime]);
+      if (svc.runtime !== "spring-boot") throw new CliError("The transactional outbox is implemented for Spring Boot and the native runtimes", "Node services publish directly; there is no TypeScript outbox in this version");
       const ymlFile = join(dir, "src/main/resources/application.yml");
       let yml = readFileSync(ymlFile, "utf8");
       if (!/^  database:[^\n]*\n\s+provider: postgresql\b/m.test(yml)) throw new CliError(`${svc.name} has no PostgreSQL database`, "The outbox needs the business data and the events in the same database. Run `pso database:enable postgresql --service " + svc.name + "` first");

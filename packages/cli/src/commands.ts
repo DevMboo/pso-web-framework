@@ -1,9 +1,14 @@
+import { TOOLCHAINS, probeTool } from "./runtimes/toolchain.ts";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
   derivePrefix, normalizePrefix, servicePrefix, discover, validateProject, buildManifest, serializeManifest, hasErrors, formatDiagnostic, findWorkspaceRoot, loadWorkspace,
   WORKSPACE_FILE, WORKSPACE_DIRS, projectPath, topoOrder, NAME_PATTERNS, type Diagnostic, type Runtime, type ServiceDecl, type WorkspaceConfig,
+  BACKEND_RUNTIMES, DEFAULT_BACKEND_RUNTIME, RUNTIMES, isBackendRuntime,
 } from "@pso/core";
+import { integrationOf, isNativeRuntime } from "./runtimes/integrations.ts";
+import { nativeKinds } from "./runtimes/generators.ts";
+import { prepareNativeService } from "./runtimes/lifecycle.ts";
 import { CliError, writeFiles, type WriteResult } from "./fsx.ts";
 import { str } from "./args.ts";
 import { renderTemplate, pascal } from "./templates.ts";
@@ -133,9 +138,13 @@ async function createProjectIn(ctx: Ctx, role: "orchestrator" | "service"): Prom
   const name = kebabName(ctx.positionals[1], role);
   if (config.services.some((s) => s.name === name)) throw new CliError(`A project named "${name}" already exists in this workspace`);
   if (role === "orchestrator" && config.services.some((s) => s.role === "orchestrator")) throw new CliError("This workspace already has an orchestrator", "A workspace has exactly one public entry point");
-  const runtime = (str(ctx.flags["runtime"]) ?? (role === "orchestrator" ? "node" : "spring-boot")) as Runtime;
+  // the backend runtime: optional, Spring Boot by default; an unknown one is refused before anything is written
+  const runtime = (str(ctx.flags["runtime"]) ?? (role === "orchestrator" ? "node" : DEFAULT_BACKEND_RUNTIME)) as Runtime;
   if (role === "orchestrator" && runtime !== "node") throw new CliError("The orchestrator runtime is node");
-  if (role === "service" && runtime !== "spring-boot") throw new CliError(`Unsupported service runtime "${runtime}"`, "Supported: spring-boot");
+  if (role === "service" && !isBackendRuntime(runtime)) throw new CliError(`Unsupported service runtime "${runtime}"`, `Supported: ${BACKEND_RUNTIMES.join(", ")} (default: ${DEFAULT_BACKEND_RUNTIME})`);
+  const native = role === "service" && isNativeRuntime(runtime);
+  if (native && str(ctx.flags["structure"]) !== undefined) throw new CliError(`--structure applies to Spring Boot services and the orchestrator`, `A ${RUNTIMES[runtime].framework} service follows the framework's own layout`);
+  if (native && str(ctx.flags["package"]) !== undefined) throw new CliError("--package applies to Spring Boot services");
 
   const portFlag = str(ctx.flags["port"]);
   if (portFlag !== undefined && (!/^\d{4,5}$/.test(portFlag) || Number(portFlag) < 1024 || Number(portFlag) > 65535)) throw new CliError(`Invalid --port "${portFlag}"`, "Use a port between 1024 and 65535");
@@ -183,7 +192,13 @@ async function createProjectIn(ctx: Ctx, role: "orchestrator" | "service"): Prom
   const files: Record<string, string> = {};
   let crudFiles: string[] = [];
   let binding: { service: string; source: string } | undefined;
-  if (role === "orchestrator") {
+  if (native) {
+    // ASP.NET Core, Laravel, FastAPI, Django: the framework's own layout, the same reference CRUD API as the Spring template
+    const integ = integrationOf(runtime as Parameters<typeof integrationOf>[0]);
+    const input = { name, port, prefix: prefix === "/" ? "" : prefix, dbname, crud: template === "crud" };
+    const isCrud = integ.crudFiles(input);
+    Object.assign(files, renderTemplate(integ.template, integ.vars(input), (rel) => template !== "crud" && isCrud(rel)));
+  } else if (role === "orchestrator") {
     const vars = { name, port, prefix, psoVersion: psoJavaVersion(), springDb, dbProvider: "none", pkg, pkgpath: pkg.split(".").join("/"), firstService: firstService ?? "none", dbDeps, dbTestDeps, dbname, crudSection: "", ...frameworkSpecs() };
     if (legacy) Object.assign(files, renderTemplate("orchestrator", vars));
     else {
@@ -217,7 +232,7 @@ async function createProjectIn(ctx: Ctx, role: "orchestrator" | "service"): Prom
   }
 
   const projectDir = projectPath(config, role, name, root);
-  const decl: ServiceDecl = { name, path: projectDir, runtime, role: role === "orchestrator" ? "orchestrator" : "service", ...(role !== "orchestrator" && runtime === "spring-boot" ? { prefix } : {}), ...(db ? { db: "postgres" as const } : {}), port, health: role === "orchestrator" ? "/health/ready" : "/actuator/health" };
+  const decl: ServiceDecl = { name, path: projectDir, runtime, role: role === "orchestrator" ? "orchestrator" : "service", ...(role !== "orchestrator" ? { prefix } : {}), ...(db ? { db: "postgres" as const } : {}), port, health: role === "orchestrator" ? "/health/ready" : RUNTIMES[runtime].health };
   const results = writeFiles(join(root, ...projectDir.split("/")), files, { dryRun: ctx.flags["dry-run"] === true, force: ctx.flags["force"] === true });
   const code = reportWrites(ctx, results);
   if (code === 0 && ctx.flags["dry-run"] !== true) {
@@ -234,6 +249,7 @@ async function createProjectIn(ctx: Ctx, role: "orchestrator" | "service"): Prom
         if (changed.length) ctx.print(`reference CRUD: orchestrator module "${m.module}" was waiting for "${m.service}"; now bound to "${name}" (${changed.length} file(s) updated)`);
       }
     }
+    if (native) for (const line of prepareNativeService(ctx, join(root, ...projectDir.split("/")), runtime as Parameters<typeof integrationOf>[0])) ctx.print(line);
     await reconcileAfter(ctx, root, `creating ${role} "${name}"`);
     if (runtime === "spring-boot" && !psoJavaInstalled(psoJavaVersion())) ctx.print(`
 note: the PSO Java artifacts (${psoJavaVersion()}) are not in your local Maven repository yet. Run: pso java:install`);
@@ -250,6 +266,14 @@ export function resolveProject(ctx: Ctx): Project {
     const s = config.services.find((x) => x.name === svc);
     if (!s) throw new CliError(`Unknown service "${svc}"`, `Known: ${config.services.map((x) => x.name).join(", ") || "(none)"}`);
     return { root: join(root, ...s.path.split("/")), runtime: s.runtime, name: s.name };
+  }
+  // inside a workspace, the project's runtime is the one it was registered with (never guessed from its files)
+  const wsRoot = findWorkspaceRoot(ctx.cwd);
+  const ws = wsRoot ? loadWorkspace(wsRoot).config : undefined;
+  if (wsRoot && ws) {
+    const here = resolve(ctx.cwd);
+    const owner = ws.services.map((s) => ({ s, dir: resolve(wsRoot, ...s.path.split("/")) })).filter((x) => here === x.dir || here.startsWith(x.dir + (process.platform === "win32" ? "\\" : "/"))).sort((a, b) => b.dir.length - a.dir.length)[0];
+    if (owner) return { root: owner.dir, runtime: owner.s.runtime, name: owner.s.name };
   }
   let dir = resolve(ctx.cwd);
   for (;;) {
@@ -292,7 +316,7 @@ function springPrefixOf(ctx: Ctx, projectRoot: string): string {
 export function make(kind: string): Command {
   const routed = ROUTED_KINDS.has(kind);
   return {
-    usage: `pso make:${kind} <name> [--service <name>]${routed ? " [--route /path] [--method GET]" : ""}${kind === "dto" ? " [--response]" : ""} [--dry-run] [--force] [--json]`,
+    usage: `pso make:${kind} <name> [--service <name>]${routed ? " [--route /path] [--method GET]" : ""}${kind === "dto" ? " [--response]" : ""}${NATIVE_ONLY.has(kind) || ["controller", "dto", "entity", "service", "middleware"].includes(kind) ? " [--app <django-app>]" : ""} [--dry-run] [--force] [--json]`,
     summary: MAKE_SUMMARY[kind] ?? `Generate a ${kind} in the current (or --service) project`,
     run(ctx) {
       const name = ctx.positionals[0];
@@ -302,6 +326,7 @@ export function make(kind: string): Command {
       const route = str(ctx.flags["route"]); if (route) opts.route = route;
       const method = str(ctx.flags["method"]); if (method) opts.method = method;
       if (ctx.flags["response"] === true) opts.response = true;
+      const app = str(ctx.flags["app"]); if (app) opts.app = app;
       if (p.runtime === "spring-boot" && kind === "controller") opts.servicePrefix = springPrefixOf(ctx, p.root);
       const { files } = makeFiles(p.runtime, kind, name, p.root, opts);
       return reportWrites(ctx, writeFiles(p.root, files, { dryRun: ctx.flags["dry-run"] === true, force: ctx.flags["force"] === true }));
@@ -309,7 +334,9 @@ export function make(kind: string): Command {
   };
 }
 
-const MAKE_KINDS = [...new Set([...NODE_MAKE, ...SPRING_MAKE])].sort();
+/** kinds that exist only for the native runtimes (Laravel API resources, Django applications) */
+const NATIVE_ONLY = new Set(["resource", "app"]);
+const MAKE_KINDS = [...new Set([...NODE_MAKE, ...SPRING_MAKE, ...nativeKinds()])].sort();
 
 export function validateAll(ctx: Ctx): { diagnostics: Diagnostic[]; manifests: Array<{ service: string; digest: string; resources: number }> } {
   const root = findWorkspaceRoot(ctx.cwd);
@@ -352,8 +379,8 @@ export function validateAll(ctx: Ctx): { diagnostics: Diagnostic[]; manifests: A
 
 export const COMMANDS: Record<string, Command> = {
   "create": {
-    usage: "pso create workspace <name> [--layout standard|flat] | orchestrator <name> [--crud-service <service>] | service <name> --runtime spring-boot [--package com.example.name] [--db postgres|none] | fei <name> | mei <name> [--host <fei>] [--register [--public | --scopes a,b]] [--install]  [--template crud|empty] [--structure legacy] [--port <1024-65535>] [--prefix /path] [--dry-run] [--force] [--json]",
-    summary: "Create a workspace, an orchestrator, a Spring Boot service, or a frontend project: the application shell (fei) or a microfrontend (mei)",
+    usage: "pso create workspace <name> [--layout standard|flat] | orchestrator <name> [--crud-service <service>] | service <name> [--runtime spring-boot|dotnet|laravel|fastapi|django] [--package com.example.name] [--db postgres|none] [--toolchain auto|native|docker] [--no-lock] | fei <name> [--framework react|angular|vue] | mei <name> [--framework react|angular|vue] [--host <fei>] [--register [--public | --scopes a,b]] [--install]  [--template crud|empty] [--structure legacy] [--port <1024-65535>] [--prefix /path] [--dry-run] [--force] [--json]",
+    summary: "Create a workspace, an orchestrator, a backend service (Spring Boot by default; ASP.NET Core, Laravel, FastAPI or Django with --runtime), or a frontend project (React by default; Angular or Vue with --framework): the application shell (fei) or a microfrontend (mei)",
     run(ctx) {
       const what = ctx.positionals[0];
       if (what === "workspace") return createWorkspace(ctx);
@@ -427,17 +454,30 @@ export const COMMANDS: Record<string, Command> = {
   },
   "doctor": {
     usage: "pso doctor [--json]",
-    summary: "Check the local toolchain",
+    summary: "Check the local toolchain: Node, Java/Maven for Spring Boot, Docker, and the tools of every native runtime (.NET, PHP/Composer, Python/uv) with the pinned toolchain image as the fallback. Nothing is installed",
     run(ctx) {
-      const checks = [
-        { name: "node", ok: Number(process.versions.node.split(".")[0]) >= 24, detail: process.version, need: ">=24" },
+      const checks: Array<{ name: string; ok: boolean; detail: string; need: string; runtime?: string }> = [
+        { name: "node", ok: Number(process.versions.node.split(".")[0]) >= 24, detail: process.version, need: ">=24 (CLI, orchestrator and every frontend project)" },
         ...["java", "mvn", "docker"].map((bin) => {
           const r = probe(bin);
-          return { name: bin, ok: r.ok, detail: r.detail, need: bin === "mvn" ? "optional (or use Docker)" : bin === "docker" ? "optional" : ">=21 for Spring Boot services" };
+          return { name: bin, ok: r.ok, detail: r.detail, need: bin === "mvn" ? "optional (or use Docker)" : bin === "docker" ? "optional; required for the toolchain images of runtimes whose tools are missing" : ">=21 for Spring Boot services" };
         }),
       ];
-      emit(ctx, checks, checks.map((c) => `${c.ok ? "ok     " : "missing"} ${c.name.padEnd(7)} ${c.detail}  (${c.need})`).join("\n"));
-      return checks[0]!.ok ? 0 : 1;
+      // native runtimes: the installed tool when it is new enough, otherwise the pinned toolchain image (needs Docker). PSO never installs a runtime.
+      let used = new Set<string>();
+      try { const ws = findWorkspaceRoot(ctx.cwd); if (ws) used = new Set(loadWorkspace(ws).config?.services.map((s) => s.runtime) ?? []); } catch { /* outside a workspace: every runtime is informative */ }
+      const docker = checks.find((c) => c.name === "docker")!.ok;
+      let blocking = false;
+      for (const [runtime, spec] of Object.entries(TOOLCHAINS)) {
+        const statuses = spec.tools.map(probeTool);
+        const native = statuses.every((s) => s.ok);
+        for (const s of statuses) checks.push({ name: s.bin, runtime, ok: s.ok, detail: s.found ? `${s.found}${s.ok ? "" : ` (older than ${s.min})`}` : "not found", need: `${runtime}: ${s.role}, >= ${s.min}${s.ok ? "" : ` - install: ${s.install}`}` });
+        const mode = native ? "installed tools" : docker ? `toolchain image ${spec.image.ref}` : "unavailable";
+        if (used.has(runtime) && !native && !docker) blocking = true;
+        checks.push({ name: `=> ${runtime}`, runtime, ok: native || docker, detail: mode, need: used.has(runtime) ? "used by this workspace" : "not used by this workspace" });
+      }
+      emit(ctx, checks, checks.map((c) => `${c.ok ? "ok     " : c.name.startsWith("=>") || used.has(c.runtime ?? "") ? "missing" : "absent "} ${c.name.padEnd(10)} ${c.detail}  (${c.need})`).join("\n"));
+      return checks[0]!.ok && !blocking ? 0 : 1;
     },
   },
 };

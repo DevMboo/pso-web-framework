@@ -1,3 +1,5 @@
+import { nativeDispatchEnv } from "./runtimes/dispatch-native.ts";
+import { isNativeRuntime } from "./runtimes/integrations.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type WorkspaceConfig } from "@pso/core";
@@ -17,6 +19,7 @@ import { routeRows } from "./http-static.ts";
  * development user with every scope holds what the API requires even in a workspace without a frontend.
  */
 export const INFRA_HOOKS: EngineHooks = {
+  serviceDefaults: (root: string, ws: WorkspaceConfig) => Object.fromEntries(ws.services.filter((s) => isNativeRuntime(s.runtime)).map((s) => [s.name, nativeDispatchEnv(join(root, ...s.path.split("/")))])),
   frontends: (root: string, ws: WorkspaceConfig) => {
     const fe = readFrontends(root, ws);
     const orch = ws.services.find((s) => s.role === "orchestrator");

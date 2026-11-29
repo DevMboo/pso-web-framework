@@ -49,11 +49,13 @@ export interface Inspection { status: Status; action: Action; reasons: string[];
 export interface PlannedResource extends Omit<Resource, "render" | "cert" | "secret">, Inspection {}
 export interface Plan { workspace: string; environment: string; kind: Topology["kind"]; declared: boolean; topology: Topology; resources: PlannedResource[]; issues: ContractIssue[]; interrupted: string[]; summary: Record<Status, number> & { changes: number; blocked: number; drift: number } }
 
-export interface InfraModel { root: string; ws: WorkspaceConfig; contract: InfraContract; declared: boolean; issues: ContractIssue[]; frontends: FrontendInfo[]; scopes: string[] }
+export interface InfraModel { root: string; ws: WorkspaceConfig; contract: InfraContract; declared: boolean; issues: ContractIssue[]; frontends: FrontendInfo[]; scopes: string[]; serviceDefaults: Record<string, Record<string, string>> }
 
 export interface EngineHooks {
   /** reads the FEIs of the workspace (the CLI passes a reader based on @pso/frontend/node) */
   frontends?: (root: string, ws: WorkspaceConfig) => { frontends: FrontendInfo[]; scopes: string[] };
+  /** environment DEFAULTS per service that the projects declare themselves (a native service's Dispatch provider); environments override them */
+  serviceDefaults?: (root: string, ws: WorkspaceConfig) => Record<string, Record<string, string>>;
 }
 
 export function loadModel(root: string, hooks: EngineHooks = {}): InfraModel {
@@ -62,7 +64,7 @@ export function loadModel(root: string, hooks: EngineHooks = {}): InfraModel {
   const { contract, declared, issues } = loadContract(root);
   const fe = hooks.frontends ? hooks.frontends(root, config) : { frontends: [], scopes: [] };
   for (const s of config.services) if ((RESERVED_NAMES as readonly string[]).includes(s.name) || s.name.endsWith("-db") || s.name.endsWith("-client")) issues.push({ code: "PSO_INFRA_RESERVED_NAME", severity: "error", message: `service name "${s.name}" is reserved by the generated topology (${RESERVED_NAMES.join(", ")}, *-db, *-client)`, path: "pso.workspace.json" });
-  return { root, ws: config, contract, declared, issues, frontends: fe.frontends, scopes: fe.scopes };
+  return { root, ws: config, contract, declared, issues, frontends: fe.frontends, scopes: fe.scopes, serviceDefaults: hooks.serviceDefaults ? hooks.serviceDefaults(root, config) : {} };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -249,7 +251,7 @@ export function plan(root: string, envName: string | undefined, hooks: EngineHoo
   const errors = m.issues.filter((i) => i.severity === "error");
   if (errors.length) throw new InfraError(`${INFRA_FILE} is invalid:\n${errors.map((i) => `  ${i.path}: ${i.message}${i.hint ? ` (${i.hint})` : ""}`).join("\n")}`, errors[0]!.code);
   const { name } = pickEnvironment(m.contract, envName);
-  const t = resolveTopology(m.ws, m.contract, name, m.frontends, m.scopes);
+  const t = resolveTopology(m.ws, m.contract, name, m.frontends, m.scopes, m.serviceDefaults);
   const st = readState(root);
   const changing = new Set<string>();
   const resources: PlannedResource[] = [];
@@ -383,7 +385,7 @@ export function apply(root: string, o: ApplyOptions = {}): ApplyResult {
       }
     }
     const changed = applied.filter((a) => a.result === "done").length;
-    if (!o.dryRun) { es.lastApply = { at: new Date().toISOString(), by: o.by ?? "pso", changed, pso: "0.2.0" }; writeState(root, st); clearJournal(root); }
+    if (!o.dryRun) { es.lastApply = { at: new Date().toISOString(), by: o.by ?? "pso", changed, pso: "0.3.0" }; writeState(root, st); clearJournal(root); }
     const after = o.dryRun ? before : plan(root, o.env, o.hooks ?? {});
     return { plan: after, applied, restart: [...restart].sort(), recovered, notes, backups };
   });

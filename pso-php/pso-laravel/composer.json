@@ -1,0 +1,60 @@
+{
+    "name": "pso/laravel",
+    "description": "PSO Web Framework development kit for Laravel: configuration, JWT/JWKS, RFC 9457 problems, correlation, logging, rate limiting, service discovery, health and PSO Dispatch (outbox and worker).",
+    "type": "library",
+    "license": "Apache-2.0",
+    "version": "0.3.0",
+    "homepage": "https://devmboo.github.io/pso-web-docs/",
+    "authors": [
+        {
+            "name": "DevMboo"
+        }
+    ],
+    "require": {
+        "php": "^8.3",
+        "ext-curl": "*",
+        "ext-json": "*",
+        "ext-mbstring": "*",
+        "laravel/framework": "^13.32",
+        "firebase/php-jwt": "^7.2",
+        "open-telemetry/sdk": "^1.18",
+        "open-telemetry/exporter-otlp": "^1.6"
+    },
+    "require-dev": {
+        "orchestra/testbench": "^11.3",
+        "phpunit/phpunit": "^13.4",
+        "predis/predis": "^3.8",
+        "php-amqplib/php-amqplib": "^3.7"
+    },
+    "suggest": {
+        "predis/predis": "PSO Dispatch over Redis Streams and the shared idempotency store (PSO_DISPATCH_PROVIDER=redis)",
+        "php-amqplib/php-amqplib": "PSO Dispatch over RabbitMQ (PSO_DISPATCH_PROVIDER=rabbitmq)",
+        "ext-rdkafka": "PSO Dispatch over Kafka (PSO_DISPATCH_PROVIDER=kafka)",
+        "ext-pcntl": "graceful shutdown of the pso:work worker on SIGTERM"
+    },
+    "autoload": {
+        "psr-4": {
+            "Pso\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Pso\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Pso\\Laravel\\PsoServiceProvider"
+            ]
+        }
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "php-http/discovery": false,
+            "tbachert/spi": false
+        }
+    },
+    "minimum-stability": "stable"
+}

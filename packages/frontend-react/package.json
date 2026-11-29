@@ -1,6 +1,6 @@
 {
   "name": "@pso/frontend-react",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "Apache-2.0",
   "author": "DevMboo",
   "homepage": "https://devmboo.github.io/pso-web-docs/",
@@ -20,8 +20,8 @@
     "./shell.css": "./styles/shell.css"
   },
   "dependencies": {
-    "@pso/frontend": "0.2.0",
-    "@pso/frontend-client": "0.2.0"
+    "@pso/frontend": "0.3.0",
+    "@pso/frontend-client": "0.3.0"
   },
   "peerDependencies": {
     "react": "^18.3.1",

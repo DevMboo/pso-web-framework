@@ -7,13 +7,14 @@ import { createHash, createPrivateKey, createPublicKey, sign as edSign } from "n
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { createRequire } from "node:module";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import {
   BUILTIN_MIDDLEWARES, CONTEXT_CONTRACT_VERSION, DEFAULT_FEI_PORT, DEFAULT_MEI_PORT,
-  type FeiDefinition, type FrontendRoutesDefinition, type MeiDefinition,
+  type FeiDefinition, type FrontendFramework, type FrontendRoutesDefinition, type MeiDefinition,
 } from "./contracts.ts";
 import {
-  checkOwnership, detectRouteConflicts, flattenRoutes, validateFei, validateMei, validateRelationships, validateRoutes,
+  checkOwnership, detectRouteConflicts, flattenRoutes, frameworkOfDecl, validateFei, validateMei, validateRelationships, validateRoutes,
   type FrontendDiagnostic, type MeiInfo, type ResolvedRoute,
 } from "./validate.ts";
 import { SHARED_SINGLETONS, installedVersions } from "./shared-versions.ts";
@@ -32,6 +33,20 @@ export const TOOLCHAIN = {
   tailwindcss: "4.3.5", "@tailwindcss/postcss": "4.3.5", "postcss-loader": "8.2.1", "css-loader": "7.1.5", postcss: "8.5.6", typescript: "5.9.3",
   "@types/react": "18.3.12", "@types/react-dom": "18.3.1",
 } as const;
+/**
+ * The framework-specific part of the toolchain of Angular and Vue projects (verified together by a real build and real browsers).
+ * Angular projects use the TypeScript version their compiler requires (the Angular compiler accepts only its own TypeScript range).
+ */
+export const FRAMEWORK_TOOLCHAIN = {
+  vue: { vue: "3.5.46", "vue-router": "5.5.3", "vue-loader": "17.4.2", "vue-tsc": "3.3.14" },
+  angular: {
+    "@angular/core": "22.3.0", "@angular/common": "22.3.0", "@angular/compiler": "22.3.0", "@angular/platform-browser": "22.3.0", "@angular/router": "22.3.0",
+    "@angular/compiler-cli": "22.3.0", rxjs: "7.8.2", tslib: "2.8.1", typescript: "6.0.3", "babel-loader": "10.1.1", "@babel/core": "8.1.0",
+  },
+} as const;
+/** The module a MEI exposes by default and the entry of a FEI, per framework. */
+export const defaultMeiModule = (fw: FrontendFramework): string => (fw === "react" ? "./src/module.tsx" : "./src/module.ts");
+const feiEntry = (fw: FrontendFramework): string => (fw === "react" ? "./src/main.tsx" : fw === "vue" ? "./src/main.ts" : "./.pso/generated/angular-main.js");
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // reading declarations (data only, never executed)
@@ -195,7 +210,7 @@ export function validateEcosystem(root: string, loaded: LoadedFrontends): Ecosys
       appRoutes.push(...own);
       const walk = (rs: Array<{ page?: string; layout?: string }>) => { for (const r of rs) { for (const f of [r.page, r.layout]) if (f && !exists(mei.project.dir, f)) diagnostics.push({ code: "PSO_ROUTE_FILE_MISSING", severity: "error", message: `${mf.name}: route file ${f} does not exist`, file: rf }); } };
       walk(own);
-      const mod = mei.definition.expose?.module ?? "./src/module.tsx";
+      const mod = mei.definition.expose?.module ?? defaultMeiModule(frameworkOfDecl(mei.definition));
       if (!exists(mei.project.dir, mod)) diagnostics.push({ code: "PSO_MEI_MODULE_MISSING", severity: "error", message: `${mf.name}: exposed module ${mod} does not exist`, file: rel(root, join(mei.project.dir, MEI_FILE)) });
       for (const mw of mei.definition.middlewares ?? []) if (!exists(mei.project.dir, `src/middlewares/${mw}.ts`)) diagnostics.push({ code: "PSO_MEI_MIDDLEWARE_MISSING", severity: "error", message: `${mf.name}: middleware "${mw}" does not exist in src/middlewares`, file: rel(root, join(mei.project.dir, MEI_FILE)) });
     }
@@ -280,20 +295,25 @@ function routeNodes(rs: FrontendRoutesDefinition["routes"], dir: string, indent:
     return `${indent}{ ${parts.join(", ")} }`;
   }).join(",\n");
 }
-/** `./src/pages/X.tsx` (from the project root) as an import specifier from `.pso/generated/`. */
-const relFromGenerated = (p: string): string => `../../${p.replace(/^\.\//, "")}`;
+/** `./src/pages/X.tsx` (from the project root) as an import specifier from `.pso/generated/`. Angular sources are compiled by ngc first: no extension. */
+let codegenFramework: FrontendFramework = "react";
+const relFromGenerated = (p: string): string => { const s = `../../${p.replace(/^\.\//, "")}`; return codegenFramework === "angular" ? s.replace(/\.ts$/, "") : s; };
+const BINDING: Record<FrontendFramework, string> = { react: "@pso/frontend-react", angular: "@pso/frontend-angular", vue: "@pso/frontend-vue" };
 
 /** `.pso/generated/mei.ts`: identity, contract and lazy route table of a MEI. `src/module.tsx` only wraps it. */
 export function generateMeiSources(dir: string, def: MeiDefinition, routes: FrontendRoutesDefinition): string[] {
   const g = join(dir, ...GENERATED_DIR.split("/"));
   const mws = def.middlewares ?? [];
+  const fw = frameworkOfDecl(def); codegenFramework = fw;
+  const nodeType = fw === "react" ? "MeiRouteNode" : "MeiRouteRecord";
   const text = `// GENERATED by \`pso frontend:*\` from ${MEI_FILE} and ${ROUTES_FILE}. Do not edit: change the declarations and run \`pso frontend:validate\`.
-import type { MeiRouteNode } from "@pso/frontend-react";
+import type { ${nodeType} as MeiRouteNode } from "${BINDING[fw]}";
 ${mws.map((m) => `import ${ident(m)} from "../../src/middlewares/${m}";`).join("\n")}
 
 export const meiName = ${j(def.name)};
 export const meiHost = ${j(def.host)};
 export const contract = ${j(def.contract?.context ?? CONTEXT_CONTRACT_VERSION)};
+export const framework = ${j(fw)};
 export const middlewares = [${mws.map(ident).join(", ")}];
 export const routes: MeiRouteNode[] = [
 ${routeNodes(routes.routes, dir, "  ")}
@@ -301,6 +321,7 @@ ${routeNodes(routes.routes, dir, "  ")}
 export default { name: meiName, host: meiHost, contract, middlewares, routes };
 `;
   write(join(g, "mei.ts"), text);
+  codegenFramework = "react";
   return ["mei.ts"];
 }
 
@@ -310,12 +331,15 @@ export function generateFeiSources(dir: string, def: FeiDefinition, routes: Fron
   const builtin = new Set<string>(BUILTIN_MIDDLEWARES);
   const order = def.middlewares ?? [...BUILTIN_MIDDLEWARES];
   const custom = order.filter((m) => !builtin.has(m));
+  const fw = frameworkOfDecl(def); codegenFramework = fw;
+  const types = fw === "react" ? "FeiRuntimeDefinition, MeiRouteNode" : "FeiRouteRecord as MeiRouteNode";
   const text = `// GENERATED by \`pso frontend:*\` from ${FEI_FILE} and ${ROUTES_FILE}. Do not edit.
-import type { FeiRuntimeDefinition, MeiRouteNode } from "@pso/frontend-react";
+import type { ${types} } from "${BINDING[fw]}";${fw === "react" ? "" : `\nimport type { FeiRuntimeDefinition } from "@pso/frontend-client";`}
 ${custom.map((m) => `import ${ident(m)} from "../../src/middlewares/${m}";`).join("\n")}
 
 export const fei: FeiRuntimeDefinition = {
   name: ${j(def.name)},
+  framework: ${j(fw)},
   orchestrator: ${j({ service: def.orchestrator.service, basePath: def.orchestrator.basePath ?? "/api" })},
   security: ${j({ authentication: def.security?.authentication ?? "jwt", session: def.security?.session ?? "centralized", loginPath: def.security?.loginPath ?? "/login" })},
   locale: ${j(def.locale ?? { default: "en", supported: ["en"] })},
@@ -328,7 +352,9 @@ ${routes ? routeNodes(routes.routes, dir, "  ") : ""}
 ];
 `;
   write(join(g, "fei.ts"), text);
-  return ["fei.ts"];
+  codegenFramework = "react";
+  if (fw === "angular") write(join(g, "angular-main.js"), `// GENERATED: entry of the Angular shell. ngc compiles the sources ahead of time into .pso/ngc; this file adds the global styles.\nimport "../../src/styles/index.css";\nimport "../ngc/src/main.js";\n`);
+  return ["fei.ts", ...(fw === "angular" ? ["angular-main.js"] : [])];
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -353,16 +379,26 @@ function sharedConfig(dir: string, eager: boolean): Record<string, { singleton: 
     if (!v) continue;
     // a vendored framework package (file: tarball) is shared at the version actually installed, never at a constant
     const installed = (() => { try { return (JSON.parse(readFileSync(join(dir, "node_modules", ...n.split("/"), "package.json"), "utf8")) as { version?: string }).version; } catch { return undefined; } })();
-    const range = v.startsWith("file:") ? `^${installed ?? "0.2.0"}` : v.replace(/^[~^]?/, "^");
+    const range = v.startsWith("file:") ? `^${installed ?? "0.3.0"}` : v.replace(/^[~^]?/, "^");
     out[n] = { singleton: true, requiredVersion: range, ...(eager ? { eager: true } : {}) };
+    // Angular and rxjs are imported through secondary entry points (@angular/core/primitives/signals, rxjs/operators): those are shared
+    // too, so a page never runs two copies of the signal graph or of the dependency injection runtime
+    if (n.startsWith("@angular/") || n === "rxjs") out[`${n}/`] = { singleton: true, requiredVersion: range, ...(eager ? { eager: true } : {}) };
   }
   return out;
 }
 
 
-async function baseRules(dir: string): Promise<Record<string, unknown>[]> {
+async function baseRules(dir: string, fw: FrontendFramework = "react"): Promise<Record<string, unknown>[]> {
   return [
-    { test: /\.(tsx?|jsx?)$/, exclude: /node_modules/, loader: "builtin:swc-loader", type: "javascript/auto", options: { jsc: { parser: { syntax: "typescript", tsx: true }, transform: { react: { runtime: "automatic" } }, target: "es2022" } } },
+    ...(fw === "vue" ? [{ test: /\.vue$/, loader: "vue-loader", options: { experimentalInlineMatchResource: true } }] : []),
+    ...(fw === "angular" ? [
+      // ngc output: extension-less relative imports, as TypeScript writes them
+      { test: /\.js$/, include: /[\\/]\.pso[\\/]/, resolve: { fullySpecified: false } },
+      // Angular's own packages are published partially compiled: the Angular linker finishes them (the documented path for bundlers other than the CLI)
+      { test: /\.m?js$/, include: /node_modules[\\/]@angular[\\/]/, resolve: { fullySpecified: false }, use: { loader: "babel-loader", options: { plugins: ["@angular/compiler-cli/linker/babel"], compact: false, cacheDirectory: false, configFile: false, babelrc: false } } },
+    ] : []),
+    { test: /\.(tsx?|jsx?)$/, exclude: /node_modules/, loader: "builtin:swc-loader", type: "javascript/auto", options: { jsc: { parser: { syntax: "typescript", tsx: fw === "react" }, ...(fw === "react" ? { transform: { react: { runtime: "automatic" } } } : {}), target: "es2022" } } },
     { test: /\.css$/, use: [{ loader: "postcss-loader", options: { postcssOptions: { plugins: [["@tailwindcss/postcss", { base: dir }]] } } }], type: "css/auto" },
     { test: /\.svg$/, type: "asset/resource" },
   ];
@@ -372,7 +408,7 @@ export interface FrontendBundleConfig { [k: string]: unknown }
 
 /** The build toolchain belongs to the generated project (its own devDependencies), not to this package: it is resolved from the project. */
 type Plugin = new (o: unknown) => unknown;
-async function toolchain(dir: string): Promise<{ rspack: { HtmlRspackPlugin: Plugin; DefinePlugin: Plugin; CopyRspackPlugin: Plugin; SubresourceIntegrityPlugin: Plugin }; ModuleFederationPlugin: Plugin }> {
+async function toolchain(dir: string, fw: FrontendFramework = "react"): Promise<{ rspack: { HtmlRspackPlugin: Plugin; DefinePlugin: Plugin; CopyRspackPlugin: Plugin; SubresourceIntegrityPlugin: Plugin }; ModuleFederationPlugin: Plugin; extra: unknown[]; defines: Record<string, string> }> {
   const req = createRequire(join(dir, "package.json"));
   const load = async (spec: string): Promise<Record<string, unknown>> => {
     try { return (await import(pathToFileURL(req.resolve(spec)).href)) as Record<string, unknown>; }
@@ -380,34 +416,71 @@ async function toolchain(dir: string): Promise<{ rspack: { HtmlRspackPlugin: Plu
   };
   const core = await load("@rspack/core");
   const mf = await load("@module-federation/enhanced/rspack");
-  return { rspack: ((core["rspack"] ?? (core["default"] as Record<string, unknown>)?.["rspack"] ?? core["default"]) as never), ModuleFederationPlugin: mf["ModuleFederationPlugin"] as Plugin };
+  const extra: unknown[] = [];
+  let defines: Record<string, string> = {};
+  if (fw === "vue") {
+    const vl = await load("vue-loader");
+    const VueLoaderPlugin = (vl["VueLoaderPlugin"] ?? (vl["default"] as Record<string, unknown>)?.["VueLoaderPlugin"]) as Plugin;
+    extra.push(new VueLoaderPlugin(undefined));
+    defines = { __VUE_OPTIONS_API__: "true", __VUE_PROD_DEVTOOLS__: "false", __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: "false" };
+  }
+  return { rspack: ((core["rspack"] ?? (core["default"] as Record<string, unknown>)?.["rspack"] ?? core["default"]) as never), ModuleFederationPlugin: mf["ModuleFederationPlugin"] as Plugin, extra, defines };
+}
+
+/**
+ * Angular: the project's sources are compiled AHEAD OF TIME by the Angular compiler (ngc, from the project's own @angular/compiler-cli) into
+ * `.pso/ngc`; Rspack bundles that output. Under the dev server a watching ngc keeps `.pso/ngc` current and Rspack rebuilds from it.
+ */
+const ngcWatchers = new Map<string, ChildProcess>();
+export function compileAngular(dir: string, o: { watch?: boolean } = {}): void {
+  const req = createRequire(join(dir, "package.json"));
+  let ngc: string;
+  try { const p = req.resolve("@angular/compiler-cli/package.json"); ngc = join(p, "..", (JSON.parse(readFileSync(p, "utf8")) as { bin: { ngc: string } }).bin.ngc); }
+  catch { throw new Error(`@angular/compiler-cli is not installed in ${dir}: run npm install in the project`); }
+  const r = spawnSync(process.execPath, [ngc, "-p", join(dir, "tsconfig.json")], { cwd: dir, encoding: "utf8", timeout: 600_000 });
+  if (r.status !== 0) throw new Error(`the Angular compiler (ngc) failed:\n${(r.stdout + r.stderr).trim().split("\n").slice(-40).join("\n")}`);
+  if (o.watch && !ngcWatchers.has(dir)) {
+    const w = spawn(process.execPath, [ngc, "-p", join(dir, "tsconfig.json"), "--watch", "--preserveWatchOutput"], { cwd: dir, stdio: ["ignore", "inherit", "inherit"] });
+    ngcWatchers.set(dir, w);
+    const stop = () => { try { w.kill(); } catch { /* already gone */ } };
+    process.once("exit", stop); process.once("SIGINT", () => { stop(); process.exit(130); }); process.once("SIGTERM", () => { stop(); process.exit(143); });
+  }
+}
+const isServe = (): boolean => process.argv.slice(2).some((a) => a === "serve" || a === "dev");
+const ANGULAR_DEFINES = (production: boolean): Record<string, string> => ({ ngDevMode: production ? "false" : "undefined", ngJitMode: "false", ngI18nClosureMode: "false" });
+const extensionsFor = (fw: FrontendFramework): string[] => (fw === "vue" ? [".ts", ".js", ".vue", ".mjs"] : fw === "angular" ? [".js", ".mjs", ".ts"] : [".tsx", ".ts", ".jsx", ".js"]);
+function prepareFramework(dir: string, fw: FrontendFramework, production: boolean): void {
+  if (fw === "angular") compileAngular(dir, { watch: !production && isServe() });
 }
 
 /** The configuration of a FEI: host with dynamic remotes, hashed assets, dev server proxying `/api`, runtime config served in development. */
 export async function feiConfig(dir: string, overrides: { env?: NodeJS.ProcessEnv; devRuntimeConfig?: () => unknown } = {}): Promise<FrontendBundleConfig> {
   const env = buildEnv(overrides.env);
-  const { rspack, ModuleFederationPlugin } = await toolchain(dir);
   const decl = readDecl(join(dir, FEI_FILE), "defineFEI");
   const def = decl.value as FeiDefinition | undefined;
   if (!def) throw new Error(`${FEI_FILE}: ${decl.diagnostics.map((d) => d.message).join("; ")}`);
+  const fw = frameworkOfDecl(def);
+  const { rspack, ModuleFederationPlugin, extra, defines } = await toolchain(dir, fw);
   const routesDecl = existsSync(join(dir, ROUTES_FILE)) ? (readDecl(join(dir, ROUTES_FILE), "defineFrontendRoutes").value as FrontendRoutesDefinition | undefined) : undefined;
   generateFeiSources(dir, def, routesDecl);
   const production = env.mode === "production";
+  prepareFramework(dir, fw, production);
   const port = def.server?.port ?? DEFAULT_FEI_PORT;
   return {
-    mode: env.mode, context: dir, entry: { main: "./src/main.tsx" }, target: "web",
+    mode: env.mode, context: dir, entry: { main: feiEntry(fw) }, target: "web",
     devtool: production ? false : "cheap-module-source-map",
     output: { crossOriginLoading: "anonymous", path: join(dir, "dist"), publicPath: env.basePath, filename: production ? "assets/[name].[contenthash:8].js" : "assets/[name].js", chunkFilename: production ? "assets/[name].[contenthash:8].js" : "assets/[name].js", cssFilename: production ? "assets/[name].[contenthash:8].css" : "assets/[name].css", cssChunkFilename: production ? "assets/[name].[contenthash:8].css" : "assets/[name].css", assetModuleFilename: "assets/[name].[contenthash:8][ext]", clean: true },
-    resolve: { extensions: [".tsx", ".ts", ".jsx", ".js"], symlinks: true },
-    module: { rules: await baseRules(dir) },
+    resolve: { extensions: extensionsFor(fw), symlinks: true },
+    module: { rules: await baseRules(dir, fw) },
     experiments: { css: true },
     lazyCompilation: false, // on-demand compilation makes the dev server reload the page the first time a route chunk is built, which would end a memory-only session
     optimization: { splitChunks: { chunks: "async" }, runtimeChunk: false },
     performance: { hints: false },
     plugins: [
+      ...extra,
       new rspack.HtmlRspackPlugin({ template: join(dir, "index.html"), publicPath: env.basePath, scriptLoading: "defer", base: env.basePath === "/" ? false : { href: env.basePath } } as Record<string, unknown>),
       ...(production ? [new rspack.SubresourceIntegrityPlugin({ hashFuncNames: ["sha384"] })] : []),
-      new rspack.DefinePlugin({ __PSO_DEV__: JSON.stringify(!production), __PSO_FEI__: JSON.stringify(def.name), __PSO_BASE_PATH__: JSON.stringify(env.basePath), __PSO_ALLOW_DEV_TOKEN__: JSON.stringify(!production || overrides.env?.["PSO_ALLOW_DEV_TOKEN"] === "1" || process.env["PSO_ALLOW_DEV_TOKEN"] === "1") }),
+      new rspack.DefinePlugin({ ...defines, ...(fw === "angular" ? ANGULAR_DEFINES(production) : {}), __PSO_DEV__: JSON.stringify(!production), __PSO_FEI__: JSON.stringify(def.name), __PSO_BASE_PATH__: JSON.stringify(env.basePath), __PSO_ALLOW_DEV_TOKEN__: JSON.stringify(!production || overrides.env?.["PSO_ALLOW_DEV_TOKEN"] === "1" || process.env["PSO_ALLOW_DEV_TOKEN"] === "1") }),
       new rspack.CopyRspackPlugin({ patterns: [{ from: join(dir, "public"), noErrorOnMissing: true }] }),
       new ModuleFederationPlugin({ name: ident(def.name), shared: sharedConfig(dir, true), manifest: false, dts: false }),
     ],
@@ -441,31 +514,37 @@ export function devRuntimeConfig(dir: string, def: FeiDefinition, env: BuildEnv 
 /** The configuration of a MEI: federated remote exposing one module, hashed assets, dev server with CORS for the FEI only. */
 export async function meiConfig(dir: string, overrides: { env?: NodeJS.ProcessEnv } = {}): Promise<FrontendBundleConfig> {
   const env = buildEnv(overrides.env);
-  const { rspack, ModuleFederationPlugin } = await toolchain(dir);
   const decl = readDecl(join(dir, MEI_FILE), "defineMEI");
   const def = decl.value as MeiDefinition | undefined;
   if (!def) throw new Error(`${MEI_FILE}: ${decl.diagnostics.map((d) => d.message).join("; ")}`);
+  const fw = frameworkOfDecl(def);
+  const { rspack, ModuleFederationPlugin, extra, defines } = await toolchain(dir, fw);
   const routesDecl = readDecl(join(dir, ROUTES_FILE), "defineFrontendRoutes").value as FrontendRoutesDefinition | undefined;
   if (!routesDecl) throw new Error(`${ROUTES_FILE} is missing or invalid: run pso frontend:validate`);
   generateMeiSources(dir, def, routesDecl);
+  generateMeiEntry(dir);
   const production = env.mode === "production";
+  prepareFramework(dir, fw, production);
   const standalone = env.mode === "development" && process.env["PSO_MEI_STANDALONE"] === "1";
   const port = def.server?.port ?? DEFAULT_MEI_PORT;
   const feiPort = process.env["PSO_FEI_PORT"] ?? String(DEFAULT_FEI_PORT);
-  const exposes = { "./module": def.expose?.module ?? "./src/module.tsx" };
+  // Angular: the federation exposes the ngc output (through a generated wrapper that also loads the global styles)
+  const exposes = { "./module": fw === "angular" ? "./.pso/generated/angular-expose.js" : (def.expose?.module ?? defaultMeiModule(fw)) };
+  const standaloneEntry = fw === "react" ? "./.pso/generated/standalone.tsx" : fw === "vue" ? "./.pso/generated/standalone.ts" : "./.pso/generated/angular-standalone.js";
   return {
-    mode: env.mode, context: dir, entry: { main: standalone ? "./.pso/generated/standalone.tsx" : "./.pso/generated/empty.ts" }, target: "web",
+    mode: env.mode, context: dir, entry: { main: standalone ? standaloneEntry : "./.pso/generated/empty.ts" }, target: "web",
     devtool: production ? false : "cheap-module-source-map",
     output: { crossOriginLoading: "anonymous", path: join(dir, "dist"), publicPath: "auto", filename: production ? "assets/[name].[contenthash:8].js" : "assets/[name].js", chunkFilename: production ? "assets/[name].[contenthash:8].js" : "assets/[name].js", cssFilename: production ? "assets/[name].[contenthash:8].css" : "assets/[name].css", cssChunkFilename: production ? "assets/[name].[contenthash:8].css" : "assets/[name].css", assetModuleFilename: "assets/[name].[contenthash:8][ext]", uniqueName: ident(def.name), clean: true },
-    resolve: { extensions: [".tsx", ".ts", ".jsx", ".js"], symlinks: true },
-    module: { rules: await baseRules(dir) },
+    resolve: { extensions: extensionsFor(fw), symlinks: true },
+    module: { rules: await baseRules(dir, fw) },
     experiments: { css: true },
     lazyCompilation: false, // on-demand compilation makes the dev server reload the page the first time a route chunk is built, which would end a memory-only session
     optimization: { splitChunks: { chunks: "async" }, runtimeChunk: false },
     performance: { hints: false },
     plugins: [
+      ...extra,
       ...(production ? [new rspack.SubresourceIntegrityPlugin({ hashFuncNames: ["sha384"], htmlPlugin: false })] : []),
-      new rspack.DefinePlugin({ __PSO_DEV__: JSON.stringify(!production), __PSO_MEI__: JSON.stringify(def.name), __PSO_HOST__: JSON.stringify(def.host) }),
+      new rspack.DefinePlugin({ ...defines, ...(fw === "angular" ? ANGULAR_DEFINES(production) : {}), __PSO_DEV__: JSON.stringify(!production), __PSO_MEI__: JSON.stringify(def.name), __PSO_HOST__: JSON.stringify(def.host) }),
       ...(standalone ? [new rspack.HtmlRspackPlugin({ templateContent: `<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>${def.name} (standalone)</title></head><body><div id="root"></div></body></html>` } as Record<string, unknown>)] : []),
       new ModuleFederationPlugin({ name: ident(def.name), filename: "remoteEntry.js", exposes, shared: sharedConfig(dir, false), manifest: true, dts: false }),
     ],
@@ -481,6 +560,20 @@ export async function meiConfig(dir: string, overrides: { env?: NodeJS.ProcessEn
 export function generateMeiEntry(dir: string): void {
   const g = join(dir, ...GENERATED_DIR.split("/"));
   write(join(g, "empty.ts"), "// a MEI has no entry of its own: the host loads its exposed module\nexport {};\n");
+  const def = existsSync(join(dir, MEI_FILE)) ? (readDecl(join(dir, MEI_FILE), "defineMEI").value as MeiDefinition | undefined) : undefined;
+  const fw = frameworkOfDecl(def);
+  if (fw !== "react") {
+    const mod = (def?.expose?.module ?? defaultMeiModule(fw)).replace(/^\.\//, "").replace(/\.ts$/, "");
+    write(join(g, "standalone.css"), `/* GENERATED: standalone host styles. In the FEI the shell provides the reset and the design tokens; here this file stands in for it. */\n@import "tailwindcss";\n@import "../../src/styles/index.css";\n`);
+    if (fw === "vue") {
+      write(join(g, "standalone.ts"), `// GENERATED: standalone development host. Compiled only when PSO_MEI_STANDALONE=1 (pso frontend:dev --standalone); never part of a build.\nimport { startStandalone } from "@pso/frontend-vue/dev";\nimport mod from "../../${mod}";\nimport "./standalone.css";\nvoid startStandalone(mod);\n`);
+    } else {
+      write(join(g, "standalone.ts"), `// GENERATED: standalone development host (compiled by ngc with the project). Used only when PSO_MEI_STANDALONE=1; never part of a build.\nimport { startStandalone } from "@pso/frontend-angular/dev";\nimport mod from "../../${mod}";\nvoid startStandalone(mod);\n`);
+      write(join(g, "angular-standalone.js"), `// GENERATED: standalone entry of an Angular MEI: ngc output plus the standalone host styles.\nimport "./standalone.css";\nimport "../ngc/.pso/generated/standalone.js";\n`);
+      write(join(g, "angular-expose.js"), `// GENERATED: what the federation exposes for this Angular MEI: the ahead-of-time compiled module (.pso/ngc) and its styles.\nimport "../../src/styles/index.css";\nexport { default } from "../ngc/${mod}.js";\n`);
+    }
+    return;
+  }
   write(join(g, "standalone.tsx"), `// GENERATED: standalone development host. Compiled only when PSO_MEI_STANDALONE=1 (pso frontend:dev --standalone); never part of a build.
 import { createMeiModule } from "@pso/frontend-react";
 import { startStandalone } from "@pso/frontend-react/dev";
@@ -515,7 +608,7 @@ export function buildRemoteManifest(o: BuildManifestOptions): RemoteManifest {
   const files = walkFiles(dist).filter((f) => f !== "pso-manifest.json").map((f) => { const b = readFileSync(join(dist, ...f.split("/"))); return { path: f, sha256: sha256(b), size: b.length }; });
   const m: RemoteManifest = {
     schema: 1, kind: "pso-mei-manifest", name: o.definition.name, host: o.definition.host, version: o.version,
-    contract: { context: o.definition.contract?.context ?? CONTEXT_CONTRACT_VERSION }, entry: "remoteEntry.js", expose: "./module",
+    contract: { context: o.definition.contract?.context ?? CONTEXT_CONTRACT_VERSION }, framework: frameworkOfDecl(o.definition), entry: "remoteEntry.js", expose: "./module",
     shared: installedVersions(o.dir), scopes: o.definition.security?.scopes ?? [],
     routes: o.routes.map((r) => ({ path: r.path, ...(r.title !== undefined ? { title: r.title } : {}) })), files, createdAt: new Date().toISOString(),
   };

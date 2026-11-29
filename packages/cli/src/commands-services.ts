@@ -23,7 +23,7 @@ const dry = (flags: Record<string, string | boolean>) => flags["dry-run"] === tr
 
 export const SERVICE_COMMANDS: Record<string, Command> = {
   "dev": {
-    usage: "pso dev [--only a,b] [--service <name>] [--with-dependencies] [--fei <name>] [--docker] [--env <name>] [--install] [--timeout 120] [--smoke]",
+    usage: "pso dev [--only a,b] [--service <name>] [--with-dependencies] [--fei <name>] [--docker] [--env <name>] [--install] [--toolchain auto|native|docker] [--timeout 120] [--smoke]",
     summary: "Validate, start, monitor and gracefully stop the workspace (Ctrl+C stops). Local processes by default; --docker runs the environment's containers instead. --service starts one service (and with --with-dependencies what it depends on: other services, its database and the identity provider), --fei also starts that frontend's development servers",
     async run(ctx) {
       const { root, config } = requireWorkspace(ctx);
@@ -81,7 +81,7 @@ export const SERVICE_COMMANDS: Record<string, Command> = {
           depsStop = async () => { await infraMod.compose(c, ["stop"]); };
         }
       }
-      const opts: DevOptions = { root, config, readyTimeoutMs: timeoutSec * 1000, install: ctx.flags["install"] === true, log: ctx.print, ...(infra ? { infraEnv: str(ctx.flags["env"]) ?? "" } : {}) };
+      const opts: DevOptions = { root, config, readyTimeoutMs: timeoutSec * 1000, install: ctx.flags["install"] === true, ...(str(ctx.flags["toolchain"]) ? { toolchain: str(ctx.flags["toolchain"])! } : {}), log: ctx.print, ...(infra ? { infraEnv: str(ctx.flags["env"]) ?? "" } : {}) };
       if (only) opts.only = only;
       ctx.print(`Starting ${(only ?? config.services).length} service(s)...`);
       let session;

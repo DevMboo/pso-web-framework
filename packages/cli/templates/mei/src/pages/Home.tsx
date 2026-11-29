@@ -1,4 +1,5 @@
-import { FiAlertCircle, FiRefreshCw } from "react-icons/fi";
+import { Link } from "react-router-dom";
+import { FiAlertCircle, FiChevronRight, FiRefreshCw } from "react-icons/fi";
 import { PsoApiError, usePsoContext } from "@pso/frontend-react";
 import { use{{Domain}} } from "../hooks/use{{Domain}}";
 
@@ -26,7 +27,7 @@ export default function Home() {
       {list.status === "ready" && list.data.length === 0 ? <p className="mt-6 rounded-pso border border-dashed border-line p-6 text-sm text-muted">Nothing here yet.</p> : null}
       {list.status === "ready" && list.data.length > 0 ? (
         <ul className="mt-6 divide-y divide-line rounded-pso border border-line bg-surface">
-          {list.data.map((it) => <li key={it.id} className="px-4 py-3 text-sm">{it.name}</li>)}
+          {list.data.map((it) => <li key={it.id}><Link to={encodeURIComponent(it.id)} className="flex items-center justify-between px-4 py-3 text-sm hover:bg-surface-2"><span>{it.name}</span><FiChevronRight className="text-muted" aria-hidden="true" /></Link></li>)}
         </ul>
       ) : null}
     </div>

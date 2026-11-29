@@ -5,9 +5,9 @@ import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import ts from "typescript";
 import { formatDiagnostic, hasErrors, projectPath, type FrontendDecl, type WorkspaceConfig } from "@pso/core";
-import { BUILTIN_MIDDLEWARES, DEFAULT_FEI_PORT, DEFAULT_MEI_PORT, flattenRoutes } from "@pso/frontend";
+import { BUILTIN_MIDDLEWARES, DEFAULT_FEI_PORT, DEFAULT_MEI_PORT, FRONTEND_FRAMEWORKS, flattenRoutes, frameworkOfDecl, withArticle, type FrontendFramework } from "@pso/frontend";
 import {
-  FEI_FILE, MEI_FILE, ROUTES_FILE, TOOLCHAIN, buildGraph, buildFeiManifest, buildRemoteManifest, freePort, generateProject, loadFrontends, readDecl, renderTree, validateEcosystem,
+  FEI_FILE, MEI_FILE, ROUTES_FILE, TOOLCHAIN, FRAMEWORK_TOOLCHAIN, buildGraph, buildFeiManifest, buildRemoteManifest, freePort, generateProject, loadFrontends, readDecl, renderTree, validateEcosystem,
   feiOf, type EcosystemReport, type LoadedFei, type LoadedFrontends,
 } from "@pso/frontend/node";
 import { type Command, type Ctx, emit, kebabName, reportWrites, requireWorkspace, saveWorkspace } from "./commands.ts";
@@ -30,7 +30,10 @@ const GITIGNORE = "node_modules\ndist\n.pso/generated\n.env\n";
 const vars = (extra: Record<string, string | number>): Record<string, string | number> => ({
   mf: TOOLCHAIN["@module-federation/enhanced"], react: TOOLCHAIN.react, router: TOOLCHAIN["react-router-dom"], icons: TOOLCHAIN["react-icons"],
   rspack: TOOLCHAIN["@rspack/core"], devServer: TOOLCHAIN["@rspack/dev-server"], tailwind: TOOLCHAIN.tailwindcss, cssLoader: TOOLCHAIN["css-loader"], postcss: TOOLCHAIN.postcss,
-  postcssLoader: TOOLCHAIN["postcss-loader"], typescript: TOOLCHAIN.typescript, typesReact: TOOLCHAIN["@types/react"], typesReactDom: TOOLCHAIN["@types/react-dom"], ...extra,
+  postcssLoader: TOOLCHAIN["postcss-loader"], typescript: TOOLCHAIN.typescript, typesReact: TOOLCHAIN["@types/react"], typesReactDom: TOOLCHAIN["@types/react-dom"],
+  vue: FRAMEWORK_TOOLCHAIN.vue.vue, vueRouter: FRAMEWORK_TOOLCHAIN.vue["vue-router"], vueLoader: FRAMEWORK_TOOLCHAIN.vue["vue-loader"], vueTsc: FRAMEWORK_TOOLCHAIN.vue["vue-tsc"],
+  angular: FRAMEWORK_TOOLCHAIN.angular["@angular/core"], rxjs: FRAMEWORK_TOOLCHAIN.angular.rxjs, tslib: FRAMEWORK_TOOLCHAIN.angular.tslib, typescriptAngular: FRAMEWORK_TOOLCHAIN.angular.typescript,
+  babelLoader: FRAMEWORK_TOOLCHAIN.angular["babel-loader"], babelCore: FRAMEWORK_TOOLCHAIN.angular["@babel/core"], ...extra,
 });
 
 const withPrefix = (raw: string, prefix: "fei" | "mei"): string => kebabName(raw.startsWith(`${prefix}-`) ? raw : `${prefix}-${raw}`, prefix === "fei" ? "FEI" : "MEI");
@@ -44,9 +47,10 @@ function report(root: string, c: WorkspaceConfig): { loaded: LoadedFrontends; ec
   for (const m of loaded.meis) {
     const src = join(m.project.dir, "src");
     for (const f of existsSync(src) ? walk(src) : []) {
-      if (!/\.(tsx?|jsx?)$/.test(f)) continue;
+      if (!/\.(tsx?|jsx?|vue)$/.test(f)) continue;
       const text = readFileSync(f, "utf8");
-      const hit = /\b(BrowserRouter|HashRouter|MemoryRouter|createBrowserRouter|createHashRouter|createMemoryRouter|RouterProvider)\b/.exec(text.replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, ""));
+      // React, Vue and Angular ways of owning the browser history: a MEI follows its host's instead (the bindings give it a host-driven router)
+      const hit = /\b(BrowserRouter|HashRouter|MemoryRouter|createBrowserRouter|createHashRouter|createMemoryRouter|RouterProvider|createWebHistory|createWebHashHistory|createMemoryHistory|createRouter|provideRouter|RouterModule\.forRoot|bootstrapApplication|PathLocationStrategy|HashLocationStrategy)\b/.exec(text.replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, ""));
       if (hit) eco.diagnostics.push({ code: "PSO_MEI_OWN_ROUTER", severity: "error", message: `${m.project.name}: ${f.slice(root.length + 1).replace(/\\/g, "/")} uses ${hit[1]}: a microfrontend renders inside the router of its host and must not create its own history`, file: `${m.project.path}/src`, hint: "Use <Routes>/<Route>, useNavigate and useParams only; navigation to other microfrontends goes through usePsoContext().navigate" });
       if (/\bfetch\s*\(\s*["'`]https?:/.test(text)) eco.diagnostics.push({ code: "PSO_MEI_DIRECT_URL", severity: "error", message: `${m.project.name}: ${f.slice(root.length + 1).replace(/\\/g, "/")} calls an absolute URL with fetch: backend calls go through usePsoContext().api (orchestrator only)`, file: `${m.project.path}/src` });
     }
@@ -122,6 +126,14 @@ const pathOf = (el: ts.Expression): string | undefined => { if (!ts.isObjectLite
 
 function projectDir(root: string, d: FrontendDecl): string { return resolve(root, ...d.path.split("/")); }
 
+/** The framework of a frontend project: its declaration in pso.workspace.json, else its FEI.pso.ts / MEI.pso.ts, else React. */
+export function frontendFramework(root: string, d: FrontendDecl): FrontendFramework {
+  if (d.framework) return d.framework;
+  const file = join(projectDir(root, d), d.kind === "fei" ? FEI_FILE : MEI_FILE);
+  if (!existsSync(file)) return "react";
+  return frameworkOfDecl(readDecl(file, d.kind === "fei" ? "defineFEI" : "defineMEI").value as { framework?: string } | undefined);
+}
+
 export async function createFrontend(ctx: Ctx, kind: "fei" | "mei"): Promise<number> {
   const { root, config } = requireWorkspace(ctx);
   const rawName = ctx.positionals[1];
@@ -137,6 +149,11 @@ export async function createFrontend(ctx: Ctx, kind: "fei" | "mei"): Promise<num
   const host = kind === "mei" ? (hostFlag !== undefined ? withPrefix(hostFlag, "fei") : shells.length === 1 ? shells[0]!.name : undefined) : undefined;
   if (kind === "mei" && !host) throw new CliError(shells.length ? `This workspace has ${shells.length} FEIs: say which one hosts the microfrontend` : "This workspace has no FEI to host the microfrontend", shells.length ? `Pass --host <fei>: ${shells.map((s) => s.name).join(", ")}` : "Create the shell first (pso create fei <name>) or pass --host <fei-name>");
   if (kind === "mei" && shells.length && !shells.some((s) => s.name === host)) throw new CliError(`--host "${host}" is not a FEI of this workspace`, `Known: ${shells.map((s) => s.name).join(", ")}`);
+  // the framework: --framework, else (a MEI) the framework of its host shell, else React. Checked before anything is written
+  const fwFlag = ctx.flags["framework"] === true ? "" : str(ctx.flags["framework"]);
+  if (fwFlag !== undefined && !(FRONTEND_FRAMEWORKS as readonly string[]).includes(fwFlag)) throw new CliError(`Unknown --framework "${fwFlag}"`, `Supported: ${FRONTEND_FRAMEWORKS.join(", ")} (React is the default). Svelte, Lit, Next.js and Nuxt are not supported: see the documentation page "Frontend frameworks"`);
+  const hostDecl = kind === "mei" ? shells.find((s) => s.name === host) : undefined;
+  const framework: FrontendFramework = (fwFlag as FrontendFramework | undefined) ?? (hostDecl ? frontendFramework(root, hostDecl) : "react");
   const portFlag = str(ctx.flags["port"]);
   if (portFlag !== undefined && (!/^\d{4,5}$/.test(portFlag) || Number(portFlag) < 1024 || Number(portFlag) > 65535)) throw new CliError(`Invalid --port "${portFlag}"`, "Use a port between 1024 and 65535");
   const used = [...config.services.map((s) => s.port), ...all.map((f) => f.port)];
@@ -144,16 +161,17 @@ export async function createFrontend(ctx: Ctx, kind: "fei" | "mei"): Promise<num
   const port = portFlag !== undefined ? Number(portFlag) : freePort(used, kind === "fei" ? DEFAULT_FEI_PORT : DEFAULT_MEI_PORT);
   const path = projectPath(config, kind, name, root);
   const title = pascal(domain);
-  const files = renderTemplate(kind, vars({ name, title, Domain: title, domain, domainCamel: camel(domain), port, orchestrator: orch.name, host: host ?? "" }));
+  const files = renderTemplate(framework === "react" ? kind : `${kind}-${framework}`, vars({ name, title, Domain: title, domain, domainCamel: camel(domain), port, orchestrator: orch.name, host: host ?? "" }));
   files[".gitignore"] = GITIGNORE;
   const dir = join(root, ...path.split("/"));
   const dry = ctx.flags["dry-run"] === true;
   const results = writeFiles(dir, files, { dryRun: dry, force: ctx.flags["force"] === true });
   const code = reportWrites(ctx, results);
   if (code !== 0 || dry) return code;
-  config.frontends = [...all, { name, kind, path, port }];
+  config.frontends = [...all, { name, kind, path, port, ...(framework !== "react" ? { framework } : {}) }];
   saveWorkspace(root, config);
-  ctx.print(`registered "${name}" in pso.workspace.json (port ${port})`);
+  const hostFw = hostDecl ? frontendFramework(root, hostDecl) : undefined;
+  ctx.print(`registered "${name}" in pso.workspace.json (${framework}, port ${port})${hostFw && hostFw !== framework ? `: ${withArticle(framework)} microfrontend in the ${hostFw} shell ${host}, mounted through the framework-neutral lifecycle` : ""}`);
   generateProject(dir);
   const v = vendorFramework(dir);
   ctx.print(`vendored ${v.packages.length} framework package(s) into ${path}/vendor/pso`);
@@ -166,8 +184,10 @@ export async function createFrontend(ctx: Ctx, kind: "fei" | "mei"): Promise<num
   return 0;
 }
 
-function npmInstall(dir: string, ctx: Ctx): void {
-  const inv = npmInvocation("npm", ["install", "--no-audit", "--no-fund"]);
+function npmInstall(dir: string, ctx: Ctx, vendored: readonly string[] = []): void {
+  // the vendored tarballs are named after their version: npm would keep a cached copy of an earlier tarball with the same name (its
+  // lockfile integrity), so they are passed explicitly, which makes npm re-read them and record their current integrity
+  const inv = npmInvocation("npm", ["install", "--no-audit", "--no-fund", ...vendored.map((f) => `./${f}`)]);
   ctx.print(`npm install in ${dir} ...`);
   const r = spawnSync(inv.command, inv.args, { cwd: dir, stdio: "inherit", timeout: 600_000 });
   if (r.status !== 0) throw new CliError(`npm install failed in ${dir}`, "Fix the error above and run `npm install` in that directory");
@@ -364,7 +384,7 @@ export const FRONTEND_COMMANDS: Record<string, Command> = {
         const dir = projectDir(root, f);
         const v = vendorFramework(dir, { dryRun: ctx.flags["dry-run"] === true });
         ctx.print(`${f.name}: ${v.packages.length} framework package(s) vendored${v.changed.length ? ` (${v.changed.length} dependency spec(s) updated)` : ""}`);
-        if (ctx.flags["dry-run"] !== true) npmInstall(dir, ctx);
+        if (ctx.flags["dry-run"] !== true) npmInstall(dir, ctx, v.packages.filter((p) => existsSync(join(dir, ...p.file.split("/")))).map((p) => p.file));
       }
       return 0;
     },

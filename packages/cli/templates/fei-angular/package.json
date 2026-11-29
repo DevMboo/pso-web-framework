@@ -1,0 +1,41 @@
+{
+  "name": "{{name}}",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "rspack serve",
+    "build": "rspack build --mode production",
+    "typecheck": "pso-frontend generate && ngc -p tsconfig.json --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@angular/common": "{{angular}}",
+    "@angular/core": "{{angular}}",
+    "@angular/platform-browser": "{{angular}}",
+    "@angular/router": "{{angular}}",
+    "@module-federation/enhanced": "{{mf}}",
+    "@pso/frontend": "0.1.0",
+    "@pso/frontend-angular": "0.1.0",
+    "@pso/frontend-client": "0.1.0",
+    "rxjs": "{{rxjs}}",
+    "tslib": "{{tslib}}"
+  },
+  "devDependencies": {
+    "@angular/compiler": "{{angular}}",
+    "@angular/compiler-cli": "{{angular}}",
+    "@babel/core": "{{babelCore}}",
+    "@rspack/cli": "{{rspack}}",
+    "@rspack/core": "{{rspack}}",
+    "@rspack/dev-server": "{{devServer}}",
+    "@tailwindcss/postcss": "{{tailwind}}",
+    "@types/node": "^24.0.0",
+    "babel-loader": "{{babelLoader}}",
+    "css-loader": "{{cssLoader}}",
+    "postcss": "{{postcss}}",
+    "postcss-loader": "{{postcssLoader}}",
+    "tailwindcss": "{{tailwind}}",
+    "typescript": "{{typescriptAngular}}"
+  },
+  "engines": { "node": ">=24" }
+}

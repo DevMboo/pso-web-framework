@@ -88,4 +88,5 @@ The agent is installed as **versioned releases**, not as a file that an upgrade 
 - *`remote management is DISABLED`*: choose a mode with a host administrator.
 - *`agent not provisioned`*: run `agent:install`.
 - Upgrades are explicit (`pso agent:upgrade --yes`): the agent never updates itself. Every build is kept as a release (see below), so the previous one can always be returned to. Protocol versions are negotiated; if no common version exists both sides say so and nothing proceeds.
+- Versions: agent 0.3.0 (PSO 0.3) and agent 0.2.0 (PSO 0.2) both speak protocol 1. A 0.3 CLI operates a 0.2 agent and a 0.2 CLI operates a 0.3 agent; services deploy the same way. Agent 0.3.0 adds what 0.3 shells need: the CSP style nonce for Angular component styles, and the refusal of a React-only microfrontend in an Angular or Vue shell. Upgrade a 0.2 agent before publishing Angular shells.
 - `pso agent:uninstall` removes only management tooling. Applications and their data stay unless `--purge-applications` is given, which is refused while services run.

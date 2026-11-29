@@ -70,7 +70,7 @@ Implemented:
 - `correlationId` is generated or propagated in the envelope and appears in structured log fields.
 - `pso dispatch:doctor` for a live connection test.
 
-In an orchestrator the dispatch counters and broker health are part of the [runtime telemetry](/devops/observability) (diagnostics endpoint and, with an OTLP endpoint, the `pso.dispatch.*` metrics; Spring services publish the same counters plus `pso.outbox.*` as Micrometer meters). **Not implemented:** trace context carried in the event envelope end to end (the envelope only has a `trace` field), consumer lag display in Studio, a `dispatch:health` command, alert rules. Redis exposes lag and pending counts through the adapter (`groupInfo`) for your own diagnostics.
+In an orchestrator the dispatch counters and broker health are part of the [runtime telemetry](/devops/observability) (diagnostics endpoint and, with an OTLP endpoint, the `pso.dispatch.*` metrics; Spring services publish the same counters plus `pso.outbox.*` as Micrometer meters). Trace context travels in the envelope's `trace` field: Spring Boot (with `pso-observability-starter`), ASP.NET Core, Laravel, FastAPI and Django create producer and consumer spans and continue the publisher's trace, including through the transactional outbox ([Observability](/devops/observability)). **Not implemented:** Dispatch spans in the Node runtime (it carries a `trace` the application passes to `publish`, and creates no span), consumer lag display in Studio, a `dispatch:health` command, alert rules. Redis exposes lag and pending counts through the adapter (`groupInfo`) for your own diagnostics.
 
 ## What the telemetry says (expected)
 

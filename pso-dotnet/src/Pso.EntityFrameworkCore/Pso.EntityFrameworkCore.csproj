@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>PSO Web Framework for Entity Framework Core: the transactional outbox (pso_outbox) in the application's DbContext, its relay, and the database readiness check.</Description>
+    <PackageId>Pso.EntityFrameworkCore</PackageId>
+    <RootNamespace>Pso.EntityFrameworkCore</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <ProjectReference Include="../Pso.AspNetCore/Pso.AspNetCore.csproj" />
+  </ItemGroup>
+</Project>

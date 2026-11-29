@@ -114,7 +114,8 @@ public class PsoDispatchAutoConfiguration {
         @Bean(destroyMethod = "")
         @ConditionalOnMissingBean(PsoDispatch.class)
         DispatchRuntime psoDispatchRuntime(PsoProperties props, PsoServiceInfo service, ObjectProvider<DispatchAdapter> adapters, Events.Registry registry,
-                                           IdempotencyStore idempotency, ObjectProvider<ObjectMapper> mapper, org.springframework.core.env.Environment environment) {
+                                           IdempotencyStore idempotency, ObjectProvider<ObjectMapper> mapper, org.springframework.core.env.Environment environment,
+                                           ObjectProvider<com.pso.dispatch.DispatchTracing> tracing) {
             PsoProperties.Dispatch d = props.getDispatch();
             // the in-process adapter is a test tool: events would be lost with the process, and no other service would ever see them
             if (d.getProvider().equals("memory") && isProduction(environment)) {
@@ -154,7 +155,9 @@ public class PsoDispatchAutoConfiguration {
             org.slf4j.LoggerFactory.getLogger(PsoDispatchAutoConfiguration.class).info("dispatch idempotency store: {} ({}), retention {}", idempotency.getClass().getSimpleName(),
                 memory ? "per process: not durable, not shared between instances; handlers must be idempotent" : "provided by the application or the provider starter", d.getIdempotency().getRetention());
             return new DispatchRuntime(settings, adapter, registry, idempotency, mapper.getIfAvailable(() -> new ObjectMapper().findAndRegisterModules()), trust(d))
-                .idempotencyLease(d.getIdempotency().getLease());
+                .idempotencyLease(d.getIdempotency().getLease())
+                // W3C Trace Context through the envelope when pso-observability-starter (or the application) provides a DispatchTracing
+                .tracing(tracing.getIfAvailable(() -> com.pso.dispatch.DispatchTracing.NONE));
         }
 
         /** Production is what the Node runtime calls production (PSO_ENV=production) or a Spring profile named prod / production (the generated images set prod). */

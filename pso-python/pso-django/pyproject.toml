@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pso-django"
+version = "0.3.0"
+description = "PSO Web Framework integration for Django and Django REST Framework: security, problems, observability, outbox and Dispatch worker"
+readme = "README.md"
+license = "Apache-2.0"
+authors = [{ name = "DevMboo" }]
+requires-python = ">=3.12"
+dependencies = [
+  "pso-sdk==0.3.0",
+  "django>=5.2.19,<5.3",
+  "djangorestframework>=3.18.3,<3.19",
+  "psycopg[binary]>=3.3.9,<3.4",
+  "gunicorn>=27.0.1,<28",
+]
+
+[project.urls]
+Homepage = "https://devmboo.github.io/pso-web-docs/"
+Source = "https://github.com/DevMboo/pso-web-framework"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pso_django"]

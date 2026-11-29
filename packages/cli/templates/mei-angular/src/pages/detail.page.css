@@ -1,0 +1,4 @@
+/* An external component stylesheet: compiled into the component by ngc, encapsulated, and allowed by the site's style nonce. */
+.pso-record-id {
+  font-variant-caps: all-small-caps;
+}

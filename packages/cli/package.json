@@ -1,6 +1,6 @@
 {
   "name": "@pso/cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "Apache-2.0",
   "author": "DevMboo",
   "homepage": "https://devmboo.github.io/pso-web-docs/",
@@ -9,18 +9,18 @@
     "pso": "./bin/pso.js"
   },
   "dependencies": {
-    "@pso/core": "0.2.0",
+    "@pso/core": "0.3.0",
     "highlight.js": "^11.12.0",
     "lucide-static": "^0.469.0",
     "marked": "^15.0.12",
     "typescript": "^5.9.3",
-    "@pso/http": "0.2.0",
-    "@pso/security": "0.2.0",
-    "@pso/dispatch": "0.2.0",
-    "@pso/channels": "0.2.0",
-    "@pso/deploy": "0.2.0",
-    "@pso/frontend": "0.2.0",
-    "@pso/infra": "0.2.0"
+    "@pso/http": "0.3.0",
+    "@pso/security": "0.3.0",
+    "@pso/dispatch": "0.3.0",
+    "@pso/channels": "0.3.0",
+    "@pso/deploy": "0.3.0",
+    "@pso/frontend": "0.3.0",
+    "@pso/infra": "0.3.0"
   },
   "files": [
     "bin",
@@ -29,6 +29,8 @@
     "portal",
     "studio",
     "templates",
+    "sdk",
+    "toolchains",
     "!**/*.map",
     "NOTICE"
   ],

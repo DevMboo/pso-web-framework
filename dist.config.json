@@ -105,6 +105,26 @@
           "to": "node_modules/@pso/frontend-client/dist"
         },
         {
+          "from": "packages/frontend-client/styles",
+          "to": "node_modules/@pso/frontend-client/styles"
+        },
+        {
+          "from": "packages/frontend-angular/package.json",
+          "to": "node_modules/@pso/frontend-angular"
+        },
+        {
+          "from": "packages/frontend-angular/dist",
+          "to": "node_modules/@pso/frontend-angular/dist"
+        },
+        {
+          "from": "packages/frontend-vue/package.json",
+          "to": "node_modules/@pso/frontend-vue"
+        },
+        {
+          "from": "packages/frontend-vue/dist",
+          "to": "node_modules/@pso/frontend-vue/dist"
+        },
+        {
           "from": "packages/frontend-react/package.json",
           "to": "node_modules/@pso/frontend-react"
         },
@@ -151,6 +171,14 @@
         {
           "from": "packages/cli/templates",
           "to": "node_modules/@pso/cli/templates"
+        },
+        {
+          "from": "packages/cli/sdk",
+          "to": "node_modules/@pso/cli/sdk"
+        },
+        {
+          "from": "packages/cli/toolchains",
+          "to": "node_modules/@pso/cli/toolchains"
         },
         {
           "from": "node_modules/highlight.js",

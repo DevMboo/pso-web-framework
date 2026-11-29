@@ -161,16 +161,32 @@ function catalogRelative(catalog: string, src: string): string {
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(catalog) ? new URL(src, catalog).href : join(dirname(catalog), src);
 }
 
-export function rollback(rootArg: string): { from: string; to: string } {
+/**
+ * Activates an installed version: the previous one by default, or the version given (`pso update rollback --to 0.2.0-rc.8`). The target must be
+ * installed side by side and pass a full verification first; the switch is the same single pointer write as an update, and the version that
+ * was active becomes the previous one (so the rollback itself can be undone). Nothing is downloaded and installation records are only written
+ * through this function.
+ */
+export function rollback(rootArg: string, target?: string): { from: string; to: string } {
   const root = checkRoot(rootArg, { mustExist: true });
   const state = installState(root);
-  if (!state.current || !state.previous) throw new UpdateError("NO_PREVIOUS", "there is no previous version to roll back to");
-  const rep = integrityCheck(root, { full: true, version: state.previous });
-  if (!rep.ok) throw new UpdateError("PREVIOUS_DAMAGED", `the previous version ${state.previous} failed verification; repair or reinstall it before rolling back`);
-  const from = state.current, to = state.previous;
+  const to = target ?? state.previous;
+  if (!state.current || !to) throw new UpdateError("NO_PREVIOUS", "there is no previous version to roll back to");
+  if (to === state.current) throw new UpdateError("ALREADY_ACTIVE", `${to} is already the active version`);
+  if (!state.versions.some((v) => v.version === to)) throw new UpdateError("NOT_INSTALLED", `${to} is not installed here (installed: ${state.versions.map((v) => v.version).join(", ") || "none"})`);
+  const rep = integrityCheck(root, { full: true, version: to });
+  if (!rep.ok) throw new UpdateError("PREVIOUS_DAMAGED", `the version ${to} failed verification; repair or reinstall it before rolling back`);
+  const from = state.current;
   state.current = to; state.previous = from; state.sequence++;
   writeJson(join(root, META, "install.json"), state);
   return { from, to };
+}
+
+/** The installed versions, which one is active and which one `pso update rollback` returns to. */
+export function installedVersions(rootArg: string): { current: string | null; previous: string | null; versions: string[] } {
+  const root = checkRoot(rootArg, { mustExist: true });
+  const s = installState(root);
+  return { current: s.current ?? null, previous: s.previous ?? null, versions: s.versions.map((v) => v.version) };
 }
 
 /** An update that was interrupted leaves a journal, staging directories and downloads: clean them. The active version is never changed here. */

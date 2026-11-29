@@ -1,0 +1,57 @@
+/**
+ * The catalog of project runtimes and frontend frameworks PSO supports: the single place that says which ones exist and what is common
+ * to all of them (how a service is reached, checked and contained). Everything language specific (templates, generators, build tools)
+ * belongs to the CLI's runtime integrations; this file holds only the facts that the workspace model, the validation, the infrastructure
+ * engine and Studio must agree on.
+ */
+
+export const SERVICE_RUNTIMES = ["node", "spring-boot", "dotnet", "laravel", "fastapi", "django"] as const;
+export type ServiceRuntime = (typeof SERVICE_RUNTIMES)[number];
+
+/** The runtimes a microservice (role "service") can use; the orchestrator is always node. */
+export const BACKEND_RUNTIMES = ["spring-boot", "dotnet", "laravel", "fastapi", "django"] as const satisfies readonly ServiceRuntime[];
+export type BackendRuntime = (typeof BACKEND_RUNTIMES)[number];
+/** The permanent default backend runtime. */
+export const DEFAULT_BACKEND_RUNTIME: BackendRuntime = "spring-boot";
+
+export interface RuntimeFacts {
+  id: ServiceRuntime;
+  language: "TypeScript" | "Java" | "C#" | "PHP" | "Python";
+  framework: string;
+  /** readiness path a generated project serves (the workspace declaration can override it) */
+  health: string;
+  /** the service applies its endpoint prefix itself (pso.service.prefix / PSO_SERVICE_PREFIX); the orchestrator forwards to it */
+  appliesPrefix: boolean;
+  /** structures the files of a project of this runtime can follow ("native": the framework's own layout, nothing to declare) */
+  structures: readonly string[];
+  /** the unprivileged user its production image runs as */
+  containerUser: string;
+  /** how long its container may take to become healthy */
+  startPeriod: string;
+  limits: { memory: string; cpus: string };
+  /** consumers of Dispatch run in a separate worker process of the same image (request-per-process frameworks) */
+  dispatchWorker: boolean;
+  /** the ecosystem's package manager / distribution mechanism of the PSO development kit */
+  packages: "npm" | "maven" | "nuget" | "composer" | "python";
+}
+
+export const RUNTIMES: Readonly<Record<ServiceRuntime, RuntimeFacts>> = {
+  node: { id: "node", language: "TypeScript", framework: "PSO orchestrator (Node.js)", health: "/health/ready", appliesPrefix: false, structures: ["modular", "legacy"], containerUser: "1000:1000", startPeriod: "15s", limits: { memory: "384m", cpus: "1.0" }, dispatchWorker: false, packages: "npm" },
+  "spring-boot": { id: "spring-boot", language: "Java", framework: "Spring Boot", health: "/actuator/health", appliesPrefix: true, structures: ["layered", "legacy"], containerUser: "10001:10001", startPeriod: "60s", limits: { memory: "768m", cpus: "1.0" }, dispatchWorker: false, packages: "maven" },
+  dotnet: { id: "dotnet", language: "C#", framework: "ASP.NET Core", health: "/health/ready", appliesPrefix: true, structures: ["native"], containerUser: "10001:10001", startPeriod: "30s", limits: { memory: "512m", cpus: "1.0" }, dispatchWorker: false, packages: "nuget" },
+  laravel: { id: "laravel", language: "PHP", framework: "Laravel", health: "/health/ready", appliesPrefix: true, structures: ["native"], containerUser: "10001:10001", startPeriod: "30s", limits: { memory: "384m", cpus: "1.0" }, dispatchWorker: true, packages: "composer" },
+  fastapi: { id: "fastapi", language: "Python", framework: "FastAPI", health: "/health/ready", appliesPrefix: true, structures: ["native"], containerUser: "10001:10001", startPeriod: "30s", limits: { memory: "384m", cpus: "1.0" }, dispatchWorker: false, packages: "python" },
+  django: { id: "django", language: "Python", framework: "Django", health: "/health/ready", appliesPrefix: true, structures: ["native"], containerUser: "10001:10001", startPeriod: "30s", limits: { memory: "384m", cpus: "1.0" }, dispatchWorker: true, packages: "python" },
+};
+
+export const isServiceRuntime = (v: unknown): v is ServiceRuntime => typeof v === "string" && (SERVICE_RUNTIMES as readonly string[]).includes(v);
+export const isBackendRuntime = (v: unknown): v is BackendRuntime => typeof v === "string" && (BACKEND_RUNTIMES as readonly string[]).includes(v);
+export const runtimeFacts = (r: ServiceRuntime): RuntimeFacts => RUNTIMES[r];
+
+export const FRONTEND_FRAMEWORKS = ["react", "angular", "vue"] as const;
+export type FrontendFramework = (typeof FRONTEND_FRAMEWORKS)[number];
+/** The default frontend framework; a frontend declaration without `framework` is a React project (every 0.2 workspace). */
+export const DEFAULT_FRONTEND_FRAMEWORK: FrontendFramework = "react";
+export const isFrontendFramework = (v: unknown): v is FrontendFramework => typeof v === "string" && (FRONTEND_FRAMEWORKS as readonly string[]).includes(v);
+/** The framework of a declared frontend project (absent = react). */
+export const frameworkOf = (f: { framework?: FrontendFramework | undefined }): FrontendFramework => f.framework ?? DEFAULT_FRONTEND_FRAMEWORK;

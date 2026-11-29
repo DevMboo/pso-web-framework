@@ -112,8 +112,7 @@ public final class Outbox implements SmartLifecycle {
                 try {
                     // signed at relay time over the exact bytes sent, like a direct publish (no signature without a signing key)
                     byte[] body = ((String) r.get("envelope")).getBytes(StandardCharsets.UTF_8);
-                    runtime.adapter().publishRaw((String) r.get("channel"), body,
-                        new PublishOptions((String) r.get("event_key"), 15_000, runtime.signatureHeaders((String) r.get("channel"), body)));
+                    relay((String) r.get("channel"), body, (String) r.get("event_key"));
                     jdbc.update("UPDATE pso_outbox SET published_at = ?, last_error = NULL WHERE id = ?", Timestamp.from(Instant.now()), id);
                     relayed.incrementAndGet();
                     done++;
@@ -134,6 +133,36 @@ public final class Outbox implements SmartLifecycle {
             return done;
         });
         return n == null ? 0 : n;
+    }
+
+    /**
+     * Sends one stored envelope, unchanged (its signature is computed over these exact bytes), inside a PRODUCER span child of the trace
+     * context stored with it: the consumers continue the trace of the request that stored the event.
+     */
+    private void relay(String channel, byte[] body, String key) {
+        com.pso.dispatch.DispatchTracing.Scope span = com.pso.dispatch.DispatchTracing.NO_SCOPE;
+        try {
+            com.pso.dispatch.Envelope env = com.pso.dispatch.Envelope.parse(body, Integer.MAX_VALUE);
+            span = runtime.tracing().relay(env, channel);
+        } catch (RuntimeException | LinkageError e) {
+            // tracing never changes delivery: the row is published as stored
+        }
+        RuntimeException error = null;
+        try {
+            runtime.adapter().publishRaw(channel, body, new PublishOptions(key, 15_000, runtime.signatureHeaders(channel, body)));
+        } catch (RuntimeException e) {
+            error = e;
+            throw e;
+        } finally {
+            try {
+                if (error != null) {
+                    span.error(error);
+                }
+                span.close();
+            } catch (RuntimeException | LinkageError e) {
+                // ignored
+            }
+        }
     }
 
     /** Deletes events that were published more than {@code retention} ago. Pending and failed rows are never deleted. */

@@ -13,7 +13,9 @@ import { canonical, sha256, signText, verifyText } from "./crypto.ts";
  * cannot be replayed (the sequence only grows) or altered (the hash is signed).
  */
 export const PROTOCOL_VERSIONS = [1] as const;
-export const AGENT_VERSION = "0.2.0"; // 0.2.0: static frontend resources (runtime "static", strategy static); protocol unchanged (1)
+// 0.2.0: static frontend resources (runtime "static", strategy static). 0.3.0: static sites insert the CSP style nonce (Angular component
+// styles) and refuse a React-only (context contract 1.0) microfrontend in an Angular or Vue shell. Protocol unchanged (1) in both
+export const AGENT_VERSION = "0.3.0";
 
 export const ROLES = ["viewer", "operator", "deployer", "admin", "superadmin"] as const;
 export type Role = (typeof ROLES)[number];

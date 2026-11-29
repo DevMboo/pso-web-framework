@@ -88,3 +88,20 @@ AGENTS.md
 # Vendored framework artifacts (`pso docker:init --vendor` writes vendor/pso/*.tgz and vendor/maven/** for container image builds):
 # generated from the current source on demand, never committed. Fixtures reference the framework source (file:../../packages/<pkg>).
 fixtures/**/vendor/
+
+# 0.3.0 native development kits: build outputs, never committed. The kit shipped with the CLI (packages/cli/sdk/<version>/) is built
+# from pso-dotnet/, pso-php/ and pso-python/ by `node scripts/build-sdks.mjs` as a release build step.
+packages/cli/sdk/*/
+pso-dotnet/**/bin/
+pso-dotnet/**/obj/
+scripts/interop/agents/dotnet/bin/
+scripts/interop/agents/dotnet/obj/
+pso-php/pso-laravel/vendor/
+pso-php/pso-laravel/composer.lock
+.phpunit.result.cache
+__pycache__/
+*.egg-info/
+.pytest_cache/
+pso-python/.venv/
+# the last run of the Dispatch interoperability matrix (evidence is copied to docs/implementation/evidence/)
+scripts/interop/last-dispatch-matrix.json

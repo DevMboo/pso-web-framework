@@ -1,0 +1,41 @@
+{
+  "name": "@pso/frontend-angular",
+  "version": "0.3.0",
+  "license": "Apache-2.0",
+  "author": "DevMboo",
+  "homepage": "https://devmboo.github.io/pso-web-docs/",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./dev": {
+      "types": "./dist/dev.d.ts",
+      "default": "./dist/dev.js"
+    }
+  },
+  "dependencies": {
+    "@pso/frontend": "0.3.0",
+    "@pso/frontend-client": "0.3.0"
+  },
+  "peerDependencies": {
+    "@angular/core": "^22.3.0",
+    "@angular/common": "^22.3.0",
+    "@angular/platform-browser": "^22.3.0",
+    "@angular/router": "^22.3.0",
+    "rxjs": "^7.8.2",
+    "@module-federation/enhanced": "^2.9.3"
+  },
+  "files": [
+    "dist",
+    "!**/*.map",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "description": "PSO Web framework: Angular bindings of the FEI/MEI ecosystem (application shell, microfrontend lifecycle and outlet, shared context). Decorator-free: the project's components are compiled ahead of time by its own Angular compiler"
+}

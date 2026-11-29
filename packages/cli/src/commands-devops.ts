@@ -1,4 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { integrationOf, isNativeRuntime } from "./runtimes/integrations.ts";
+import { ensurePrepared, runSteps } from "./runtimes/lifecycle.ts";
 import { createHash } from "node:crypto";
 import { join, isAbsolute, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -205,7 +207,7 @@ export const DEVOPS_COMMANDS: Record<string, Command> = {
   },
 
   "build": {
-    usage: "pso build [--service name] [--json]",
+    usage: "pso build [--service name] [--toolchain auto|native|docker] [--json]",
     summary: "Type-check Node services and package artifacts (npm pack / Spring Boot jar) with checksums into .pso/artifacts",
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
@@ -228,6 +230,15 @@ export const DEVOPS_COMMANDS: Record<string, Command> = {
           if (p.status !== 0) throw new CliError(`npm pack failed in ${s.path}\n${p.stderr}`);
           const file = readdirSync(dst).filter((f) => f.endsWith(".tgz")).sort().pop()!;
           built.push({ service: s.name, runtime: s.runtime, file, sha256: sha256(join(dst, file)), bytes: statSync(join(dst, file)).size });
+        } else if (isNativeRuntime(s.runtime)) {
+          // ASP.NET Core, Laravel, FastAPI, Django: the locked dependencies are installed and the project compiled / checked by its own
+          // tools; the deployable artifact of these services is their image (pso docker:build), recorded here by its lock file
+          const integ = integrationOf(s.runtime);
+          const tc = ensurePrepared(ctx, d, s.runtime);
+          ctx.print(`[${s.name}] ${integ.label}: ${[...integ.install, ...integ.build].map((a) => a.join(" ")).join(" && ")}${tc.mode === "docker" ? ` (in ${tc.image})` : ""}`);
+          runSteps(tc, d, [...integ.install, ...integ.build], `building ${s.name}`);
+          const lock = ["packages.lock.json", "composer.lock", "uv.lock"].map((l) => s.runtime === "dotnet" ? join(d, "src", readdirSync(join(d, "src"))[0] ?? "", l) : join(d, l)).find((p) => existsSync(p));
+          if (lock) built.push({ service: s.name, runtime: s.runtime, file: lock.slice(d.length + 1).split("\\").join("/"), sha256: sha256(lock), bytes: statSync(lock).size });
         } else {
           ctx.print(`[${s.name}] mvnw package`);
           const r = mvnw(d, ["-DskipTests", "package"]);
@@ -246,8 +257,8 @@ export const DEVOPS_COMMANDS: Record<string, Command> = {
   },
 
   "test": {
-    usage: "pso test [--service name] [--json]",
-    summary: "Run each service's own tests (npm test / mvnw test); fails if any fail",
+    usage: "pso test [--service name] [--toolchain auto|native|docker] [--json]",
+    summary: "Run each service's own tests (npm test, mvnw test, dotnet test, php artisan test, pytest); fails if any fail",
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
       const rows: Array<{ service: string; status: "passed" | "failed" | "no-tests"; detail: string }> = [];
@@ -258,6 +269,14 @@ export const DEVOPS_COMMANDS: Record<string, Command> = {
           if (!pkg.scripts?.["test"]) { rows.push({ service: s.name, status: "no-tests", detail: "no \"test\" script in package.json" }); continue; }
           const r = run("npm", ["test", "--silent"], d);
           rows.push({ service: s.name, status: r.status === 0 ? "passed" : "failed", detail: r.status === 0 ? "npm test" : (r.stdout + r.stderr).split("\n").slice(-8).join("\n") });
+        } else if (isNativeRuntime(s.runtime)) {
+          const integ = integrationOf(s.runtime);
+          const tc = ensurePrepared(ctx, d, s.runtime);
+          let detail = integ.test.map((a) => a.join(" ")).join(" && ");
+          let ok = true;
+          try { runSteps(tc, d, [...integ.install, ...integ.test], `testing ${s.name}`); }
+          catch (e) { ok = false; detail = `${(e as CliError).message}\n${(e as CliError).hint ?? ""}`; }
+          rows.push({ service: s.name, status: ok ? "passed" : "failed", detail: ok ? `${detail}${tc.mode === "docker" ? ` (in ${tc.image})` : ""}` : detail });
         } else {
           const r = mvnw(d, ["test"]);
           const n = [...(r.stdout ?? "").matchAll(/Tests run: (\d+), Failures: (\d+), Errors: (\d+)/g)].pop();

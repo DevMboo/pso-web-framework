@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>PSO Dispatch over Redis for ASP.NET Core services: wire-identical to the TypeScript, Java, PHP and Python transports.</Description>
+    <PackageId>Pso.Dispatch.Redis</PackageId>
+    <RootNamespace>Pso.Dispatch.Redis</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="StackExchange.Redis" />
+    <ProjectReference Include="../Pso.AspNetCore/Pso.AspNetCore.csproj" />
+  </ItemGroup>
+</Project>
