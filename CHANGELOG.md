@@ -1,10 +1,9 @@
 # Changelog
 
-## 0.3.0-rc.1 (in preparation) — Ecosystem, PSO Testing, PSO Studio and adaptive documentation
+## 0.3.0-rc.1 — Ecosystem, PSO Testing, PSO Studio and adaptive documentation
 
 First release candidate of 0.3.0 (npm packages `0.3.0`; PSO Java `0.3.0-rc.1`; the native development kits `0.3.0`; earlier releases are
-kept for rollback). Not published yet: artifacts built earlier under this label were discarded and are superseded by the next build.
-**The Windows installer and the portable ZIP are not Authenticode-signed.**
+kept for rollback). **The Windows installer and the portable ZIP are not Authenticode-signed.**
 
 ### Added
 - **Backend runtimes.** `pso create service <name> --runtime dotnet|laravel|fastapi|django` (Spring Boot stays the default). Each runtime

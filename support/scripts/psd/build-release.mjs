@@ -25,6 +25,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync,
 import { dirname, join, relative, resolve, isAbsolute } from "node:path";
 import { scan, summarize } from "./scan.mjs";
 import { buildStage } from "./stage.mjs";
+import { changelogEntry } from "./release-notes.mjs";
 import { outputPath } from "../lib/outputs.mjs";
 
 const repo = resolve(new URL("../../..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
@@ -260,7 +261,9 @@ writeFileSync(join(releaseDir, "release-signing-key.public.pem"), signerPem);
 for (const n of ["LICENSE", "NOTICE"]) copyFileSync(join(repo, n), join(releaseDir, n));
 // instructions, notes and the developer's key utility (the utility is a readable single file: its SHA-256 is in the signed SHA256SUMS)
 const runtimeSha = bundled ? sha(readFileSync(runtimeExe)) : undefined;
-for (const name of ["INSTALL.md", "RELEASE-NOTES.md"]) writeFileSync(join(releaseDir, name), readFileSync(join(repo, "support", "scripts", "psd", "release-files", devAlpha ? name.replace(".md", "-ALPHA.md") : production && !encrypted ? name.replace(".md", "-SIGNED.md") : name), "utf8").replaceAll("{{LABEL}}", label).replaceAll("{{PUBLISHER}}", publisher ?? "").replaceAll("{{FINGERPRINT}}", signerFp).replaceAll("{{NODE_SHA256}}", runtimeSha ?? ""));
+for (const name of ["INSTALL.md", "RELEASE-NOTES.md"]) writeFileSync(join(releaseDir, name), readFileSync(join(repo, "support", "scripts", "psd", "release-files", devAlpha ? name.replace(".md", "-ALPHA.md") : production && !encrypted ? name.replace(".md", "-SIGNED.md") : name), "utf8").replaceAll("{{LABEL}}", label).replaceAll("{{PUBLISHER}}", publisher ?? "").replaceAll("{{FINGERPRINT}}", signerFp).replaceAll("{{NODE_SHA256}}", runtimeSha ?? "")
+  // the release's CHANGELOG entry (required); build-portable writes the final notes once the ZIP and its SHA-256 exist
+  .replace("{{CHANGES}}", () => changelogEntry(repo, label).body));
 if (encrypted) copyFileSync(join(tools, "pso-recipient.mjs"), join(releaseDir, "pso-recipient.mjs"));
 if (bundled) {
   const nodeVersion = JSON.parse(spawnSync(runtimeExe, ["-p", "JSON.stringify({v:process.version,a:process.arch})"], { encoding: "utf8" }).stdout || "{}");

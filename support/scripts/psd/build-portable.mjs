@@ -9,6 +9,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { renderReleaseNotes } from "./release-notes.mjs";
 
 const repo = resolve(new URL("../../..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
 const a = process.argv.slice(2);
@@ -49,7 +50,8 @@ r = spawnSync(join(process.env.SystemRoot ?? "C:/Windows", "System32", "tar.exe"
 if (r.status !== 0 || !existsSync(zipPath)) fail(`zip: ${r.stderr}`);
 const zipBytes = readFileSync(zipPath);
 // 4. release notes and checksums (the installer asset is untouched)
-if (!publisher) writeFileSync(join(releaseDir, "RELEASE-NOTES.md"), readFileSync(join(repo, "support", "scripts", "psd", "release-files", "RELEASE-NOTES-ALPHA.md"), "utf8").replaceAll("{{LABEL}}", label).replaceAll("{{ZIP}}", zipName).replaceAll("{{ZIP_SHA256}}", sha(zipBytes)).replaceAll("{{FINGERPRINT}}", dist.signer));
+// the notes describe this build: its CHANGELOG entry is required, and no placeholder may be left unfilled
+if (!publisher) writeFileSync(join(releaseDir, "RELEASE-NOTES.md"), renderReleaseNotes(readFileSync(join(repo, "support", "scripts", "psd", "release-files", "RELEASE-NOTES-ALPHA.md"), "utf8"), { repo, label, values: { ZIP: zipName, ZIP_SHA256: sha(zipBytes), FINGERPRINT: dist.signer } }));
 copyFileSync(join(root, "README-PORTABLE.md"), join(releaseDir, "PORTABLE.md"));
 const m = JSON.parse(readFileSync(join(releaseDir, "release-manifest.json"), "utf8"));
 m.portable = { file: zipName, bytes: zipBytes.length, sha256: sha(zipBytes), contents: "complete relocatable installation: bin/pso.cmd launcher, private Node.js runtime, versions/, .pso-install/ (signed inventory, authenticated package)", authenticode: "NOT SIGNED; node.exe inside is signed by the OpenJS Foundation, PSO files are not", note: "unsigned portable distribution: integrity is checked, publisher identity is NOT independently verified" };
