@@ -66,7 +66,8 @@ test("pages are well formed: one h1, lang, title, no unexpanded placeholders, no
     assert.match(html, /^<!doctype html><html lang="en"/, f);
     assert.equal((html.match(/<h1[ >]/g) ?? []).length, 1, `${f}: exactly one h1`);
     assert.match(html, new RegExp(`<title>[^<]+ · PSO Web ${CLI_VERSION.replace(/\./g, '\\.')}</title>`), f);
-    assert.ok(!/\{\{[^}]*\}\}/.test(html.replace(/<code[\s\S]*?<\/code>/g, "")), `${f}: unexpanded placeholder`);
+    // code (and the copy of it a copy button carries) may contain {{ }} legitimately: Angular and Vue template interpolation
+    assert.ok(!/\{\{[^}]*\}\}/.test(html.replace(/<code[\s\S]*?<\/code>/g, "").replace(/ data-code="[^"]*"/g, "")), `${f}: unexpanded placeholder`);
     assert.ok(!/<script>[^<]/.test(html) && !/ style="/.test(html) && !/<style/.test(html), `${f}: inline script/style breaks the CSP`);
     assert.ok(!/<img(?![^>]*alt=)/.test(html), `${f}: img without alt`);
   }

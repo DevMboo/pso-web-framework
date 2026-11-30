@@ -1,6 +1,6 @@
 ---
 title: Channels (real-time)
-description: Declare WebSocket channels with decorators, register them in MODULE.pso.ts, authorize every subscription against the resource, publish typed events from Spring Boot through Dispatch, and connect browsers with the client SDK.
+description: Declare WebSocket channels with decorators, register them in MODULE.pso.ts, authorize every subscription against the resource, publish typed events from any backend service (Spring Boot, ASP.NET Core, Laravel, FastAPI, Django) through Dispatch, and connect browsers with the client SDK.
 order: 10
 status: stable
 keywords: [channels, websocket, realtime, "@Channel", OnSubscribe, OnEvent, ChannelParam, Payload, presence, ChannelPublish, PsoChannelPublisher, createPsoChannels, usePsoChannel, make:channel, channels:enable, PSO_CHANNELS_BUS]
@@ -94,9 +94,9 @@ The generated access provider **starts closed** (every subscription refused) unt
 
 A client frame can only reach an `@OnEvent` method: there is no way to invoke a service method or to produce a `t:"event"` frame other clients receive. Client commands and server events use different frame types and different paths.
 
-## 3. Publish from a Spring Boot service
+## 3. Publish from a service
 
-```bash
+```bash tech="spring"
 pso channels:enable --service recruitment-service      # starter, pso.channels, the channels.publish event
 pso dispatch:install redis --service gw                 # the orchestrator receives the services' events through Dispatch
 pso channels:enable --service gw                       # the orchestrator side: Dispatch consumer + @pso/channels
@@ -104,8 +104,126 @@ pso make:notifier candidate --service recruitment-service --channel "candidate.{
   --event candidate.updated --fields "candidateId:string,status:string" --durable
 ```
 
+```bash tech="dotnet"
+pso dispatch:install redis --service recruitment     # the service publishes through Dispatch: it needs a provider first
+pso channels:enable --service recruitment            # writes channels.events.json and prints the publishing call for ASP.NET Core
+pso dispatch:install redis --service gw              # the orchestrator receives the services' events through Dispatch
+pso channels:enable --service gw                     # the orchestrator side: Dispatch consumer + @pso/channels
+# make:notifier generates Spring Boot code only: write the publishing call shown below
+```
+
+```bash tech="laravel"
+pso dispatch:install redis --service recruitment     # the service publishes through Dispatch: it needs a provider first
+pso channels:enable --service recruitment            # writes channels.events.json and prints the publishing call for Laravel
+pso dispatch:install redis --service gw              # the orchestrator receives the services' events through Dispatch
+pso channels:enable --service gw                     # the orchestrator side: Dispatch consumer + @pso/channels
+# make:notifier generates Spring Boot code only: write the publishing call shown below
+```
+
+```bash tech="fastapi"
+pso dispatch:install redis --service recruitment     # the service publishes through Dispatch: it needs a provider first
+pso channels:enable --service recruitment            # writes channels.events.json and prints the publishing call for FastAPI
+pso dispatch:install redis --service gw              # the orchestrator receives the services' events through Dispatch
+pso channels:enable --service gw                     # the orchestrator side: Dispatch consumer + @pso/channels
+# make:notifier generates Spring Boot code only: write the publishing call shown below
+```
+
+```bash tech="django"
+pso dispatch:install redis --service recruitment     # the service publishes through Dispatch: it needs a provider first
+pso channels:enable --service recruitment            # writes channels.events.json and prints the publishing call for Django
+pso dispatch:install redis --service gw              # the orchestrator receives the services' events through Dispatch
+pso channels:enable --service gw                     # the orchestrator side: Dispatch consumer + @pso/channels
+# make:notifier generates Spring Boot code only: write the publishing call shown below
+```
+
 On the orchestrator, `channels:enable` refuses to run (and changes nothing) until the orchestrator has a Dispatch provider: its side of
 Channels is the Dispatch consumer that hands the services' events to the browsers. Dispatch stays disabled until you enable it.
+
+A durable notification is written in the same transaction as the change it announces, and relayed at least once:
+
+```java tech="spring" title="application/service/CandidateService.java"
+@Transactional
+@ChannelPublish(channel = "candidate.{candidateId}", event = "candidate.updated", delivery = PsoChannelPublisher.Delivery.DURABLE)
+public CandidateUpdated updateStatus(UUID candidateId, CandidateStatus status) {
+    Candidate c = repository.findById(candidateId).orElseThrow();
+    c.updateStatus(status);
+    return new CandidateUpdated(c.getId(), c.getStatus());    // published from the outbox once the method returns
+}
+```
+
+```csharp tech="dotnet" title="Services/CandidateService.cs"
+using Pso.Channels;
+using Pso.EntityFrameworkCore;
+
+public sealed class CandidateService(RecruitmentDbContext db, IPsoOutbox outbox, IPsoChannels channels)
+{
+    public async Task<CandidateUpdated> UpdateStatusAsync(Guid candidateId, string status, CancellationToken ct)
+    {
+        var c = await db.Candidates.FindAsync([candidateId], ct) ?? throw new Pso.Problems.PsoProblemException("not_found", "no such candidate");
+        c.Status = status;
+        var updated = new CandidateUpdated(c.Id, c.Status);
+        outbox.AddChannelEvent(channels, $"candidate.{c.Id}", "candidate.updated", updated);   // stored with the change
+        await db.SaveChangesAsync(ct);                                                          // one transaction
+        return updated;
+    }
+}
+```
+
+```php tech="laravel" title="app/Services/CandidateService.php"
+use Illuminate\Support\Facades\DB;
+use Pso\Laravel\Outbox;
+
+class CandidateService
+{
+    public function __construct(private readonly Outbox $outbox)
+    {
+    }
+
+    public function updateStatus(string $candidateId, string $status): Candidate
+    {
+        return DB::transaction(function () use ($candidateId, $status) {
+            $c = Candidate::query()->findOrFail($candidateId);
+            $c->update(['status' => $status]);
+            $this->outbox->publishChannel("candidate.{$c->id}", 'candidate.updated', ['candidateId' => $c->id, 'status' => $status]);
+            return $c;
+        });
+    }
+}
+```
+
+```python tech="fastapi" title="app/services/candidate_service.py"
+from pso.dispatch import Dispatch
+from pso_fastapi import Outbox, ProblemException
+from sqlalchemy.ext.asyncio import AsyncSession
+
+
+async def update_status(session: AsyncSession, dispatch: Dispatch, candidate_id: str, status: str) -> Candidate:
+    # in the router: session = Depends(session) from pso_fastapi, dispatch = Depends(pso.get_dispatch)
+    candidate = await session.get(Candidate, candidate_id)
+    if candidate is None:
+        raise ProblemException("not_found", "no such candidate")
+    candidate.status = status
+    await Outbox(session, dispatch).publish_channel(f"candidate.{candidate_id}", "candidate.updated", {"candidateId": candidate_id, "status": status})
+    await session.commit()    # the event commits with the change
+    return candidate
+```
+
+```python tech="django" title="candidates/services.py"
+from django.db import transaction
+from pso_django.dispatch import outbox
+
+
+def update_status(candidate_id: str, status: str) -> Candidate:
+    with transaction.atomic():
+        c = Candidate.objects.select_for_update().get(pk=candidate_id)
+        c.status = status
+        c.save(update_fields=["status"])
+        outbox.publish_channel(f"candidate.{c.pk}", "candidate.updated", {"candidateId": str(c.pk), "status": status})
+    return c
+```
+
+### Spring Boot: `PsoChannelPublisher` and `@ChannelPublish`
+
 
 In a layered service `make:notifier` writes the payload record to `application/event/CandidateEvent.java` and the publishing service
 to `application/service/CandidateNotifier.java`; a 0.1 service gets `events/` and `application/`.
@@ -168,14 +286,60 @@ const subscription = channels.subscribe("candidate.3f2a", { onEvent(e) { console
 subscription.unsubscribe();
 ```
 
-```typescript
-import { PsoChannelsProvider, usePsoChannel } from "@pso/react-channels";   // React 18+ is a peer dependency
+In a component, subscribe while it is on screen and leave when it goes away. React has a dedicated package; Angular and Vue use the
+same `@pso/channels-client` directly (there is no Angular- or Vue-specific Channels package):
 
-function Candidate({ id }: { id: string }) {
-  const { status, connected, events, error } = usePsoChannel(`candidate.${id}`);
-  ...
+```typescript tech="react" title="src/components/Candidate.tsx"
+import { usePsoChannel } from "@pso/react-channels";   // React 18+ is a peer dependency; PsoChannelsProvider wraps the application
+
+export function Candidate({ id }: { id: string }) {
+  const { status, connected, events } = usePsoChannel(`candidate.${id}`);
+  return <p>{connected ? `${events.length} update(s)` : status}</p>;
 }
 ```
+
+```typescript tech="angular" title="src/app/candidate.component.ts"
+import { Component, effect, input, signal } from "@angular/core";
+import { createPsoChannels } from "@pso/channels-client";
+
+const channels = createPsoChannels({ url: "/channels", getToken: () => session.accessToken() });
+
+@Component({ selector: "app-candidate", template: `<p>{{ updates() }} update(s)</p>` })
+export class CandidateComponent {
+  readonly id = input.required<string>();
+  protected readonly updates = signal(0);
+
+  constructor() {
+    effect((onCleanup) => {
+      const sub = channels.subscribe(`candidate.${this.id()}`, { onEvent: () => this.updates.update((n) => n + 1), onError: (e) => console.warn(e.code) });
+      onCleanup(() => sub.unsubscribe());   // when the id changes or the component is destroyed
+    });
+  }
+}
+```
+
+```vue tech="vue" title="src/components/Candidate.vue"
+<script setup lang="ts">
+import { onBeforeUnmount, ref, watch } from "vue";
+import { createPsoChannels, type Subscription } from "@pso/channels-client";
+
+const props = defineProps<{ id: string }>();
+const channels = createPsoChannels({ url: "/channels", getToken: () => session.accessToken() });
+const updates = ref(0);
+let sub: Subscription | undefined;
+
+watch(() => props.id, (id) => {
+  sub?.unsubscribe();
+  sub = channels.subscribe(`candidate.${id}`, { onEvent: () => { updates.value++; }, onError: (e) => console.warn(e.code) });
+}, { immediate: true });
+onBeforeUnmount(() => sub?.unsubscribe());
+</script>
+
+<template><p>{{ updates }} update(s)</p></template>
+```
+
+Inside a PSO microfrontend you do not create a client: the shell owns the one connection and gives every MEI `channels` in its PSO context
+(`usePsoContext()` in React and Vue, `injectPsoContext()` in Angular); `channels.subscribe(...)` has the same shape.
 
 The token is sent in an `auth` frame after the socket opens (never in the URL), renewed before it expires, and repeated after every reconnect. Reconnection uses bounded exponential backoff with jitter; after reconnecting every active subscription is **requested again so the server re-authorizes it** (a subscription that is no longer allowed is reported through `onError`, not retried). There is no offline queue and no automatic replay of commands (`send()` rejects while disconnected), and no event replay. The hook subscribes once per mounted component, unsubscribes on unmount and when the channel changes, keeps a bounded event list (`maxEvents`) and survives StrictMode.
 

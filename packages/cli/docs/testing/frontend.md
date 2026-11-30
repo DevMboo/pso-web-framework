@@ -33,7 +33,68 @@ node --import @pso/testing/register --test --test-force-exit "test/**/*.test.ts"
 
 ## Example: a MEI page
 
-```typescript title="test/catalog.page.test.ts"
+The test every new MEI starts with. It goes through the lifecycle contract every MEI implements, so its body is the same in the three frameworks; only the module file and, for Angular, the just-in-time compiler import differ.
+
+```typescript tech="react" title="test/catalog.page.test.ts"
+import "@pso/testing/dom";
+import { test } from "node:test";
+import { assertContains, assertEquals } from "@pso/testing";
+import { FakeBackend, mountMeiForTest, textOf, waitFor } from "@pso/testing/frontend";
+import mod from "../src/module.tsx";
+
+test("the home page lists the catalog the orchestrator returns", async () => {
+  // Arrange: what the orchestrator answers
+  const backend = new FakeBackend().on("GET", "/api/catalog", 200, [{ id: "a-1", name: "First item" }]);
+  // Act: mount the microfrontend the way a shell does
+  const mei = await mountMeiForTest(mod, { mountPath: "/catalog", path: "/catalog", backend });
+  try {
+    // Assert: what a person sees, and what was requested
+    const names = await waitFor(() => { const li = [...mei.element.querySelectorAll("li")].map(textOf); return li.length === 1 && li; });
+    assertEquals(names, ["First item"]);
+    backend.assertRequested("GET", "/api/catalog");
+  } finally { await mei.unmount(); }
+});
+
+test("a 403 problem from the orchestrator is shown as not allowed", async () => {
+  const backend = new FakeBackend().problem("GET", "/api/catalog", 403, { title: "Forbidden", code: "PSO_FORBIDDEN" });
+  const mei = await mountMeiForTest(mod, { mountPath: "/catalog", path: "/catalog", backend });
+  try {
+    assertContains(textOf(await waitFor(() => mei.element.querySelector('[role="alert"]'))), "You are not allowed to see this.");
+  } finally { await mei.unmount(); }
+});
+```
+
+```typescript tech="angular" title="test/catalog.page.test.ts"
+import "@pso/testing/dom";
+import "@angular/compiler";
+import { test } from "node:test";
+import { assertContains, assertEquals } from "@pso/testing";
+import { FakeBackend, mountMeiForTest, textOf, waitFor } from "@pso/testing/frontend";
+import mod from "../src/module.ts";
+
+test("the home page lists the catalog the orchestrator returns", async () => {
+  // Arrange: what the orchestrator answers
+  const backend = new FakeBackend().on("GET", "/api/catalog", 200, [{ id: "a-1", name: "First item" }]);
+  // Act: mount the microfrontend the way a shell does
+  const mei = await mountMeiForTest(mod, { mountPath: "/catalog", path: "/catalog", backend });
+  try {
+    // Assert: what a person sees, and what was requested
+    const names = await waitFor(() => { const li = [...mei.element.querySelectorAll("li")].map(textOf); return li.length === 1 && li; });
+    assertEquals(names, ["First item"]);
+    backend.assertRequested("GET", "/api/catalog");
+  } finally { await mei.unmount(); }
+});
+
+test("a 403 problem from the orchestrator is shown as not allowed", async () => {
+  const backend = new FakeBackend().problem("GET", "/api/catalog", 403, { title: "Forbidden", code: "PSO_FORBIDDEN" });
+  const mei = await mountMeiForTest(mod, { mountPath: "/catalog", path: "/catalog", backend });
+  try {
+    assertContains(textOf(await waitFor(() => mei.element.querySelector('[role="alert"]'))), "You are not allowed to see this.");
+  } finally { await mei.unmount(); }
+});
+```
+
+```typescript tech="vue" title="test/catalog.page.test.ts"
 import "@pso/testing/dom";
 import { test } from "node:test";
 import { assertContains, assertEquals } from "@pso/testing";
@@ -52,15 +113,83 @@ test("the home page lists the catalog the orchestrator returns", async () => {
     backend.assertRequested("GET", "/api/catalog");
   } finally { await mei.unmount(); }
 });
+
+test("a 403 problem from the orchestrator is shown as not allowed", async () => {
+  const backend = new FakeBackend().problem("GET", "/api/catalog", 403, { title: "Forbidden", code: "PSO_FORBIDDEN" });
+  const mei = await mountMeiForTest(mod, { mountPath: "/catalog", path: "/catalog", backend });
+  try {
+    assertContains(textOf(await waitFor(() => mei.element.querySelector('[role="alert"]'))), "You are not allowed to see this.");
+  } finally { await mei.unmount(); }
+});
 ```
 
-The same test works unchanged for a React, Angular or Vue MEI, because it goes through the lifecycle contract every MEI implements.
+## Example: one component
+
+To test one page or component, mount it with the framework's own renderer and the PSO context (user, scopes, the API on a `FakeBackend`). `pso make:test <component> --mei <name>` writes this skeleton for you.
+
+```typescript tech="react" title="test/home.test.ts"
+import "@pso/testing/dom";
+import { test } from "node:test";
+import { createElement } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { assertEquals } from "@pso/testing";
+import { FakeBackend, textOf, waitFor } from "@pso/testing/frontend";
+import { renderWithPso } from "@pso/testing/react";
+import Home from "../src/pages/Home";
+
+test("Home lists the catalog for a signed-in user", async () => {
+  const backend = new FakeBackend().on("GET", "/api/catalog", 200, [{ id: "a-1", name: "First item" }]);
+  // Testing Library's render(), inside a router, with the PSO context
+  const view = renderWithPso(createElement(MemoryRouter, null, createElement(Home)), { user: { id: "ana" }, scopes: ["catalog:read"], backend });
+  const names = await waitFor(() => { const li = [...view.container.querySelectorAll("li")].map(textOf); return li.length === 1 && li; });
+  assertEquals(names, ["First item"]);
+  view.unmount();
+});
+```
+
+```typescript tech="angular" title="test/home.page.test.ts"
+import "@pso/testing/dom";
+import "@angular/compiler";
+import { test } from "node:test";
+import { assertEquals } from "@pso/testing";
+import { FakeBackend, textOf, waitFor } from "@pso/testing/frontend";
+import { createWithPso } from "@pso/testing/angular";
+import HomePage from "../src/pages/home.page";
+
+test("HomePage lists the catalog for a signed-in user", async () => {
+  const backend = new FakeBackend().on("GET", "/api/catalog", 200, [{ id: "a-1", name: "First item" }]);
+  // TestBed with the PSO context and a router, the standalone component created and rendered once
+  const { fixture } = await createWithPso(HomePage, { user: { id: "ana" }, scopes: ["catalog:read"], backend });
+  const names = await waitFor(() => { fixture.detectChanges(); const li = [...fixture.nativeElement.querySelectorAll("li")].map(textOf); return li.length === 1 && li; });
+  assertEquals(names, ["First item"]);
+  fixture.destroy();
+});
+```
+
+```typescript tech="vue" title="test/home-page.test.ts"
+import "@pso/testing/dom";
+import { test } from "node:test";
+import { assertEquals } from "@pso/testing";
+import { FakeBackend, textOf, waitFor } from "@pso/testing/frontend";
+import { mountWithPso } from "@pso/testing/vue";
+import HomePage from "../src/pages/HomePage.vue";
+
+test("HomePage lists the catalog for a signed-in user", async () => {
+  const backend = new FakeBackend().on("GET", "/api/catalog", 200, [{ id: "a-1", name: "First item" }]);
+  // Vue Test Utils' mount(), inside an in-memory router, with PSO_CONTEXT provided
+  const { wrapper, ready } = mountWithPso(HomePage, { user: { id: "ana" }, scopes: ["catalog:read"], backend, route: "/" });
+  await ready;
+  const names = await waitFor(() => { const li = [...wrapper.element.querySelectorAll("li")].map(textOf); return li.length === 1 && li; });
+  assertEquals(names, ["First item"]);
+  wrapper.unmount();
+});
+```
 
 ## Example: the shell
 
-This is the test every new FEI starts with: the shell's real navigation pipeline (its `FEI.pso.ts`, `ROUTES.pso.ts` and middlewares) with a test identity.
+This is the test every new FEI starts with: the shell's real navigation pipeline (its `FEI.pso.ts`, `ROUTES.pso.ts` and middlewares) with a test identity. The framework is named for the runtime; the pipeline itself is the same.
 
-```typescript title="test/shell.test.ts"
+```typescript tech="react" title="test/shell.test.ts"
 import "@pso/testing/dom";
 import { test } from "node:test";
 import { assertMatches, assertSame } from "@pso/testing";
@@ -78,6 +207,51 @@ test("a visitor without a session is sent to the sign-in page", async () => {
 
 test("a signed-in user opens the shell's home page", async () => {
   const { runtime } = await createTestFeiRuntime({ fei, routes: feiRoutes, customMiddlewares, framework: "react", identity: { sub: "ana", scopes: [] } });
+  assertMatches(await runtime.check(home), { type: "continue" });
+});
+```
+
+```typescript tech="angular" title="test/shell.test.ts"
+import "@pso/testing/dom";
+import "@angular/compiler";
+import { test } from "node:test";
+import { assertMatches, assertSame } from "@pso/testing";
+import { createTestFeiRuntime } from "@pso/testing/frontend";
+import { customMiddlewares, fei, feiRoutes } from "../.pso/generated/fei";
+
+const home = { pathname: "/", search: "", hash: "" };
+
+test("a visitor without a session is sent to the sign-in page", async () => {
+  const { runtime } = await createTestFeiRuntime({ fei, routes: feiRoutes, customMiddlewares, framework: "angular", identity: null });
+  const result = await runtime.check(home);
+  assertMatches(result, { type: "redirect" });
+  assertSame((result as { to: string }).to.startsWith(fei.security?.loginPath ?? "/login"), true, "the redirect goes to the sign-in page");
+});
+
+test("a signed-in user opens the shell's home page", async () => {
+  const { runtime } = await createTestFeiRuntime({ fei, routes: feiRoutes, customMiddlewares, framework: "angular", identity: { sub: "ana", scopes: [] } });
+  assertMatches(await runtime.check(home), { type: "continue" });
+});
+```
+
+```typescript tech="vue" title="test/shell.test.ts"
+import "@pso/testing/dom";
+import { test } from "node:test";
+import { assertMatches, assertSame } from "@pso/testing";
+import { createTestFeiRuntime } from "@pso/testing/frontend";
+import { customMiddlewares, fei, feiRoutes } from "../.pso/generated/fei";
+
+const home = { pathname: "/", search: "", hash: "" };
+
+test("a visitor without a session is sent to the sign-in page", async () => {
+  const { runtime } = await createTestFeiRuntime({ fei, routes: feiRoutes, customMiddlewares, framework: "vue", identity: null });
+  const result = await runtime.check(home);
+  assertMatches(result, { type: "redirect" });
+  assertSame((result as { to: string }).to.startsWith(fei.security?.loginPath ?? "/login"), true, "the redirect goes to the sign-in page");
+});
+
+test("a signed-in user opens the shell's home page", async () => {
+  const { runtime } = await createTestFeiRuntime({ fei, routes: feiRoutes, customMiddlewares, framework: "vue", identity: { sub: "ana", scopes: [] } });
   assertMatches(await runtime.check(home), { type: "continue" });
 });
 ```

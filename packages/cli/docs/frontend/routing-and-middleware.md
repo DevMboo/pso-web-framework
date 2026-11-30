@@ -3,7 +3,7 @@ title: Routing, middleware and the shared context
 description: How the shell resolves and authorizes a destination before loading a microfrontend, how the navigation middleware pipeline works, and exactly what a MEI receives from usePsoContext().
 order: 4
 status: implemented
-keywords: [routing, react router, middleware, pipeline, usePsoContext, context contract, guards, redirect, not found, access denied]
+keywords: [routing, react router, angular router, vue router, middleware, pipeline, usePsoContext, injectPsoContext, context contract, guards, redirect, not found, access denied]
 related: [frontend/declarations, frontend/authentication-and-api, frontend/security, frontend/overview]
 ---
 > [!STATUS]
@@ -48,8 +48,26 @@ A MEI may add domain middleware (`middlewares` in `MEI.pso.ts`). It runs only af
 
 ## What a MEI receives
 
-```typescript
+```typescript tech="react"
+import { usePsoContext } from "@pso/frontend-react";
+
 const { user, permissions, hasScope, locale, tenant, theme, navigate, api, channels, notifications, get, correlationId } = usePsoContext();
+```
+
+```typescript tech="angular"
+import { injectPsoContext } from "@pso/frontend-angular";
+
+// in a component, a directive or a service (an injection context); read it as a signal: ctx().user, ctx().api
+protected readonly ctx = injectPsoContext();
+// const { user, permissions, hasScope, locale, tenant, theme, navigate, api, channels, notifications, get, correlationId } = this.ctx();
+```
+
+```typescript tech="vue"
+import { usePsoContext } from "@pso/frontend-vue";
+
+// in setup() or <script setup>; read it as a ref: ctx.value.user, ctx.value.api (templates unwrap it: {{ ctx.user }})
+const ctx = usePsoContext();
+const { user, permissions, hasScope, locale, tenant, theme, navigate, api, channels, notifications, get, correlationId } = ctx.value;
 ```
 
 The context is a frozen snapshot with a version (`contractVersion`, currently 1.0). It contains **no access token, no refresh function and no setter** for session, tenant or permissions. `api` is the orchestrator client (the token is attached inside it), `channels` subscribes through the shell's single connection, `navigate` accepts only paths inside the application, and `get(key)` reads what a shell middleware published. A MEI built for contract 1.x runs in a host that offers 1.y with y at least x; a different major version is refused when the release is published and again when it is loaded.

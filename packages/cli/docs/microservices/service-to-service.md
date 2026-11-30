@@ -20,15 +20,39 @@ There are three ways for work to cross a service boundary. They have different g
 
 The orchestrator forwards a request with a verified bearer token (only on guarded routes, and only under the upstream's policy); the service validates it again. This is the default path for anything that originates from a user request, because route policy and token validation apply. [Upstream clients](/orchestrator/upstream-clients) explains the forwarding rules, including what is stripped (`x-pso-*`, `x-forwarded-for`, a client-supplied `x-correlation-id`).
 
-## 2. Direct calls from a Spring service
+## 2. Direct calls from a service
 
-Use `PsoHttpClient` (starter `pso-http-spring-boot-starter`):
+Each runtime's kit has the client that calls another service **by its declared name** (never by an address you write):
 
-```java
+```java tech="spring"
+// PsoHttpClient, starter pso-http-spring-boot-starter
 return http.get("customers", "/customers/{id}", CustomerDto.class, id);
 ```
 
-The first argument must be a service declared under `pso.http.client.services`; anything else is refused before any network I/O. Redirects are never followed; plain `http` to a non-loopback host is refused unless explicitly allowed; the caller's bearer token is forwarded only to services configured with `forward-bearer: true`, and only when the audience matches. Full reference: [Spring HTTP client](/spring/http-client).
+```csharp tech="dotnet"
+// IPsoServiceClient, registered by the PSO SDK
+var customer = await services.GetAsync<CustomerDto>("customers", $"/customers/{Uri.EscapeDataString(id)}", ct);
+```
+
+```php tech="laravel"
+// Pso\Laravel\ServiceClient, from the container
+$customer = app(\Pso\Laravel\ServiceClient::class)->get('customers', '/customers/' . rawurlencode($id));
+```
+
+```python tech="fastapi"
+# pso.http.ServiceClient, in a router: client = Depends(pso.get_client)
+customer = await client.get("customers", f"/customers/{quote(customer_id)}")
+```
+
+```python tech="django"
+# pso.http.SyncServiceClient over the service's settings (pso_django.apps.service())
+from pso.http import SyncServiceClient
+from pso_django.apps import service
+
+customer = SyncServiceClient(service().settings).request("customers", "GET", f"/customers/{quote(customer_id)}").json()
+```
+
+The first argument must be a declared service (`pso.http.client.services` in Spring Boot, `PSO_UPSTREAM_<NAME>` in the native runtimes); anything else is refused before any network I/O. Redirects are never followed; plain `http` to a non-loopback host is refused unless explicitly allowed; the caller's bearer token is forwarded only to services configured with `forward-bearer: true`, and only when the audience matches. Full reference: [Spring HTTP client](/spring/http-client).
 
 For back-channel calls that are not on behalf of a user, give the caller its **own** credentials (a service identity: a client certificate with mTLS, or its own token with a dedicated audience and scopes) and let the callee validate it like any other. Do not rely on network location for trust ([service identity](/security/service-identity)).
 

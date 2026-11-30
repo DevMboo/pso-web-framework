@@ -13,11 +13,46 @@ Like every PSO declaration, these files are **data**. `defineFEI`, `defineMEI`, 
 
 ## FEI.pso.ts
 
-```typescript
+```typescript tech="react" title="frontends/fei-commerce/FEI.pso.ts"
 import { defineFEI } from "@pso/frontend";
 
 export default defineFEI({
   name: "fei-commerce",                              // fei-<name>, kebab-case
+  // React is the default framework: no framework field
+  server: { port: 4200 },
+  orchestrator: { service: "gateway", basePath: "/api" },
+  security: { authentication: "jwt", session: "centralized", loginPath: "/login" },
+  middlewares: ["authentication", "authorization", "session", "context", "telemetry"],
+  locale: { default: "en", supported: ["en"] },
+  microfrontends: [
+    { name: "mei-customers", path: "/customers", scopes: ["customers:read"], loading: "lazy", title: "Customers", icon: "customers" },
+  ],
+});
+```
+
+```typescript tech="angular" title="frontends/fei-commerce/FEI.pso.ts"
+import { defineFEI } from "@pso/frontend";
+
+export default defineFEI({
+  name: "fei-commerce",                              // fei-<name>, kebab-case
+  framework: "angular",
+  server: { port: 4200 },
+  orchestrator: { service: "gateway", basePath: "/api" },
+  security: { authentication: "jwt", session: "centralized", loginPath: "/login" },
+  middlewares: ["authentication", "authorization", "session", "context", "telemetry"],
+  locale: { default: "en", supported: ["en"] },
+  microfrontends: [
+    { name: "mei-customers", path: "/customers", scopes: ["customers:read"], loading: "lazy", title: "Customers", icon: "customers" },
+  ],
+});
+```
+
+```typescript tech="vue" title="frontends/fei-commerce/FEI.pso.ts"
+import { defineFEI } from "@pso/frontend";
+
+export default defineFEI({
+  name: "fei-commerce",                              // fei-<name>, kebab-case
+  framework: "vue",
   server: { port: 4200 },
   orchestrator: { service: "gateway", basePath: "/api" },
   security: { authentication: "jwt", session: "centralized", loginPath: "/login" },
@@ -36,7 +71,7 @@ export default defineFEI({
 
 ## MEI.pso.ts
 
-```typescript
+```typescript tech="react" title="frontends/modules/mei-customers/MEI.pso.ts"
 export default defineMEI({
   name: "mei-customers", host: "fei-commerce", server: { port: 9000 },
   orchestrator: { service: "gateway" },
@@ -45,16 +80,59 @@ export default defineMEI({
 });
 ```
 
+```typescript tech="angular" title="frontends/modules/mei-customers/MEI.pso.ts"
+export default defineMEI({
+  name: "mei-customers", host: "fei-commerce", server: { port: 9000 },
+  framework: "angular",
+  orchestrator: { service: "gateway" },
+  expose: { module: "./src/module.ts" },
+  security: { inheritFromHost: true, scopes: ["customers:read", "customers:write"] },
+});
+```
+
+```typescript tech="vue" title="frontends/modules/mei-customers/MEI.pso.ts"
+export default defineMEI({
+  name: "mei-customers", host: "fei-commerce", server: { port: 9000 },
+  framework: "vue",
+  orchestrator: { service: "gateway" },
+  expose: { module: "./src/module.ts" },
+  security: { inheritFromHost: true, scopes: ["customers:read", "customers:write"] },
+});
+```
+
 `inheritFromHost: false` is refused: a MEI never has its own authentication lifecycle. `middlewares` may list domain middleware but never a mandatory FEI middleware. `contract.context` is the shared-context version the MEI was built for (default `1.0`).
 
 ## ROUTES.pso.ts
 
-```typescript
+```typescript tech="react" title="frontends/modules/mei-customers/ROUTES.pso.ts"
 export default defineFrontendRoutes({
   routes: [
+    // a page is a module whose default export is a React component
     { path: "/", page: "./src/pages/Customers.tsx", title: "Customers" },
     { path: "/new", page: "./src/pages/CreateCustomer.tsx", scopes: ["customers:write"] },
     { path: "/:id", page: "./src/pages/CustomerDetails.tsx" },
+  ],
+});
+```
+
+```typescript tech="angular" title="frontends/modules/mei-customers/ROUTES.pso.ts"
+export default defineFrontendRoutes({
+  routes: [
+    // a page is a module whose default export is a standalone Angular component
+    { path: "/", page: "./src/pages/customers.page.ts", title: "Customers" },
+    { path: "/new", page: "./src/pages/create-customer.page.ts", scopes: ["customers:write"] },
+    { path: "/:id", page: "./src/pages/customer-details.page.ts" },
+  ],
+});
+```
+
+```typescript tech="vue" title="frontends/modules/mei-customers/ROUTES.pso.ts"
+export default defineFrontendRoutes({
+  routes: [
+    // a page is a Vue single-file component
+    { path: "/", page: "./src/pages/CustomersPage.vue", title: "Customers" },
+    { path: "/new", page: "./src/pages/CreateCustomerPage.vue", scopes: ["customers:write"] },
+    { path: "/:id", page: "./src/pages/CustomerDetailsPage.vue" },
   ],
 });
 ```

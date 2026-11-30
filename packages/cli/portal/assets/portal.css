@@ -1,5 +1,5 @@
 /* PSO Web documentation. Design tokens first; components below only consume tokens. */
-/* PSO Web documentation - direction "Signal", shared with PSO Studio: warm graphite or warm paper, one signal cyan,
+/* PSO Web documentation - direction "Signal" (layout and type shared with PSO Studio): warm graphite or warm paper, the official PSO pink as the one accent,
    monospace for titles, identifiers and figures (system faces only), the system sans for reading. Components consume tokens only. */
 :root {
   --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
@@ -10,30 +10,32 @@
   --r-sm: 3px; --r-md: 4px; --r-lg: 6px;
   --header-h: 56px; --sidebar-w: 280px; --toc-w: 240px; --content-w: 800px;
   --ease: cubic-bezier(.2, .7, .2, 1); --dur: 140ms;
+  /* the official PSO palette: the two stops of the logo gradient (support/assets/branding/pso-logo.svg). Accents derive from them. */
+  --pso-pink: #e66fb0; --pso-periwinkle: #7d90ff;
 }
 :root, :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: oklch(15% 0.005 75); --surface: oklch(18% 0.006 75); --surface-2: oklch(21.5% 0.007 75); --surface-3: oklch(26% 0.008 75); --border: oklch(27.5% 0.007 75); --border-strong: oklch(44% 0.01 75);
   --text: oklch(95% 0.006 85); --text-2: oklch(84% 0.008 85); --muted: oklch(69% 0.01 80);
-  --accent: oklch(83% 0.12 195); --accent-strong: oklch(90% 0.09 195); --accent-bg: color-mix(in oklab, oklch(83% 0.12 195) 13%, transparent); --accent-2: oklch(79% 0.09 255); --on-accent: oklch(17% 0.03 205);
+  --accent: var(--pso-pink); --accent-strong: color-mix(in oklab, var(--pso-pink) 72%, white); --accent-bg: color-mix(in oklab, var(--pso-pink) 14%, transparent); --accent-2: var(--pso-periwinkle); --on-accent: color-mix(in oklab, var(--pso-pink) 12%, black);
   --ok: oklch(80% 0.15 150); --warn: oklch(85% 0.14 85); --bad: oklch(72% 0.17 25); --info: oklch(79% 0.09 255);
-  --code-bg: oklch(12% 0.004 75); --code-line: color-mix(in oklab, oklch(83% 0.12 195) 14%, transparent);
+  --code-bg: oklch(12% 0.004 75); --code-line: color-mix(in oklab, var(--pso-pink) 14%, transparent);
   --tok-keyword: oklch(78% 0.12 320); --tok-string: oklch(82% 0.13 140); --tok-number: oklch(80% 0.12 60); --tok-comment: oklch(62% 0.012 80); --tok-fn: oklch(80% 0.11 230); --tok-type: oklch(85% 0.11 90); --tok-attr: oklch(78% 0.12 25); --tok-annot: oklch(80% 0.1 190); --tok-op: oklch(82% 0.008 85);
-  --ft-dir: oklch(82% 0.12 75); --ft-ts: oklch(80% 0.11 230); --ft-java: oklch(76% 0.13 45); --ft-sql: oklch(80% 0.15 150); --ft-cfg: oklch(78% 0.1 300); --ft-sh: oklch(80% 0.1 190); --ft-doc: oklch(69% 0.01 80); --cmd-bg: oklch(12% 0.004 75); --cmd-prompt: oklch(83% 0.12 195); --out-bar: oklch(44% 0.01 75);
+  --ft-dir: oklch(82% 0.12 75); --ft-ts: oklch(80% 0.11 230); --ft-java: oklch(76% 0.13 45); --ft-sql: oklch(80% 0.15 150); --ft-cfg: oklch(78% 0.1 300); --ft-sh: oklch(80% 0.1 190); --ft-doc: oklch(69% 0.01 80); --cmd-bg: oklch(12% 0.004 75); --cmd-prompt: var(--accent); --out-bar: oklch(44% 0.01 75);
   --shadow-1: 0 8px 24px oklch(4% 0.004 75 / .35); --shadow-pop: 0 24px 64px oklch(4% 0.004 75 / .6);
-  --glow: radial-gradient(55% 60% at 80% 0%, color-mix(in oklab, oklch(83% 0.12 195) 12%, transparent), transparent 70%);
+  --glow: radial-gradient(55% 60% at 80% 0%, color-mix(in oklab, var(--pso-pink) 12%, transparent), transparent 70%), radial-gradient(40% 45% at 12% 8%, color-mix(in oklab, var(--pso-periwinkle) 9%, transparent), transparent 70%);
 }
 :root[data-theme="light"] {
   color-scheme: light;
   --bg: oklch(97.5% 0.005 85); --surface: oklch(99.5% 0.002 85); --surface-2: oklch(94.5% 0.007 85); --surface-3: oklch(91% 0.009 85); --border: oklch(88.5% 0.008 85); --border-strong: oklch(62% 0.012 80);
   --text: oklch(20% 0.01 75); --text-2: oklch(33% 0.01 75); --muted: oklch(46% 0.012 75);
-  --accent: oklch(49% 0.1 205); --accent-strong: oklch(42% 0.1 205); --accent-bg: color-mix(in oklab, oklch(49% 0.1 205) 10%, transparent); --accent-2: oklch(47% 0.13 255); --on-accent: oklch(99% 0.003 85);
+  --accent: color-mix(in oklab, var(--pso-pink) 68%, black); --accent-strong: color-mix(in oklab, var(--pso-pink) 58%, black); --accent-bg: color-mix(in oklab, var(--pso-pink) 11%, transparent); --accent-2: color-mix(in oklab, var(--pso-periwinkle) 72%, black); --on-accent: #ffffff;
   --ok: oklch(46% 0.12 150); --warn: oklch(50% 0.11 70); --bad: oklch(50% 0.18 25); --info: oklch(47% 0.13 255);
-  --code-bg: oklch(95.5% 0.006 85); --code-line: color-mix(in oklab, oklch(49% 0.1 205) 12%, transparent);
+  --code-bg: oklch(95.5% 0.006 85); --code-line: color-mix(in oklab, var(--pso-pink) 12%, transparent);
   --tok-keyword: oklch(45% 0.17 320); --tok-string: oklch(45% 0.12 145); --tok-number: oklch(50% 0.12 55); --tok-comment: oklch(52% 0.012 75); --tok-fn: oklch(45% 0.14 255); --tok-type: oklch(48% 0.1 80); --tok-attr: oklch(48% 0.16 25); --tok-annot: oklch(45% 0.09 190); --tok-op: oklch(38% 0.01 75);
-  --ft-dir: oklch(50% 0.11 70); --ft-ts: oklch(45% 0.14 255); --ft-java: oklch(50% 0.14 45); --ft-sql: oklch(46% 0.12 150); --ft-cfg: oklch(45% 0.14 300); --ft-sh: oklch(45% 0.09 190); --ft-doc: oklch(46% 0.012 75); --cmd-bg: oklch(95.5% 0.006 85); --cmd-prompt: oklch(45% 0.1 205); --out-bar: oklch(62% 0.012 80);
+  --ft-dir: oklch(50% 0.11 70); --ft-ts: oklch(45% 0.14 255); --ft-java: oklch(50% 0.14 45); --ft-sql: oklch(46% 0.12 150); --ft-cfg: oklch(45% 0.14 300); --ft-sh: oklch(45% 0.09 190); --ft-doc: oklch(46% 0.012 75); --cmd-bg: oklch(95.5% 0.006 85); --cmd-prompt: var(--accent); --out-bar: oklch(62% 0.012 80);
   --shadow-1: 0 8px 24px oklch(25% 0.02 75 / .08); --shadow-pop: 0 24px 64px oklch(25% 0.02 75 / .18);
-  --glow: radial-gradient(55% 60% at 80% 0%, color-mix(in oklab, oklch(49% 0.1 205) 8%, transparent), transparent 70%);
+  --glow: radial-gradient(55% 60% at 80% 0%, color-mix(in oklab, var(--pso-pink) 9%, transparent), transparent 70%), radial-gradient(40% 45% at 12% 8%, color-mix(in oklab, var(--pso-periwinkle) 7%, transparent), transparent 70%);
 }
 
 *, *::before, *::after { box-sizing: border-box; }

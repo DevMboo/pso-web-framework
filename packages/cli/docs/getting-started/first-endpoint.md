@@ -76,7 +76,7 @@ export class CustomerController {
 }
 ```
 
-```java title="services/catalog/.../application/rest/CustomerController.java"
+```java tech="spring" title="services/catalog/.../application/rest/CustomerController.java"
 @RestController
 @RequestMapping("/customers")
 public class CustomerController {
@@ -89,7 +89,42 @@ public class CustomerController {
 }
 ```
 
-The three orchestrator files cooperate: the controller implements, `ROUTES.pso.ts` exposes, `MODULE.pso.ts` composes. The action forwards to the `catalog` service through the injected `Upstream` provider, and `metadata.service` must match the service it forwards to. The Spring controller enforces the same scope again, so bypassing the orchestrator gains nothing.
+```csharp tech="dotnet" title="services/catalog/src/Catalog/Controllers/CustomersController.cs"
+[ApiController]
+[Route("customers")]
+public sealed class CustomersController : ControllerBase
+{
+    [HttpGet]
+    [RequireScopes("customers:read")]
+    public ActionResult<IReadOnlyList<CustomerResponse>> List() => Ok(Array.Empty<CustomerResponse>());
+}
+```
+
+```php tech="laravel" title="services/catalog/routes/api.php"
+Route::middleware('pso.scopes:customers:read')->group(function (): void {
+    Route::get('customers', fn () => response()->json([]));
+});
+```
+
+```python tech="fastapi" title="services/catalog/app/routers/customers.py"
+router = APIRouter(prefix="/customers", tags=["customers"])
+
+
+@router.get("", dependencies=[Depends(require("customers:read"))])
+async def list_customers() -> list[CustomerResponse]:
+    return []
+```
+
+```python tech="django" title="services/catalog/customers/views.py"
+class CustomerViewSet(viewsets.ViewSet):
+    def get_permissions(self):
+        return [require("customers:read")()]
+
+    def list(self, request: Request) -> Response:
+        return Response([])
+```
+
+The three orchestrator files cooperate: the controller implements, `ROUTES.pso.ts` exposes, `MODULE.pso.ts` composes. The action forwards to the `catalog` service through the injected `Upstream` provider, and `metadata.service` must match the service it forwards to. The service's controller enforces the same scope again, so bypassing the orchestrator gains nothing.
 
 ## 4. Call it, and read every answer
 

@@ -36,9 +36,31 @@ With several shells, a command that acts on one of them is told which one (`--ho
 
 Public pages are declared by the shell that owns them, never by a microfrontend:
 
-```ts
+```ts tech="react"
 // fei-shop/ROUTES.pso.ts: the home page is public
 { path: "/", page: "./src/pages/Home.tsx", title: "Home", public: true }
+
+// fei-shop/FEI.pso.ts
+microfrontends: [
+  { name: "mei-catalog", path: "/catalog", public: true },          // every catalog route is public
+  { name: "mei-cart", path: "/cart", scopes: ["cart:write"] },     // needs a session and the scope
+]
+```
+
+```ts tech="angular"
+// fei-shop/ROUTES.pso.ts: the home page is public
+{ path: "/", page: "./src/pages/home.page.ts", title: "Home", public: true }
+
+// fei-shop/FEI.pso.ts
+microfrontends: [
+  { name: "mei-catalog", path: "/catalog", public: true },          // every catalog route is public
+  { name: "mei-cart", path: "/cart", scopes: ["cart:write"] },     // needs a session and the scope
+]
+```
+
+```ts tech="vue"
+// fei-shop/ROUTES.pso.ts: the home page is public
+{ path: "/", page: "./src/pages/HomePage.vue", title: "Home", public: true }
 
 // fei-shop/FEI.pso.ts
 microfrontends: [

@@ -27,7 +27,7 @@ Browser (client)
 | Concern | FEI (shell) | MEI (microfrontend) |
 |---|---|---|
 | Browser URL and history | owns the one router | uses `<Routes>` below its mount path; never creates a router |
-| Sign-in, session, token | owns them; the token never leaves it | receives `usePsoContext()` (user, scopes, `api`, `channels`) |
+| Sign-in, session, token | owns them; the token never leaves it | receives the PSO context (user, scopes, `api`, `channels`): `usePsoContext()` in React and Vue, `injectPsoContext()` in Angular |
 | Layout and navigation chrome | owns them | renders only its own pages inside the shell |
 | Middleware | owns the mandatory pipeline | may add domain middleware that runs after it and cannot weaken it |
 | Business logic, state, components | none | all of it |

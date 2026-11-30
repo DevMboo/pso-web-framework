@@ -35,7 +35,7 @@ A class gets one pending scenario per public method; a function or a component g
 
 ## What a generated test looks like
 
-```java title="src/test/java/com/pso/catalog/application/service/ProductServiceTests.java"
+```java tech="spring" title="src/test/java/com/pso/catalog/application/service/ProductServiceTests.java"
 class ProductServiceTests {
 
     @Test
@@ -46,6 +46,64 @@ class ProductServiceTests {
         pending("write the scenario of ProductService.create");
     }
 }
+```
+
+```csharp tech="dotnet" title="tests/Billing.Tests/ProductServiceTests.cs"
+public sealed class ProductServiceTests
+{
+    [Fact(Skip = "incomplete: write the scenario of ProductService.CreateAsync")]
+    public void CreateAsync()
+    {
+        // Arrange: a ProductService with test doubles for its collaborators
+        // Act: call CreateAsync
+        // Assert: PsoAssert.Equivalent(expected, actual)
+        _ = typeof(ProductService);
+    }
+}
+```
+
+```php tech="laravel" title="tests/Unit/ProductServiceTest.php"
+class ProductServiceTest extends TestCase
+{
+    use PsoAssertions;
+
+    public function testCreate(): void
+    {
+        // Arrange: a ProductService with test doubles for its collaborators
+        // Act: call create
+        // Assert: $this->assertStructure($expected, $actual)
+        $this->assertTrue(class_exists(ProductService::class), 'ProductService is autoloadable');
+        $this->pending('write the scenario of ProductService.create');
+    }
+}
+```
+
+```python tech="fastapi" title="tests/test_product_service.py"
+from pso_testing import pending
+
+from app.services.product_service import ProductService
+
+
+def test_create() -> None:
+    # Arrange: a ProductService with test doubles for its collaborators
+    # Act: call ProductService.create
+    # Assert: assert_equals(actual, expected)
+    assert ProductService is not None
+    pending("write the scenario of ProductService.create")
+```
+
+```python tech="django" title="products/tests/test_create.py"
+from pso_testing import pending
+
+from products.services import create
+
+
+def test_create() -> None:
+    # Arrange: the input of create
+    # Act: call create
+    # Assert: assert_equals(actual, expected)
+    assert create is not None
+    pending("write the scenarios of create")
 ```
 
 And what `pso test` says about it:

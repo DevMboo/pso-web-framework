@@ -68,7 +68,7 @@ test("file tree: hierarchy, folders, file kinds, origin badges and accessible la
 // ---------------------------------------------------------------- documentation sources
 
 test("every code fence in the documentation declares a language the portal renders", () => {
-  const supported = new Set(["text", "output", "log", "jsonl", "txt", "tree", "architecture", "flow", "http", "bash", "sh", "shell", "console", "powershell", "ps1", "pwsh", "json", "jsonc", "yaml", "yml", "xml", "html", "pom", "sql", "typescript", "ts", "javascript", "js", "mjs", "cjs", "java", "dockerfile", "ini", "properties", "env", "dotenv", "markdown", "md", "pso-example", "python", "py", "csharp", "cs", "php", "toml"]);
+  const supported = new Set(["text", "output", "log", "jsonl", "txt", "tree", "architecture", "flow", "http", "bash", "sh", "shell", "console", "powershell", "ps1", "pwsh", "json", "jsonc", "yaml", "yml", "xml", "html", "pom", "sql", "typescript", "ts", "javascript", "js", "mjs", "cjs", "java", "dockerfile", "ini", "properties", "env", "dotenv", "markdown", "md", "pso-example", "python", "py", "csharp", "cs", "php", "toml", "vue"]);
   const bad: string[] = [];
   for (const f of walk(docs)) {
     const id = relative(docs, f).replace(/\\/g, "/");

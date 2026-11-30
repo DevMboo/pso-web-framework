@@ -16,7 +16,8 @@ test("every command, HTTP or output block carries an evidence label (verified, e
       if (!line.startsWith("```")) continue;
       if (open) { open = false; continue; }
       open = true;
-      if (/^```(text|http|console|output)\b/.test(line) && !/evidence="(verified|expected|illustrative)"/.test(line)) missing.push(`${p.id}:${i + 1}`);
+      // a variant marked unavailable is rendered as a note saying why the example does not apply, not as a code block
+      if (/^```(text|http|console|output)\b/.test(line) && !/\bunavailable\b/.test(line) && !/evidence="(verified|expected|illustrative)"/.test(line)) missing.push(`${p.id}:${i + 1}`);
     }
   }
   assert.deepEqual(missing, []);

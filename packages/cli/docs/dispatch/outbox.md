@@ -1,26 +1,49 @@
 ---
 title: Transactional outbox
-description: Store the event in the same database transaction as your data and relay it afterwards (Spring Boot + PostgreSQL).
+description: Store the event in the same database transaction as your data and relay it afterwards, in every backend runtime.
 order: 7
 status: partial
 keywords: [outbox, transactional outbox, pso_outbox, relay, skip locked, dispatch:outbox]
 related: [dispatch/reliability, dispatch/installation, microservices/persistence]
 ---
 > [!STATUS]
-> Implemented for **Spring Boot with a JDBC database** and verified against a real PostgreSQL and Redis. There is **no TypeScript outbox**.
+> Implemented for **Spring Boot with a JDBC database** (verified against a real PostgreSQL and Redis) and, since 0.3.0, in the native
+> kits: **ASP.NET Core** (EF Core), **Laravel**, **FastAPI** (SQLAlchemy) and **Django**, each in its own SDK. There is **no TypeScript outbox**.
 
-Without an outbox, "save the order, then publish `orders.created`" can lose the event if the process dies in between. The outbox closes that gap: the event is inserted into `pso_outbox` through your `JdbcTemplate` inside the same transaction as the business change, and a relay publishes it afterwards.
+Without an outbox, "save the order, then publish `orders.created`" can lose the event if the process dies in between. The outbox closes that gap: the event is inserted into `pso_outbox` inside the same transaction as the business change, and a relay publishes it afterwards.
 
-```bash
+```bash tech="spring"
 pso database:enable postgresql --service orders-service
 pso dispatch:install redis --service orders-service
 pso dispatch:outbox --service orders-service     # migration V<n>__pso_outbox.sql + pso.dispatch.outbox.enabled=true
 ```
 
+```text tech="dotnet" unavailable
+pso dispatch:outbox does not apply: the outbox is part of the PSO SDK. The generated service already has it: modelBuilder.AddPsoOutbox() in the DbContext and its migration; pso.AddPsoDatabase<YourDbContext>()
+registers IPsoOutbox, and the relay runs when PSO_DISPATCH_OUTBOX_ENABLED=true. Install a provider with: pso dispatch:install redis --service billing
+```
+
+```text tech="laravel" unavailable
+pso dispatch:outbox does not apply: the outbox is part of the PSO SDK. The pso_outbox migration ships with pso/laravel (php artisan migrate creates it); php artisan pso:work relays it.
+Install a provider with: pso dispatch:install rabbitmq --service inventory
+```
+
+```text tech="fastapi" unavailable
+pso dispatch:outbox does not apply: the outbox is part of the PSO SDK. pso_fastapi's Outbox writes to pso_outbox with your SQLAlchemy session; the generated first Alembic revision creates the table
+(pso.outbox.TABLE_SQL), and the relay runs in the application's lifespan. Install a provider with: pso dispatch:install kafka --service intelligence
+```
+
+```text tech="django" unavailable
+pso dispatch:outbox does not apply: the outbox is part of the PSO SDK. Add "pso_django" to INSTALLED_APPS (its migration creates pso_outbox); python manage.py pso_worker relays it.
+Install a provider with: pso dispatch:install kafka --service reports
+```
+
+`pso dispatch:outbox` applies to Spring Boot services; for the native runtimes it says that the SDK already contains the outbox and what to do.
+
 In a layered service the event is published from the transactional service in `application/service/`, with its payload record
 from `application/event/` (`pso make:dispatch-event orders.created --fields "orderId:string"`):
 
-```java title="orders-service/src/main/java/com/pso/orders/application/service/OrderService.java"
+```java tech="spring" title="orders-service/src/main/java/com/pso/orders/application/service/OrderService.java"
 package com.pso.orders.application.service;
 
 import com.pso.orders.application.dto.request.CreateOrderRequest;
@@ -48,6 +71,70 @@ public class OrderService {
         return created;
     }
 }
+```
+
+```csharp tech="dotnet" title="Services/OrderService.cs"
+using Pso.EntityFrameworkCore;
+
+public sealed class OrderService(OrdersDbContext db, IPsoOutbox outbox)
+{
+    public async Task<OrderResponse> CreateAsync(CreateOrderRequest request, CancellationToken ct)
+    {
+        var order = Order.From(request);
+        db.Orders.Add(order);
+        outbox.Add("orders.created", new { orderId = order.Id.ToString() });   // saved by the same SaveChangesAsync
+        await db.SaveChangesAsync(ct);                                          // rolls back with the order
+        return OrderResponse.Of(order);
+    }
+}
+```
+
+```php tech="laravel" title="app/Services/OrderService.php"
+use Illuminate\Support\Facades\DB;
+use Pso\Laravel\Outbox;
+
+class OrderService
+{
+    public function __construct(private readonly Outbox $outbox)
+    {
+    }
+
+    public function create(array $data): Order
+    {
+        return DB::transaction(function () use ($data) {
+            $order = Order::query()->create($data);
+            $this->outbox->publish('orders.created', ['orderId' => $order->id]);   // rolls back with the order
+            return $order;
+        });
+    }
+}
+```
+
+```python tech="fastapi" title="app/services/order_service.py"
+from pso.dispatch import Dispatch
+from pso_fastapi import Outbox
+from sqlalchemy.ext.asyncio import AsyncSession
+
+
+async def create(session: AsyncSession, dispatch: Dispatch, body: OrderRequest) -> Order:
+    order = Order(**body.model_dump())
+    session.add(order)
+    await session.flush()
+    await Outbox(session, dispatch).publish("orders.created", {"orderId": str(order.id)})   # in the session's transaction
+    await session.commit()                                                                  # rolls back with the order
+    return order
+```
+
+```python tech="django" title="orders/services.py"
+from django.db import transaction
+from pso_django.dispatch import outbox
+
+
+def create(data: dict) -> Order:
+    with transaction.atomic():
+        order = Order.objects.create(**data)
+        outbox.publish("orders.created", {"orderId": str(order.pk)})   # rolls back with the order
+    return order
 ```
 
 The outbox stores events only while Dispatch is enabled (`pso.dispatch.enabled: true`, also in the test profile): otherwise

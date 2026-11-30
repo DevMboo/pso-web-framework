@@ -21,7 +21,7 @@ import { slugify } from "./content.ts";
 import { useIcon } from "./icons.ts";
 
 for (const [n, l] of Object.entries({ typescript, javascript, java, bash, powershell, json, yaml, xml, sql, dockerfile, markdown, ini, http, python, csharp, php })) hljs.registerLanguage(n, l);
-const ALIAS: Record<string, string> = { tsx: "typescript", jsx: "javascript", ts: "typescript", js: "javascript", sh: "bash", shell: "bash", ps1: "powershell", pwsh: "powershell", yml: "yaml", html: "xml", md: "markdown", properties: "ini", "pso-example": "bash", console: "bash", env: "ini", dotenv: "ini", pom: "xml", mjs: "javascript", cjs: "javascript", py: "python", cs: "csharp", toml: "ini" };
+const ALIAS: Record<string, string> = { tsx: "typescript", jsx: "javascript", ts: "typescript", js: "javascript", sh: "bash", shell: "bash", ps1: "powershell", pwsh: "powershell", yml: "yaml", html: "xml", md: "markdown", properties: "ini", "pso-example": "bash", console: "bash", env: "ini", dotenv: "ini", pom: "xml", mjs: "javascript", cjs: "javascript", py: "python", cs: "csharp", toml: "ini", vue: "xml" };
 const LABEL: Record<string, string> = { typescript: "TypeScript", javascript: "JavaScript", java: "Java", bash: "Shell", powershell: "PowerShell", json: "JSON", yaml: "YAML", xml: "XML", sql: "SQL", dockerfile: "Dockerfile", markdown: "Markdown", ini: "Properties", http: "HTTP", text: "Text", python: "Python", csharp: "C#", php: "PHP" };
 
 export const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -132,7 +132,8 @@ export function codeBlock(code: string, infoStr: string, extra: { title?: string
   const known = kind !== "output" && kind !== "diagram" && hljs.getLanguage(lang) !== undefined;
   const raw = body.split("\n");
   const lines = known ? splitHighlighted(hljs.highlight(body, { language: lang, ignoreIllegals: true }).value) : raw.map(esc);
-  const langLabel = LABEL[known ? lang : "text"] ?? lang;
+  // a Vue single-file component is highlighted as markup (its <script> and <style> blocks as their own languages) but named Vue
+  const langLabel = info.lang === "vue" && known ? "Vue" : LABEL[known ? lang : "text"] ?? lang;
   const label = kind === "source" ? langLabel : kind === "command" ? "Terminal · " + langLabel : kind === "output" && (lang === "log" || lang === "jsonl") ? "Log output" : KIND_LABEL[kind];
   const title = extra.title ?? info.title;
   const starts = kind === "command" ? commandStarts(raw, lang) : [];

@@ -28,10 +28,40 @@ Sessions expire: a timer refreshes shortly before expiry when the provider issue
 
 ## The API client
 
-```typescript
+Every MEI receives the same client from its shell, through its framework's own way of reaching the PSO context:
+
+```typescript tech="react" title="src/hooks/useCustomers.ts"
+import { usePsoContext } from "@pso/frontend-react";
+
+// inside a component or a hook: the PSO context is a React context
 const { api } = usePsoContext();
 const customers = await api.get<Customer[]>("/customers");
 const created = await api.post<Customer>("/customers", { name, email });
+```
+
+```typescript tech="angular" title="src/pages/customers.page.ts"
+import { Component } from "@angular/core";
+import { injectPsoContext } from "@pso/frontend-angular";
+
+@Component({ selector: "mei-customers", template: `...` })
+export default class CustomersPage {
+  // dependency injection: the PSO context is a Signal<PsoContext>
+  private readonly ctx = injectPsoContext();
+
+  async load(name: string, email: string): Promise<void> {
+    const customers = await this.ctx().api.get<Customer[]>("/customers");
+    const created = await this.ctx().api.post<Customer>("/customers", { name, email });
+  }
+}
+```
+
+```typescript tech="vue" title="src/composables/useCustomers.ts"
+import { usePsoContext } from "@pso/frontend-vue";
+
+// inside setup() or <script setup>: the PSO context is a ShallowRef<PsoContext>
+const ctx = usePsoContext();
+const customers = await ctx.value.api.get<Customer[]>("/customers");
+const created = await ctx.value.api.post<Customer>("/customers", { name, email });
 ```
 
 Built on native `fetch`: a configured same-origin base path plus a validated relative path (an absolute URL, `//host`, backslashes, `..` and control characters are refused before a request exists), JSON, query parameters, cancellation, timeouts, a correlation id on every request, and RFC 9457 Problem Details turned into `PsoApiError` (`status`, `problem`, `fieldErrors`, `correlationId`). Failures are classified: problem, http, network, timeout, cancelled, invalid response, refused.
@@ -62,8 +92,22 @@ Values name a `@Dto()` class of the orchestrator (`"CustomerResponse"`, `"Custom
 
 The generated file also exports `createOperations(api)`, typed calls over the host's `api` (authentication, correlation, cancellation and error classification unchanged):
 
-```typescript evidence="illustrative"
-const ops = createOperations(usePsoContext().api);
+```typescript tech="react" evidence="illustrative"
+const ops = createOperations(usePsoContext().api);             // @pso/frontend-react
+const customers = await ops.call("GET /customers");                              // CustomerResponse[]
+const one = await ops.call("GET /customers/:id", { params: { id } });             // CustomerResponse
+const created = await ops.call("POST /customers", { body: { name, email } });    // body checked against the DTO
+```
+
+```typescript tech="angular" evidence="illustrative"
+const ops = createOperations(injectPsoContext()().api);         // @pso/frontend-angular, in an injection context
+const customers = await ops.call("GET /customers");                              // CustomerResponse[]
+const one = await ops.call("GET /customers/:id", { params: { id } });             // CustomerResponse
+const created = await ops.call("POST /customers", { body: { name, email } });    // body checked against the DTO
+```
+
+```typescript tech="vue" evidence="illustrative"
+const ops = createOperations(usePsoContext().value.api);       // @pso/frontend-vue, in setup()
 const customers = await ops.call("GET /customers");                              // CustomerResponse[]
 const one = await ops.call("GET /customers/:id", { params: { id } });             // CustomerResponse
 const created = await ops.call("POST /customers", { body: { name, email } });    // body checked against the DTO

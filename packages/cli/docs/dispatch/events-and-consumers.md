@@ -52,14 +52,14 @@ export class UsersService {
 
 ## Java (Spring Boot)
 
-Declarations are JSON files on the classpath, `src/main/resources/dispatch/*.events.json`:
+Declarations are JSON files: `src/main/resources/dispatch/*.events.json` (on the classpath) in Spring Boot, `dispatch/*.events.json` in Laravel, FastAPI and Django, `src/<Project>/dispatch/*.events.json` in ASP.NET Core:
 
 ```json
 { "events": [ { "name": "users.created", "version": 1, "channel": "users.events", "key": "userId", "compatibility": "full",
                 "schema": { "type": "object", "required": ["userId"], "properties": { "userId": { "type": "string" } } } } ] }
 ```
 
-```java
+```java tech="spring"
 @Component
 class UserHandlers {
     record UserCreated(String userId) {}
@@ -76,6 +76,71 @@ class Users {
 }
 ```
 
+```csharp tech="dotnet"
+using Pso.Dispatch;
+
+// Program.cs registers the consumer once: pso.AddHandler<UserCreatedHandler, UserCreated>("users.created");
+public sealed record UserCreated(string UserId);
+
+public sealed class UserCreatedHandler : IDispatchHandler<UserCreated>
+{
+    public Task HandleAsync(UserCreated payload, ConsumeContext context, CancellationToken ct) => Task.CompletedTask; // idempotent work
+}
+
+public sealed class Users(IPsoDispatch dispatch)
+{
+    public Task CreateAsync(string id, CancellationToken ct) => dispatch.PublishAsync("users.created", new { userId = id }, null, ct);
+}
+```
+
+```php tech="laravel"
+use Pso\Dispatch\ConsumeContext;
+use Pso\Dispatch\Dispatcher;
+
+// AppServiceProvider::boot() registers the consumer once:
+//   $this->app->make(\Pso\Laravel\Handlers::class)->on('users.created', UserCreatedHandler::class);
+class UserCreatedHandler
+{
+    public function handle(object $payload, ConsumeContext $ctx): void { /* idempotent work */ }
+}
+
+class Users
+{
+    public function __construct(private readonly Dispatcher $dispatch) {}
+
+    public function create(string $id): void { $this->dispatch->publish('users.created', ['userId' => $id]); }
+}
+```
+
+```python tech="fastapi"
+from pso.dispatch import ConsumeContext, Dispatch
+
+from app.main import pso
+
+
+@pso.handler("users.created")
+async def on_user_created(payload: dict, ctx: ConsumeContext) -> None:
+    ...  # idempotent work
+
+
+async def create_user(dispatch: Dispatch, user_id: str) -> None:  # in a router: dispatch = Depends(pso.get_dispatch)
+    await dispatch.publish("users.created", {"userId": user_id})
+```
+
+```python tech="django"
+from pso.dispatch import ConsumeContext
+from pso_django.dispatch import handler, publish
+
+
+@handler("users.created")  # in an app's handlers.py, run by python manage.py pso_worker
+def on_user_created(payload: dict, ctx: ConsumeContext) -> None:
+    ...  # idempotent work
+
+
+def create_user(user_id: str) -> None:
+    publish("users.created", {"userId": user_id})
+```
+
 A service that only consumes an event sets `"publish": false` on it; publishing it then fails with `PSO_DISPATCH_NOT_PUBLISHER`. Several services may consume the same channel in separate groups (the group defaults to the service name); a message whose type belongs to another consumer on the same channel is acknowledged and skipped.
 
 ## Generators, and the difference between a local event and a Dispatch event
@@ -87,8 +152,8 @@ Two mechanisms carry the word "event". They are not interchangeable and each has
 | Reach | the same process | every service that declares it, through the broker |
 | Delivery | synchronous, in the publisher's thread; lost with the process | at least once; retries and dead letters |
 | Contract | a Java class | a versioned declaration with a schema, checked by `pso dispatch:validate` |
-| Generators | `pso make:event`, `pso make:listener` (Spring) | `pso make:dispatch-event`, `pso make:dispatch-handler` (Spring and orchestrator) |
-| API | `ApplicationEventPublisher`, `@EventListener` | `PsoDispatch` / `Dispatch`, `@PsoEventHandler` / `@DispatchConsumer` |
+| Generators | `pso make:event`, `pso make:listener` (Spring) | `pso make:dispatch-event`, `pso make:dispatch-handler` (every backend runtime and the orchestrator) |
+| API | `ApplicationEventPublisher`, `@EventListener` | `PsoDispatch` and `@PsoEventHandler` (Spring), `IPsoDispatch` and `IDispatchHandler` (.NET), `Dispatcher` and `Handlers` (Laravel), `@pso.handler` (FastAPI), `@handler` (Django), `Dispatch` and `@DispatchConsumer` (orchestrator) |
 
 ```bash
 pso dispatch:install redis --service orders
@@ -98,8 +163,9 @@ pso make:dispatch-handler orders.placed --service billing
 pso dispatch:validate
 ```
 
-In a layered service the payload record and the handler are written to `application/event/` (package `<base>.application.event`);
-in a service with the 0.1 layout they go to `events/`.
+Where the generated files go: `application/event/` in a layered Spring Boot service (`events/` with the 0.1 layout),
+`src/<Project>/dispatch/` in ASP.NET Core (the handler is registered in `Program.cs`), `app/Dispatch/` in Laravel (registered in
+`AppServiceProvider`), `app/dispatch/` in FastAPI (imported by `app/main.py`) and the app's `handlers.py` in Django.
 
 The publisher gets the declaration and the payload record; a consumer declares the same event with `--consume-only` (`"publish": false`) and gets a handler:
 
@@ -110,7 +176,7 @@ public record OrdersPlacedEvent(String orderId, String customerId, double total)
 }
 ```
 
-```java title="billing: src/main/java/com/pso/billing/application/event/OrdersPlacedHandler.java (generated)"
+```java tech="spring" title="billing: src/main/java/com/pso/billing/application/event/OrdersPlacedHandler.java (generated)"
 package com.pso.billing.application.event;
 
 import com.pso.dispatch.ConsumeContext;
@@ -127,7 +193,72 @@ public class OrdersPlacedHandler {
 }
 ```
 
-```java title="orders: publishing (your code)"
+```csharp tech="dotnet" title="billing: src/Billing/dispatch/OrdersPlacedHandler.cs (generated)"
+using Pso.Dispatch;
+
+namespace Billing.Dispatch;
+
+/// <summary>The payload of the event (camelCase JSON properties).</summary>
+public sealed record OrdersPlaced(string OrderId, string CustomerId, double Total);
+
+/// <summary>Consumer of a PSO Dispatch event: pso.AddHandler&lt;OrdersPlacedHandler, OrdersPlaced&gt;("orders.placed") in Program.cs. Delivery is at least once: make it idempotent.</summary>
+public sealed class OrdersPlacedHandler(ILogger<OrdersPlacedHandler> log) : IDispatchHandler<OrdersPlaced>
+{
+    public Task HandleAsync(OrdersPlaced payload, ConsumeContext context, CancellationToken ct)
+    {
+        log.LogInformation("handled {Event} {Id}", context.Envelope.Type, context.Envelope.Id);
+        return Task.CompletedTask;
+    }
+}
+```
+
+```php tech="laravel" title="billing: app/Dispatch/OrdersPlacedHandler.php (generated)"
+<?php
+
+namespace App\Dispatch;
+
+use Pso\Dispatch\ConsumeContext;
+
+/**
+ * Consumer of a PSO Dispatch event, run by php artisan pso:work. Register it in AppServiceProvider::boot():
+ *   $this->app->make(\Pso\Laravel\Handlers::class)->on('orders.placed', OrdersPlacedHandler::class);
+ * Delivery is at least once: make it idempotent.
+ */
+class OrdersPlacedHandler
+{
+    public function handle(object $payload, ConsumeContext $ctx): void
+    {
+    }
+}
+```
+
+```python tech="fastapi" title="billing: app/dispatch/orders_placed.py (generated)"
+"""Consumer of a PSO Dispatch event. Import this module in app/main.py; it registers itself on the application's PSO instance.
+Delivery is at least once: make it idempotent."""
+
+from pso.dispatch import ConsumeContext
+
+from app.main import pso
+
+
+@pso.handler("orders.placed")
+async def on_orders_placed(payload: dict, ctx: ConsumeContext) -> None:
+    pass
+```
+
+```python tech="django" title="billing: <app>/handlers.py (generated)"
+"""PSO Dispatch consumers of the application, run by python manage.py pso_worker. Delivery is at least once: make them idempotent."""
+
+from pso.dispatch import ConsumeContext
+from pso_django.dispatch import handler
+
+
+@handler("orders.placed")
+def on_orders_placed(payload: dict, ctx: ConsumeContext) -> None:
+    pass
+```
+
+```java tech="spring" title="orders: publishing (your code)"
 package com.pso.orders.application.service;
 
 import com.pso.dispatch.PsoDispatch;
@@ -147,6 +278,46 @@ public class OrderEvents {
         dispatch.publish("orders.placed", new OrdersPlacedEvent(orderId, customerId, total));
     }
 }
+```
+
+```csharp tech="dotnet" title="orders: publishing (your code)"
+using Pso.Dispatch;
+
+public sealed class OrderEvents(IPsoDispatch dispatch)
+{
+    public Task PlacedAsync(string orderId, string customerId, double total, CancellationToken ct) =>
+        dispatch.PublishAsync("orders.placed", new { orderId, customerId, total }, null, ct);
+}
+```
+
+```php tech="laravel" title="orders: publishing (your code)"
+use Pso\Dispatch\Dispatcher;
+
+class OrderEvents
+{
+    public function __construct(private readonly Dispatcher $dispatch) {}
+
+    public function placed(string $orderId, string $customerId, float $total): void
+    {
+        $this->dispatch->publish('orders.placed', ['orderId' => $orderId, 'customerId' => $customerId, 'total' => $total], key: $orderId);
+    }
+}
+```
+
+```python tech="fastapi" title="orders: publishing (your code)"
+from pso.dispatch import Dispatch
+
+
+async def placed(dispatch: Dispatch, order_id: str, customer_id: str, total: float) -> None:  # dispatch = Depends(pso.get_dispatch)
+    await dispatch.publish("orders.placed", {"orderId": order_id, "customerId": customer_id, "total": total}, key=order_id)
+```
+
+```python tech="django" title="orders: publishing (your code)"
+from pso_django.dispatch import publish
+
+
+def placed(order_id: str, customer_id: str, total: float) -> None:
+    publish("orders.placed", {"orderId": order_id, "customerId": customer_id, "total": total}, key=order_id)
 ```
 
 In the orchestrator the same two commands write `src/dispatch/<module>/EVENTS.pso.ts`, the schema under `schemas/` and a `@DispatchConsumer` class listed in `consumers`. A published version is never edited: declare the next `--version`. Inside a transaction that also changes data, publish through the transactional outbox ([Outbox](/dispatch/outbox)).

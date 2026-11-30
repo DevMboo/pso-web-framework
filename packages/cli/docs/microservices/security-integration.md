@@ -28,11 +28,40 @@ and a request without a token is `401` with `WWW-Authenticate: Bearer` (expected
 
 Scopes in the token become `SCOPE_*` authorities. `make:resource` generates controllers annotated like:
 
-```java
+```java tech="spring"
 @PreAuthorize("hasAuthority('SCOPE_customers:read')")
 @GetMapping
 public List<CustomerDto> list() { return List.of(); }
 ```
+
+```csharp tech="dotnet"
+[HttpGet]
+[RequireScopes("customers:read")]
+public ActionResult<IReadOnlyList<CustomerDto>> List() => Ok(Array.Empty<CustomerDto>());
+```
+
+```php tech="laravel"
+Route::middleware('pso.scopes:customers:read')->group(function (): void {
+    Route::get('customers', [CustomerController::class, 'index']);
+});
+```
+
+```python tech="fastapi"
+@router.get("", dependencies=[Depends(require("customers:read"))])
+async def list_customers() -> list[CustomerDto]:
+    return []
+```
+
+```python tech="django"
+class CustomerViewSet(viewsets.ViewSet):
+    def get_permissions(self):
+        return [require("customers:read")()]
+
+    def list(self, request: Request) -> Response:
+        return Response([])
+```
+
+The other runtimes check scopes the same way, with their kit (`RequireScopes`, the `pso.scopes:` middleware, `require(...)`); this page describes the settings of the Spring Boot starter.
 
 and tests for authorized, forbidden and anonymous callers. Only `/actuator/health` is public. `pso security:check` flags explicit `PUBLIC` rules for review, `pso.security.enabled: false` without a chain of your own as critical, and a legacy hand-written chain that ends in `permitAll()`.
 
