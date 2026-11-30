@@ -1,4 +1,5 @@
 import { Marked, type Tokens, type TokensList } from "marked";
+import { codeMark, techIcon } from "./tech-icons.ts";
 import hljs from "highlight.js/lib/core";
 import typescript from "highlight.js/lib/languages/typescript";
 import javascript from "highlight.js/lib/languages/javascript";
@@ -44,7 +45,7 @@ export function splitHighlighted(html: string): string[] {
   return lines;
 }
 
-interface Info { lang: string; title?: string; highlight: Set<number>; tab?: string; group?: string; evidence?: string; tech?: string; unavailable?: boolean }
+interface Info { lang: string; title?: string; highlight: Set<number>; tab?: string; group?: string; evidence?: string; tech?: string; icon?: string; unavailable?: boolean }
 
 /**
  * The technologies a reader can choose in PSO Docs (the global selector). Spring Boot and React are the defaults. The TypeScript
@@ -67,8 +68,9 @@ function parseInfo(info: string): Info {
   const spec = /\{([\d,\s-]+)\}/.exec(rest)?.[1];
   if (spec) for (const part of spec.split(",")) { const [a, b] = part.trim().split("-").map(Number); if (a) for (let i = a; i <= (b ?? a); i++) hl.add(i); }
   const out: Info = { lang, highlight: hl };
-  const title = attr("title"), tab = attr("tab"), group = attr("group"), evidence = attr("evidence"), tech = attr("tech");
+  const title = attr("title"), tab = attr("tab"), group = attr("group"), evidence = attr("evidence"), tech = attr("tech"), mark = attr("icon");
   if (tech) out.tech = tech;
+  if (mark) out.icon = mark;
   if (/(^|\s)unavailable(\s|$)/.test(rest)) out.unavailable = true;
   if (evidence) out.evidence = evidence;
   if (title) out.title = title;
@@ -119,6 +121,8 @@ function logLevel(line: string): { level: LogLevel; start: number; length: numbe
   return { level, start: token.index + token[0].indexOf(raw), length: raw.length };
 }
 
+let currentSection = "";
+
 export function codeBlock(code: string, infoStr: string, extra: { title?: string } = {}): string {
   const info = parseInfo(infoStr);
   let lang = ALIAS[info.lang] ?? info.lang;
@@ -144,7 +148,10 @@ export function codeBlock(code: string, infoStr: string, extra: { title?: string
   }).join("");
   const evidence = info.evidence !== undefined && EVIDENCE[info.evidence] ? '<span class="code-evidence ev-' + info.evidence + '">' + EVIDENCE[info.evidence] + "</span>" : "";
   const shell = lang === "powershell" ? " ps" : lang === "log" || lang === "jsonl" ? " log" : "";
-  return '<figure class="code k-' + kind + shell + '"><figcaption>' + (title ? '<span class="code-file">' + esc(title) + "</span>" : "") + evidence + '<span class="code-lang">' + esc(label) + '</span><button class="copy" type="button" aria-label="Copy ' + (kind === "command" ? "command" : "code") + (title ? " of " + esc(title) : "") + '" data-code="' + esc(body) + '">' + useIcon("copy") + '<span class="copy-label">Copy</span></button></figcaption><pre tabindex="0" aria-label="' + esc((title ?? label) + (kind === "output" ? " (program output, not a command)" : "")) + '"><code class="hljs language-' + esc(known ? lang : "text") + '">' + html + "</code></pre></figure>";
+  // the mark of the block's technology, from explicit facts only (tech-icons.ts codeMark); a block without one gets a generic file icon
+  const mark = codeMark({ lang, kind, ...(info.tech ? { tech: info.tech } : {}), ...(info.icon ? { icon: info.icon } : {}), ...(kind === "command" && starts.length ? { firstCommand: raw[starts.findIndex(Boolean)] ?? "" } : {}), section: currentSection });
+  const glyph = mark ? techIcon(mark, { cls: "code-mark" }) : useIcon(kind === "command" ? "terminal" : "file-code", "icon code-mark code-mark-generic");
+  return '<figure class="code k-' + kind + shell + '"><figcaption>' + glyph + (title ? '<span class="code-file">' + esc(title) + "</span>" : "") + evidence + '<span class="code-lang">' + esc(label) + '</span><button class="copy" type="button" aria-label="Copy ' + (kind === "command" ? "command" : "code") + (title ? " of " + esc(title) : "") + '" data-code="' + esc(body) + '">' + useIcon("copy") + '<span class="copy-label">Copy</span></button></figcaption><pre tabindex="0" aria-label="' + esc((title ?? label) + (kind === "output" ? " (program output, not a command)" : "")) + '"><code class="hljs language-' + esc(known ? lang : "text") + '">' + html + "</code></pre></figure>";
 }
 
 type FileKind = "dir" | "ts" | "java" | "json" | "yaml" | "sql" | "xml" | "md" | "sh" | "docker" | "env" | "other";
@@ -304,7 +311,7 @@ function techVariants(first: Tokens.Code, at: number, tokens: TokensList, ctx: R
   if (missing.length) throw new Error(`${ctx.pageId}: a ${axis} example must cover every ${axis} technology; missing ${missing.join(", ")} (add the variant, or a fence marked "unavailable" that says why it does not apply)`);
   const uid = `tech-${slugify(ctx.pageId)}-${n}`;
   const label = axis === "backend" ? "Backend" : "Frontend";
-  const tabs = TECHS[axis].map(([t, name], k) => `<button role="tab" type="button" id="${uid}-t${k}" aria-controls="${uid}-p${k}" data-tech="${t}" aria-selected="${t === TECH_DEFAULT[axis]}" tabindex="${t === TECH_DEFAULT[axis] ? 0 : -1}">${esc(name)}</button>`).join("");
+  const tabs = TECHS[axis].map(([t, name], k) => `<button role="tab" type="button" id="${uid}-t${k}" aria-controls="${uid}-p${k}" data-tech="${t}" aria-selected="${t === TECH_DEFAULT[axis]}" tabindex="${t === TECH_DEFAULT[axis] ? 0 : -1}">${techIcon(t)}<span>${esc(name)}</span></button>`).join("");
   const panels = TECHS[axis].map(([t], k) => {
     const c = byTech.get(t)!, info = parseInfo(c.lang!);
     const body = info.unavailable ? `<p class="tech-na">${useIcon("info")}<span>${esc(c.text.trim())}</span></p>` : codeBlock(c.text, c.lang!);
@@ -314,6 +321,7 @@ function techVariants(first: Tokens.Code, at: number, tokens: TokensList, ctx: R
 }
 
 export function renderMarkdown(source: string, ctx: RenderContext): Rendered {
+  currentSection = ctx.pageId.split("/")[0] ?? "";
   const md = source.replace(/\{\{(\w+)\}\}/g, (m, k: string) => ctx.vars[k] ?? m);
   const headings: Rendered["headings"] = [];
   const links: Rendered["links"] = [];

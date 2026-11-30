@@ -114,8 +114,75 @@
     $$('[data-tech-select="' + axis + '"]').forEach(function (s) { s.value = id; });
     try { var u = new URL(location.href); u.searchParams.set(axis, id); history.replaceState(history.state, "", u.href); } catch (e) { /* file: pages */ }
     applyTech();
+    syncDropdowns();
     if (say) announce("Examples now show " + techLabel(axis, id));
   }
+
+  // ---------------------------------------------------------------- technology selectors: a button with a listbox per axis
+  // The native select under each one stays the state: the listbox only chooses for it (a change event), so persistence, links and the
+  // variants work exactly as before. The menu is positioned fixed from the button's box, so no scrolling ancestor can clip it.
+  function syncDropdowns() {
+    $$(".tech-dd").forEach(function (dd) {
+      var id = techPref[dd.getAttribute("data-tech-dd")], opt = $('[role="option"][data-tech="' + id + '"]', dd);
+      if (!opt) return;
+      $$('[role="option"]', dd).forEach(function (o) { o.setAttribute("aria-selected", String(o === opt)); });
+      $(".tech-dd-value", dd).replaceChildren(opt.querySelector("svg.ti").cloneNode(true), opt.querySelector(".tech-dd-name").cloneNode(true));
+    });
+  }
+  var openDd = null;
+  function ddParts(dd) { return { btn: $(".tech-dd-btn", dd), menu: $(".tech-dd-menu", dd), opts: $$('[role="option"]', dd) }; }
+  function placeDd(dd) {
+    var p = ddParts(dd), b = p.btn.getBoundingClientRect(), mh = p.menu.offsetHeight, mw = Math.max(p.menu.offsetWidth, b.width);
+    var below = window.innerHeight - b.bottom - 8, top = below >= mh || below >= b.top ? b.bottom + 4 : b.top - mh - 4;
+    p.menu.style.top = Math.max(8, top) + "px";
+    p.menu.style.left = Math.min(Math.max(8, b.left), window.innerWidth - mw - 8) + "px";
+  }
+  function activate(dd, opt) {
+    var p = ddParts(dd);
+    p.opts.forEach(function (o) { o.classList.toggle("is-active", o === opt); });
+    p.menu.setAttribute("aria-activedescendant", opt.id);
+    opt.scrollIntoView({ block: "nearest" });
+  }
+  function openMenu(dd, at) {
+    if (openDd && openDd !== dd) closeMenu(openDd, false);
+    var p = ddParts(dd), sel = $('[role="option"][aria-selected="true"]', dd) || p.opts[0];
+    p.btn.setAttribute("aria-expanded", "true"); p.menu.hidden = false; openDd = dd;
+    placeDd(dd); activate(dd, at === "last" ? p.opts[p.opts.length - 1] : at === "first" ? p.opts[0] : sel); p.menu.focus();
+  }
+  function closeMenu(dd, focusButton) {
+    var p = ddParts(dd);
+    p.btn.setAttribute("aria-expanded", "false"); p.menu.hidden = true; p.menu.removeAttribute("aria-activedescendant");
+    if (openDd === dd) openDd = null;
+    if (focusButton) p.btn.focus();
+  }
+  function choose(dd, opt) {
+    var sel = $(".tech-native", dd);
+    closeMenu(dd, true);
+    if (sel.value !== opt.getAttribute("data-tech")) { sel.value = opt.getAttribute("data-tech"); sel.dispatchEvent(new Event("change", { bubbles: true })); }
+  }
+  $$(".tech-dd").forEach(function (dd) {
+    var p = ddParts(dd);
+    p.btn.addEventListener("click", function () { if (p.menu.hidden) openMenu(dd); else closeMenu(dd, true); });
+    p.btn.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === " ") { e.preventDefault(); openMenu(dd, e.key === "ArrowUp" ? "last" : undefined); }
+    });
+    p.opts.forEach(function (o) {
+      o.addEventListener("click", function () { choose(dd, o); });
+      o.addEventListener("mousemove", function () { activate(dd, o); });
+    });
+    p.menu.addEventListener("keydown", function (e) {
+      var cur = $(".is-active", p.menu), i = p.opts.indexOf(cur);
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); activate(dd, p.opts[(i + (e.key === "ArrowDown" ? 1 : -1) + p.opts.length) % p.opts.length]); }
+      else if (e.key === "Home" || e.key === "End") { e.preventDefault(); activate(dd, p.opts[e.key === "Home" ? 0 : p.opts.length - 1]); }
+      else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (cur) choose(dd, cur); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMenu(dd, true); }
+      else if (e.key === "Tab") { closeMenu(dd, false); }
+      else if (e.key.length === 1) { var k = e.key.toLowerCase(), hit = p.opts.find(function (o) { return o.textContent.trim().toLowerCase().indexOf(k) === 0; }); if (hit) activate(dd, hit); }
+    });
+  });
+  document.addEventListener("mousedown", function (e) { if (openDd && !openDd.contains(e.target)) closeMenu(openDd, false); });
+  window.addEventListener("resize", function () { if (openDd) placeDd(openDd); });
+  window.addEventListener("scroll", function () { if (openDd) placeDd(openDd); }, true);
   document.documentElement.classList.add("tech-js");
   $$("[data-tech-select]").forEach(function (sel) { sel.addEventListener("change", function () { setTech(sel.getAttribute("data-tech-select"), sel.value, true); }); });
   $$(".tech-variants").forEach(function (g) {
@@ -132,6 +199,7 @@
     if (mk) mk.addEventListener("click", function () { setTech(g.getAttribute("data-tech-axis"), mk.getAttribute("data-tech"), true); });
   });
   applyTech();
+  syncDropdowns();
   // links inside the docs keep the reader's choice in the address, so a copied link shares it
   document.addEventListener("click", function (e) {
     var a = e.target.closest && e.target.closest("a[href]");

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { techSymbols } from "./tech-icons.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const candidates = [
@@ -25,6 +26,7 @@ export function spriteFor(names: Iterable<string>): string {
     const inner = /<svg[^>]*>([\s\S]*)<\/svg>/.exec(readFileSync(f, "utf8"))![1]!.trim();
     return `<symbol id="i-${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inner}</symbol>`;
   });
-  return `<svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false"><defs>${symbols.join("")}</defs></svg>`;
+  // the technology marks the pages referenced (tech-icons.ts) share the same sprite
+  return `<svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false"><defs>${symbols.join("")}${techSymbols()}</defs></svg>`;
 }
 export const usedIcons = (): string[] => [...used];

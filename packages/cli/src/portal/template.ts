@@ -1,5 +1,6 @@
 import { SECTIONS, type DocPage, type Status } from "./content.ts";
 import { useIcon } from "./icons.ts";
+import { techIcon } from "./tech-icons.ts";
 import { esc, TECHS, TECH_DEFAULT } from "./render.ts";
 
 // A fresh tag per static export prevents Pages/CDN caches from mixing old scripts
@@ -33,8 +34,22 @@ function head(m: { title: string; description: string; root: string; version: st
 }
 
 /** The reader's technologies: they choose the variant of every adaptive example (persisted in this browser; ?backend=&frontend= in a link). */
-function techSelect(): string {
-  const sel = (axis: "backend" | "frontend", label: string) => `<label class="tech-pick"><span class="tech-pick-label">${label}</span><select data-tech-select="${axis}" aria-label="${label} technology for code examples">${TECHS[axis].map(([t, n]) => `<option value="${t}"${t === TECH_DEFAULT[axis] ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`;
+/**
+ * The backend and frontend selectors. Each is a button with a listbox (logo, name, language, the active mark); the native select under
+ * it stays the single source of the preference (portal.js persists it, links carry it, the variants follow it) and is hidden from
+ * assistive technology so the control is announced once. `where` keeps the ids unique (the header and the mobile sidebar).
+ */
+function techSelect(where: "top" | "side"): string {
+  const sel = (axis: "backend" | "frontend", label: string) => {
+    const id = `tdd-${where}-${axis}`;
+    const def = TECHS[axis].find(([t]) => t === TECH_DEFAULT[axis])!;
+    const options = TECHS[axis].map(([t, n, lang]) => `<li role="option" id="${id}-o-${t}" data-tech="${t}" aria-selected="${t === TECH_DEFAULT[axis]}">${techIcon(t)}<span class="tech-dd-name">${esc(n)}</span><span class="tech-dd-lang">${esc(lang)}</span>${useIcon("check", "icon tech-dd-check")}</li>`).join("");
+    return `<div class="tech-dd" data-tech-dd="${axis}"><span class="tech-pick-label" id="${id}-l">${label}</span>`
+      + `<button type="button" class="tech-dd-btn" id="${id}-b" aria-haspopup="listbox" aria-expanded="false" aria-controls="${id}-m" aria-labelledby="${id}-l ${id}-b">`
+      + `<span class="tech-dd-value">${techIcon(def[0])}<span class="tech-dd-name">${esc(def[1])}</span></span>${useIcon("chevron-down", "icon tech-dd-caret")}</button>`
+      + `<ul class="tech-dd-menu" role="listbox" id="${id}-m" aria-labelledby="${id}-l" tabindex="-1" hidden>${options}</ul>`
+      + `<select class="tech-native" data-tech-select="${axis}" aria-hidden="true" tabindex="-1">${TECHS[axis].map(([t, n]) => `<option value="${t}"${t === TECH_DEFAULT[axis] ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></div>`;
+  };
   return `<div class="tech-select" role="group" aria-label="Technologies shown in examples">${sel("backend", "Backend")}${sel("frontend", "Frontend")}</div>`;
 }
 
@@ -42,7 +57,7 @@ function header(root: string, version: string, versions: SiteVersion[], reposito
   const opts = versions.map((v) => `<option value="${esc(v.version)}"${v.current ? " selected" : ""} data-href="${v.current ? "" : `${root}v/${esc(v.version)}/index.html`}">${esc(v.label)}</option>`).join("");
   return `<header class="top"><a class="skip" href="#main">Skip to content</a><button class="icon-btn menu-btn" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">${useIcon("menu")}</button><a class="brand" href="${root}index.html" aria-label="PSO Web documentation home"><img src="${root}favicon.svg" alt="" width="22" height="22"><span class="brand-name">PSO <b>Web</b></span></a>
 <nav class="top-nav" aria-label="Product"><a href="${root}getting-started/introduction.html">Docs</a><a href="${root}downloads/index.html">Downloads</a><a href="${root}orchestrator/architecture.html">Orchestrator</a><a href="${root}cli/index.html">CLI</a><a href="${root}decisions/why-directory-conventions.html">Architecture</a><a class="top-ai" href="${root}ai-context/overview.html">${useIcon("bot")}AI Context</a></nav>
-<div class="top-tools">${techSelect()}<button class="search-btn" type="button" aria-keyshortcuts="Control+K" data-search-open>${useIcon("search")}<span class="search-btn-label">Search</span><kbd aria-hidden="true">Ctrl K</kbd></button><label class="visually-hidden" for="version-select">Documentation version</label><select id="version-select" class="version" data-version-select>${opts}</select>${repository ? `<a class="icon-btn" href="${esc(repository)}" rel="noopener noreferrer" aria-label="Source repository">${useIcon("git-branch")}</a>` : ""}<button class="icon-btn" type="button" id="theme-toggle" aria-label="Switch color theme" aria-pressed="false">${useIcon("sun")}${useIcon("moon")}</button></div></header>`;
+<div class="top-tools">${techSelect("top")}<button class="search-btn" type="button" aria-keyshortcuts="Control+K" data-search-open>${useIcon("search")}<span class="search-btn-label">Search</span><kbd aria-hidden="true">Ctrl K</kbd></button><label class="visually-hidden" for="version-select">Documentation version</label><select id="version-select" class="version" data-version-select>${opts}</select>${repository ? `<a class="icon-btn" href="${esc(repository)}" rel="noopener noreferrer" aria-label="Source repository">${useIcon("git-branch")}</a>` : ""}<button class="icon-btn" type="button" id="theme-toggle" aria-label="Switch color theme" aria-pressed="false">${useIcon("sun")}${useIcon("moon")}</button></div></header>`;
 }
 
 function sidebar(m: PageModel): string {
@@ -53,7 +68,7 @@ function sidebar(m: PageModel): string {
     const open = m.page.section === s.id;
     return `<details class="nav-section" data-section="${s.id}"${open ? " open" : ""}><summary>${useIcon(s.icon)}<span>${esc(s.title)}</span>${useIcon("chevron-right", "icon chev")}</summary><ul>${items.map((p) => `<li><a href="${m.root}${p.id}.html"${p.id === m.page.id ? ' aria-current="page"' : ""}>${esc(p.title.replace(/^pso /, "pso "))}${p.status !== "implemented" ? ` <span class="nav-status nav-${p.status}" title="${STATUS_LABEL[p.status]}">${p.status === "planned" ? "planned" : "partial"}</span>` : ""}</a></li>`).join("")}</ul></details>`;
   });
-  return `<aside class="sidebar" id="sidebar" aria-label="Documentation navigation"><div class="sidebar-tech">${techSelect()}</div><nav>${groups.join("")}</nav></aside>`;
+  return `<aside class="sidebar" id="sidebar" aria-label="Documentation navigation"><div class="sidebar-tech">${techSelect("side")}</div><nav>${groups.join("")}</nav></aside>`;
 }
 
 function toc(m: PageModel): string {
@@ -71,7 +86,7 @@ export function pageHtml(m: PageModel): string {
   return `<!doctype html><html lang="en" data-theme="dark">${head({ title: p.title, description: p.description, root: m.root, version: m.version })}<body>${"__SPRITE__"}${header(m.root, m.version, m.versions, m.repository)}<div class="shell">${sidebar(m)}<main id="main" class="content" tabindex="-1"><article><nav class="crumbs" aria-label="Breadcrumb"><a href="${m.root}index.html">Docs</a>${sec ? `<span aria-hidden="true">/</span><span>${esc(sec.title)}</span>` : ""}</nav><div class="article-head"><h1>${esc(p.title)}</h1>${p.status !== "implemented" ? statusBadge(p.status) : ""}</div>${p.description ? `<p class="lead">${inlineCode(p.description)}</p>` : ""}${prereq}${planned}${aiCopy}<div class="prose">${m.bodyHtml}</div>${pn}</article></main>${toc(m)}</div>${footer(m)}<div id="sr-status" class="visually-hidden" role="status" aria-live="polite"></div>${scripts(m.root)}</body></html>`;
 }
 
-const footer = (m: { version: string; root: string }) => `<footer class="foot"><span>PSO Web documentation ${esc(m.version)}</span><span>Structure declares. Modules compose. Contracts validate. The framework executes.</span><a href="${m.root}downloads/code-signing-policy.html">Code signing policy</a><a href="${m.root}downloads/privacy-policy.html">Privacy policy</a><a href="${m.root}llms.txt">llms.txt</a></footer>`;
+const footer = (m: { version: string; root: string }) => `<footer class="foot"><span>PSO Web documentation ${esc(m.version)}</span><span>Structure declares. Modules compose. Contracts validate. The framework executes.</span><a href="${m.root}downloads/code-signing-policy.html">Code signing policy</a><a href="${m.root}downloads/privacy-policy.html">Privacy policy</a><a href="${m.root}reference/technology-logos.html">Technology logos</a><a href="${m.root}llms.txt">llms.txt</a></footer>`;
 const scripts = (root: string) => `<script src="${root}search-index.js?v=${ASSET_TAG}" defer></script><script src="${root}ai-data.js?v=${ASSET_TAG}" defer></script><script src="${root}assets/portal.js?v=${ASSET_TAG}" defer></script>`;
 
 export interface HomeModel { root: string; version: string; versions: SiteVersion[]; repository?: string; pages: DocPage[]; codeHtml: string; diagrams: { discovery: string; lifecycle: string; distributed: string } }
@@ -87,7 +102,7 @@ export const RELEASE_LABEL = "0.3.0-rc.1";
  */
 function ecosystemMap(r: string): string {
   const tech = (axis: "backend" | "frontend", id: string, name: string, lang: string, page: string) =>
-    `<a class="eco-node eco-tech" href="${r}${page}.html?${axis}=${id}"><strong>${esc(name)}</strong><small>${esc(lang)}</small></a>`;
+    `<a class="eco-node eco-tech" href="${r}${page}.html?${axis}=${id}">${techIcon(id, { cls: "eco-mark" })}<span class="eco-text"><strong>${esc(name)}</strong><small>${esc(lang)}</small></span></a>`;
   const fronts = [["react", "React"], ["angular", "Angular"], ["vue", "Vue"]].map(([id, n]) => tech("frontend", id!, n!, "FEI shell and MEIs", "frontend/frameworks")).join("");
   const backs = TECHS.backend.map(([id, n, l]) => tech("backend", id, n, l, "microservices/runtimes")).join("");
   const lane = (cls: string, label: string) => `<div class="eco-lane ${cls}" aria-hidden="true"><span class="eco-track"><span class="eco-pulse"></span></span><span class="eco-lane-label">${label}</span></div>`;
@@ -95,7 +110,7 @@ function ecosystemMap(r: string): string {
 <div class="eco-map">
   <div class="eco-col"><p class="eco-col-title">${useIcon("panels-top-left")}Frontends</p>${fronts}</div>
   <div class="eco-links">${lane("eco-req", "HTTP")}${lane("eco-ch", "Channels")}</div>
-  <div class="eco-col eco-mid"><a class="eco-node eco-edge" href="${r}infrastructure/edge-protection.html"><strong>PSO Edge</strong><small>TLS, routing, security headers</small></a><a class="eco-node eco-orch" href="${r}orchestrator/architecture.html"><strong>PSO orchestrator</strong><small>Node.js, TypeScript, ROUTES.pso.ts</small></a></div>
+  <div class="eco-col eco-mid"><a class="eco-node eco-edge" href="${r}infrastructure/edge-protection.html">${techIcon("pso", { cls: "eco-mark" })}<span class="eco-text"><strong>PSO Edge</strong><small>TLS, routing, security headers</small></span></a><a class="eco-node eco-orch" href="${r}orchestrator/architecture.html">${techIcon("pso", { cls: "eco-mark" })}<span class="eco-text"><strong>PSO orchestrator</strong><small>Node.js, TypeScript, ROUTES.pso.ts</small><span class="eco-runtime">${techIcon("node")}${techIcon("typescript")}</span></span></a></div>
   <div class="eco-links">${lane("eco-req", "HTTP, mTLS")}</div>
   <div class="eco-col eco-back"><p class="eco-col-title">${useIcon("server")}Backend services</p>${backs}<div class="eco-bus" aria-hidden="true"><span class="eco-bus-pulse"></span></div></div>
 </div>
