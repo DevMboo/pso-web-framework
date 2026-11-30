@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { scan, summarize } from './psd/scan.mjs';
 import { outputPath } from "./lib/outputs.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..'); // support/scripts -> the repository
 const args = process.argv.slice(2);
 const flag = (n) => { const i = args.indexOf(`--${n}`); return i < 0 ? undefined : args[i + 1]; };
 const out = resolve(flag('out') ?? outputPath("publication", "run"));

@@ -32,7 +32,7 @@ PSO Web Framework is free and open-source software, licensed under the [Apache L
 | Platform | Windows 10/11 x64 |
 | Recommended asset | `PSO-Web-0.3.0-rc.1-win-x64-portable.zip` |
 | Experimental asset | `PSO-Web-0.3.0-rc.1-win-x64.exe`, **Authenticode-unsigned** |
-| Also on the release page | the npm tarballs of the 15 `@pso/*` packages (0.3.0) and the `com.pso:*:0.3.0-rc.1` Maven file repository, with their SBOMs |
+| Also on the release page | the npm tarballs of the 16 `@pso/*` packages (0.3.0) and the `com.pso:*:0.3.0-rc.1` Maven file repository, with their SBOMs |
 | Node.js requirement | Bundled private runtime; no system Node.js installation |
 | Java | JDK 21 or newer for Spring services; the matching `com.pso` Maven repository is included (`pso java:install`) |
 | Access | public: no GitHub account needed |

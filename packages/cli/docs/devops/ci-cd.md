@@ -51,9 +51,9 @@ pso-checks:
 To produce publishable evidence for each release, run the release scripts from the framework repository in a protected job:
 
 ```bash
-node support/scripts/release.mjs npm  --out outputs/distribution/npm   --sign-key "$SIGNING_KEY_FILE"
-node support/scripts/release-maven.mjs --out outputs/distribution/maven --sign-key "$SIGNING_KEY_FILE"
-node support/scripts/verify-release.mjs outputs/distribution/npm --trust release-public.pem
+node support/scripts/release.mjs npm  --out ./release/npm   --sign-key "$SIGNING_KEY_FILE"
+node support/scripts/release-maven.mjs --out ./release/maven --sign-key "$SIGNING_KEY_FILE"
+node support/scripts/verify-release.mjs ./release/npm --trust release-public.pem
 ```
 
 They pack the artifacts, write SHA-256 sums, a CycloneDX SBOM, a licence inventory and a secret scan, and (with a key supplied from the CI secret store, never from the repository) sign the checksums and a provenance statement. Nothing is published by the scripts. See [Distribution](/devops/distribution-and-installation) for what each stage proves and what it does not (the provenance is self-asserted, not an attested SLSA build; there is no GPG or Authenticode signing).

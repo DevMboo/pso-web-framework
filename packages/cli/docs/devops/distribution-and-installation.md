@@ -246,9 +246,9 @@ This raises the effort of reading and re-creating the implementation. It does **
 ## 4. Release evidence for npm and Maven
 
 ```bash
-node support/scripts/release.mjs npm   --out outputs/distribution/npm   [--sign-key <ed25519 private pem>]
-node support/scripts/release-maven.mjs --out outputs/distribution/maven [--sign-key <ed25519 private pem>]
-node support/scripts/verify-release.mjs outputs/distribution/npm --trust <public pem>
+node support/scripts/release.mjs npm   --out ./release/npm   [--sign-key <ed25519 private pem>]
+node support/scripts/release-maven.mjs --out ./release/maven [--sign-key <ed25519 private pem>]
+node support/scripts/verify-release.mjs ./release/npm --trust <public pem>
 ```
 
 Both scripts work on temporary copies, write artifacts to `--out`, and **publish nothing**. Verified stage report of the npm script (one run):

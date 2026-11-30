@@ -75,7 +75,7 @@ The development key used for release candidates (`~/.pso-psd/keys/release.privat
 
    ```powershell
    $env:PSO_RELEASE_SIGNING_KEY_FILE = "E:\pso-release-identity\pso-release-2027.private.pem"
-   node support/scripts/release.mjs npm --out outputs/distribution/<version>/npm
+   node support/scripts/release.mjs npm --out ./release/<version>/npm
    node support/scripts/psd/build-release.mjs --label <version> --dev-alpha --signing-key $env:PSO_RELEASE_SIGNING_KEY_FILE --runtime <node.exe> --runtime-license <file>
    Remove-Item Env:PSO_RELEASE_SIGNING_KEY_FILE   # then eject the medium
    ```
