@@ -14,9 +14,8 @@ The maintainer acknowledges reports and coordinates a fix and a disclosure date 
 
 | Version | Supported |
 |---|---|
-| `0.2.0-rc.8` (latest published release candidate) | yes |
-| `0.3.0-rc.1` (in preparation, not published yet) | from its publication; it then replaces `0.2.0-rc.8` |
-| earlier `0.2.0` release candidates and `0.1.0` alphas | no: update to the current release |
+| `0.3.0-rc.1` (current release candidate) | yes |
+| `0.2.0` release candidates (`rc.8` and earlier) and `0.1.0` alphas | no: update to the current release |
 
 ## What the project does
 

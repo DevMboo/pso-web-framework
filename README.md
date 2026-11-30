@@ -46,8 +46,8 @@
 - Documentation: https://devmboo.github.io/pso-web-docs/
 - License: [Apache License 2.0](LICENSE) (see also [NOTICE](NOTICE))
 - Maintainer: [DevMboo](https://github.com/DevMboo)
-- Version in development: `0.3.0-rc.1` (npm packages `0.3.0`; not published yet, see [CHANGELOG.md](CHANGELOG.md))
-- Latest published release: `0.2.0-rc.8` (release candidate; Windows x64 distribution; the CLI reports version `0.2.0`)
+- Current release: [`0.3.0-rc.1`](https://github.com/DevMboo/pso-web-framework/releases/tag/v0.3.0-rc.1) (release candidate; Windows x64
+  distribution; the CLI reports version `0.3.0`; see [CHANGELOG.md](CHANGELOG.md))
 
 PSO Web Framework is free and open-source software. It contains no telemetry and transfers nothing unless you ask for it
 ([privacy policy](https://devmboo.github.io/pso-web-docs/downloads/privacy-policy.html)). Release executables are not Authenticode-signed
