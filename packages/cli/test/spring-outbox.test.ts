@@ -1,5 +1,5 @@
 import { test, after } from "node:test";
-import { sessionEnv } from "../../../scripts/dispatch-brokers.mjs";
+import { sessionEnv } from "../../../support/scripts/dispatch-brokers.mjs";
 import assert from "node:assert/strict";
 import net from "node:net";
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -15,7 +15,7 @@ const REDIS = (sessionEnv(undefined, ["redis"]) as Record<string, string | undef
 const redisUp = await new Promise<boolean>((r) => { const u = new URL(REDIS); const s = net.connect(Number(u.port), u.hostname); s.once("connect", () => { s.destroy(); r(true); }); s.once("error", () => r(false)); });
 
 /** The transactional-outbox tutorial's files, generated with the CLI, compiled and run against real PostgreSQL and real Redis. */
-test("the outbox tutorial's example commits, rolls back and delivers twice exactly as described", { timeout: 480_000, skip: psoJavaDir() === undefined ? "the PSO Java ecosystem is not next to the CLI" : redisUp ? false : "no local Redis (node scripts/dispatch-brokers.mjs up)" }, async () => {
+test("the outbox tutorial's example commits, rolls back and delivers twice exactly as described", { timeout: 480_000, skip: psoJavaDir() === undefined ? "the PSO Java ecosystem is not next to the CLI" : redisUp ? false : "no local Redis (node support/scripts/dispatch-brokers.mjs up)" }, async () => {
   const base = tmp("pso-outbox-"); dirs.push(base);
   assert.equal((await pso(base, "init")).code, 0);
   assert.equal((await pso(base, "create", "service", "orders", "--structure", "legacy", "--db", "postgres", "--port", "18127")).code, 0);

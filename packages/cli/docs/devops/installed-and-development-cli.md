@@ -46,7 +46,7 @@ Because `%APPDATA%\npm` usually comes before other user PATH entries, that link 
    npm rm -g @pso/cli
    ```
 
-3. Give the checkout its own name. The framework repository has `tools\dev-bin` (`pso-dev.cmd` for PowerShell and CMD, `pso-dev` for Git Bash), which runs the checkout's `packages/cli/bin/pso.js` with your Node.js. Add that folder to your **user** PATH, after the installed distribution's `bin`.
+3. Give the checkout its own name. The framework repository has `support\tools\dev-bin` (`pso-dev.cmd` for PowerShell and CMD, `pso-dev` for Git Bash), which runs the checkout's `packages/cli/bin/pso.js` with your Node.js. Add that folder to your **user** PATH, after the installed distribution's `bin`.
 4. Put the installed distribution's `bin` on your user PATH (the installer does it when its PATH task is selected; for the portable ZIP add `<folder>\bin` yourself).
 5. Open a **new** terminal (running terminals keep the old PATH) and check again with the commands above.
 

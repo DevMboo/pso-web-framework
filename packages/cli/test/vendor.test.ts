@@ -58,10 +58,10 @@ test("docker:init without --vendor is unchanged and now SAYS when the project ca
   assert.match(dockerfile, /# NOTE: @pso\/core and @pso\/http must be installable from a registry \(or vendored\) inside the build context\./);
   assert.ok(!dockerfile.includes("COPY vendor"), "the generated Dockerfile is exactly what it was");
   if (local) {
-    assert.deepEqual(out.notPortable, [{ service: "gw", dependencies: ["@pso/core", "@pso/http", "@pso/security"] }]);
+    assert.deepEqual(out.notPortable, [{ service: "gw", dependencies: ["@pso/core", "@pso/http", "@pso/security", "@pso/testing"] }]);
     const text = (await pso(root, "docker:init", "--force")).out;
-    assert.match(text, /WARNING\s+gw: @pso\/core, @pso\/http, @pso\/security resolve to a path on THIS machine; .*Run `pso docker:init --vendor --force`/);
-    assert.deepEqual(machineBoundDeps(gw).map(([n]) => n), ["@pso/core", "@pso/http", "@pso/security"]);
+    assert.match(text, /WARNING\s+gw: @pso\/core, @pso\/http, @pso\/security, @pso\/testing resolve to a path on THIS machine; .*Run `pso docker:init --vendor --force`/);
+    assert.deepEqual(machineBoundDeps(gw).map(([n]) => n), ["@pso/core", "@pso/http", "@pso/security", "@pso/testing"]);
   }
 });
 
@@ -69,7 +69,7 @@ test("docker:init --vendor: the project carries its framework packages, nothing 
   const { root, gw } = await workspace();
   // a dry run changes nothing and shows the plan
   const plan = JSON.parse((await pso(root, "docker:init", "--vendor", "--dry-run", "--json")).out) as { vendored: Array<{ packages: Array<{ name: string; file: string }>; changed: string[] }> };
-  assert.deepEqual(plan.vendored[0]!.packages.map((p) => p.name), ["@pso/core", "@pso/http", "@pso/security"]);
+  assert.deepEqual(plan.vendored[0]!.packages.map((p) => p.name), ["@pso/core", "@pso/http", "@pso/security", "@pso/testing"]);
   assert.ok(!existsSync(join(gw, "vendor")), "dry run writes nothing");
 
   const r = await pso(root, "docker:init", "--vendor", "--json");
@@ -78,12 +78,13 @@ test("docker:init --vendor: the project carries its framework packages, nothing 
   assert.deepEqual(json(join(gw, "package.json")).dependencies, {
     "@pso/core": `file:vendor/pso/pso-core-${version}.tgz`, "@pso/http": `file:vendor/pso/pso-http-${version}.tgz`, "@pso/security": `file:vendor/pso/pso-security-${version}.tgz`, "reflect-metadata": "^0.2.2",
   }, "framework packages are relative tarballs with the framework's own version; third-party specs are untouched");
-  assert.deepEqual(readdirSync(join(gw, "vendor", "pso")).sort(), [`pso-core-${version}.tgz`, `pso-http-${version}.tgz`, `pso-security-${version}.tgz`, "pso-vendor.json"]);
+  assert.deepEqual(readdirSync(join(gw, "vendor", "pso")).sort(), [`pso-core-${version}.tgz`, `pso-http-${version}.tgz`, `pso-security-${version}.tgz`, `pso-testing-${version}.tgz`, "pso-vendor.json"]);
   // the manifest names the framework release and the SHA-256 of every tarball (0.2.0 release candidates share the npm version 0.2.0)
   const manifest = json(join(gw, "vendor", "pso", "pso-vendor.json")) as unknown as { kind: string; version: string; files: Record<string, string> };
   assert.equal(manifest.kind, "npm");
   assert.equal(manifest.version, PSO_JAVA_VERSION);
-  assert.deepEqual(Object.keys(manifest.files).sort(), [`pso-core-${version}.tgz`, `pso-http-${version}.tgz`, `pso-security-${version}.tgz`]);
+  assert.deepEqual(Object.keys(manifest.files).sort(), [`pso-core-${version}.tgz`, `pso-http-${version}.tgz`, `pso-security-${version}.tgz`, `pso-testing-${version}.tgz`]);
+  assert.match(json(join(gw, "package.json")).devDependencies?.["@pso/testing"] ?? "", /^file:vendor\/pso\/pso-testing-/, "@pso/testing is vendored and stays a development dependency");
   assert.equal(inspectNodeVendor(gw).state, "current");
   assert.deepEqual(machineBoundDeps(gw), []);
   assert.ok(!/[A-Za-z]:[\\/]|\/home\/|\/Users\//.test(readFileSync(join(gw, "package.json"), "utf8")), "no absolute path is left in package.json");
@@ -124,7 +125,7 @@ test("vendoring follows the framework's own dependencies, and a missing artifact
   const pkg = json(file);
   writeFileSync(file, JSON.stringify({ ...pkg, dependencies: { ...pkg.dependencies, "@pso/channels": frameworkSpecs().channelsSpec, "@pso/dispatch": frameworkSpecs().dispatchSpec } }, null, 2));
   const plan = vendorFramework(gw, { dryRun: true });
-  assert.deepEqual(plan.packages.map((p) => p.name), ["@pso/channels", "@pso/channels-client", "@pso/core", "@pso/dispatch", "@pso/http", "@pso/security"], "every @pso/* package a vendored package needs is vendored with it");
+  assert.deepEqual(plan.packages.map((p) => p.name), ["@pso/channels", "@pso/channels-client", "@pso/core", "@pso/dispatch", "@pso/http", "@pso/security", "@pso/testing"], "every @pso/* package a vendored package needs is vendored with it (@pso/testing, a development dependency of the orchestrator, stays one)");
   assert.ok(plan.changed.some((c) => /@pso\/channels-client: \(added: required by a framework package\)/.test(c)));
 
   writeFileSync(file, JSON.stringify({ ...pkg, dependencies: { ...pkg.dependencies, "@pso/ghost": "file:D:/nowhere/ghost" } }, null, 2));

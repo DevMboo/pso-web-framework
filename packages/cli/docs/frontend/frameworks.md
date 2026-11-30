@@ -7,7 +7,7 @@ keywords: [react, angular, vue, framework, rspack, module federation, ngc, aot, 
 related: [frontend/overview, frontend/declarations, frontend/styling-and-performance, frontend/security]
 ---
 > [!STATUS]
-> **Implemented and verified (0.3.0).** All nine shell/microfrontend combinations were built in production mode and exercised in real Chrome, including Angular component styles under the production Content-Security-Policy (`scripts/reference/validate-frontend-matrix.mjs`). The Angular and Vue shells were also validated against the real PSO stack: OpenID Connect with PKCE at Keycloak, session restoration, token refresh, sign-out, CRUD through the orchestrator, RFC 9457 problems, PSO Channels and independent microfrontend releases (`scripts/reference/validate-ecosystem.mjs`).
+> **Implemented and verified (0.3.0).** All nine shell/microfrontend combinations were built in production mode and exercised in real Chrome, including Angular component styles under the production Content-Security-Policy (`support/scripts/reference/validate-frontend-matrix.mjs`). The Angular and Vue shells were also validated against the real PSO stack: OpenID Connect with PKCE at Keycloak, session restoration, token refresh, sign-out, CRUD through the orchestrator, RFC 9457 problems, PSO Channels and independent microfrontend releases (`support/scripts/reference/validate-ecosystem.mjs`).
 
 ```bash
 pso create fei admin                          # React (default)
@@ -18,6 +18,53 @@ pso create mei reports --framework vue --host fei-backoffice --register   # a Vu
 ```
 
 A microfrontend uses its shell's framework unless `--framework` says otherwise, and React is the fallback. The framework is recorded in `FEI.pso.ts` / `MEI.pso.ts` (`framework: "angular"`) and in `pso.workspace.json`. An unknown value is refused before anything is written.
+
+### In your framework
+
+The examples follow the frontend chosen at the top of the page. A shell, then the module a microfrontend exposes to any shell: the
+routes come from `ROUTES.pso.ts` (generated into `.pso/generated/mei`), and the host owns the browser history and the session.
+
+```bash tech="react"
+pso create fei admin
+pso create mei billing --host fei-admin --register
+```
+
+```bash tech="angular"
+pso create fei admin --framework angular
+pso create mei billing --host fei-admin --register
+```
+
+```bash tech="vue"
+pso create fei admin --framework vue
+pso create mei billing --host fei-admin --register
+```
+
+```typescript tech="react" title="src/module.tsx"
+import { createMeiModule } from "@pso/frontend-react";
+import mei from "../.pso/generated/mei";
+import "./styles/index.css";
+
+export default createMeiModule(mei);
+```
+
+```typescript tech="angular" title="src/module.ts"
+import { createMeiModule } from "@pso/frontend-angular";
+import mei from "../.pso/generated/mei";
+import { MeiRoot } from "./app/root.component";
+import { DeniedPage, NotFoundPage } from "./app/pages";
+
+// each mount is its own Angular application (zoneless, signals): add providers of this domain with `providers: [...]`
+export default createMeiModule({ ...mei, root: MeiRoot, pages: { NotFound: NotFoundPage, Denied: DeniedPage } });
+```
+
+```typescript tech="vue" title="src/module.ts"
+import { createMeiModule } from "@pso/frontend-vue";
+import mei from "../.pso/generated/mei";
+import "./styles/index.css";
+
+// each mount is its own Vue application: add plugins (Pinia, i18n...) with `install(app)`
+export default createMeiModule(mei);
+```
 
 ## How each framework is built
 

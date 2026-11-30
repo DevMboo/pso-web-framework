@@ -30,7 +30,7 @@ Against real brokers (Docker: Redis, RabbitMQ, Kafka) and a real PostgreSQL:
 - CLI install/remove/outbox on generated Spring and orchestrator projects, built with real Maven and run against the brokers.
 - The outbox: commit/rollback atomicity, relay, broker failure and recovery, max attempts, concurrent relays, retention, Spring auto-configuration.
 
-Tests that need a broker skip with an explicit reason when none is available (`node scripts/dispatch-brokers.mjs up` starts them); a skipped run is not a verified run.
+Tests that need a broker skip with an explicit reason when none is available (`node support/scripts/dispatch-brokers.mjs up` starts them); a skipped run is not a verified run.
 
 ## Known limits
 

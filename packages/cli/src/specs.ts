@@ -6,15 +6,15 @@ import { TEMPLATES_DIR } from "./templates.ts";
  * Dependency specs written into generated orchestrators. While @pso/* is not published, a checkout of the
  * framework next to this CLI is referenced with an absolute file: spec; otherwise the registry range is used.
  */
-export function frameworkSpecs(): { coreSpec: string; httpSpec: string; securitySpec: string; dispatchSpec: string; channelsSpec: string; channelsClientSpec: string; reactChannelsSpec: string } {
+export function frameworkSpecs(): { coreSpec: string; httpSpec: string; securitySpec: string; dispatchSpec: string; channelsSpec: string; channelsClientSpec: string; reactChannelsSpec: string; testingSpec: string } {
   const pk = (n: string) => resolve(TEMPLATES_DIR, "..", "..", n);
   const local = (n: string) => (existsSync(join(pk(n), "package.json")) && existsSync(join(pk(n), "dist")) ? `file:${pk(n).split("\\").join("/")}` : "^0.3.0");
-  return { coreSpec: local("core"), httpSpec: local("http"), securitySpec: local("security"), dispatchSpec: local("dispatch"), channelsSpec: local("channels"), channelsClientSpec: local("channels-client"), reactChannelsSpec: local("react-channels") };
+  return { coreSpec: local("core"), httpSpec: local("http"), securitySpec: local("security"), dispatchSpec: local("dispatch"), channelsSpec: local("channels"), channelsClientSpec: local("channels-client"), reactChannelsSpec: local("react-channels"), testingSpec: local("testing") };
 }
 
 /** The PSO Java ecosystem (Maven multi-module project) next to the CLI checkout, or undefined when the CLI is installed on its own. */
 export function psoJavaDir(): string | undefined {
-  const dir = resolve(TEMPLATES_DIR, "..", "..", "..", "pso-java");
+  const dir = resolve(TEMPLATES_DIR, "..", "..", "..", "dependency", "java");
   return existsSync(join(dir, "pom.xml")) ? dir : undefined;
 }
 

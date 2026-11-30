@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>PSO Web Framework testing kit for ASP.NET Core services: structured assertions, RFC 9457 assertions, a test identity provider for the service's real JWT validation, and the real Dispatch runtime on the in-process adapter. Test-only: reference it from test projects.</Description>
+    <PackageId>Pso.Testing</PackageId>
+    <RootNamespace>Pso.Testing</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Pso.AspNetCore/Pso.AspNetCore.csproj" />
+  </ItemGroup>
+</Project>

@@ -10,7 +10,7 @@ related: [infrastructure/overview, infrastructure/resource-lifecycle, infrastruc
 
 ## A complete example
 
-This is the contract of the reference workspace (`fixtures/pso-reference`), validated by the tests:
+This is the contract of the reference workspace (`support/fixtures/pso-reference`), validated by the tests:
 
 ```json
 {

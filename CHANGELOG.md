@@ -1,9 +1,10 @@
 # Changelog
 
-## 0.3.0-rc.1 — Ecosystem: five backend runtimes, three frontend frameworks
+## 0.3.0-rc.1 (in preparation) — Ecosystem, PSO Testing, PSO Studio and adaptive documentation
 
 First release candidate of 0.3.0 (npm packages `0.3.0`; PSO Java `0.3.0-rc.1`; the native development kits `0.3.0`; earlier releases are
-kept for rollback). **The Windows installer and the portable ZIP are not Authenticode-signed.**
+kept for rollback). Not published yet: artifacts built earlier under this label were discarded and are superseded by the next build.
+**The Windows installer and the portable ZIP are not Authenticode-signed.**
 
 ### Added
 - **Backend runtimes.** `pso create service <name> --runtime dotnet|laravel|fastapi|django` (Spring Boot stays the default). Each runtime
@@ -18,13 +19,49 @@ kept for rollback). **The Windows installer and the portable ZIP are not Authent
 - **Spring Boot Dispatch tracing.** With `pso-observability-starter`, Spring producers, consumers and the outbox relay write and continue
   the W3C trace context of the envelope, like the native kits: one trace crosses Node, .NET, Spring, Python and PHP.
 - `pso update list` and `pso update rollback --to <version>`: return to a selected installed version, checked against its hashes.
+- **PSO Testing**, one testing experience for every project type, on each ecosystem's own runner: `pso test` (every project, unit
+  tests by default; `--type contract|integration|e2e|all`, `--filter`, `--failed`, `--coverage` with thresholds, `--watch` for Node,
+  `--json`, `--report json|junit|html`), `pso test:report`, `pso test:history`, `pso testing:install` (idempotent, keeps existing
+  tests and configuration, refuses incompatible projects before writing, updates the locks, `--dry-run`) and `pso make:test`
+  (a native test skeleton of an existing component, Arrange/Act/Assert, pending scenarios; a real declaration check for a Dispatch
+  event with `--type contract`). One versioned report (`pso.test-report/1`) with stable test ids, `PSO_TEST_*` diagnostics (location,
+  expected, actual, structured differences, exception, stack; fields a runner does not report are marked as such), real coverage
+  from JaCoCo, Cobertura, Clover and LCOV, redaction of secrets, bounded parallelism, timeouts and cancellation that stop the whole
+  runner process tree and its toolchain container.
+- PSO testing libraries, test dependencies only: `com.pso:pso-test` (extended), `Pso.Testing` (NuGet), `pso/testing` (Composer),
+  `pso-testing` (Python, with a pytest plugin) and `@pso/testing` (npm: assertions, upstream, security, Dispatch, contracts, Channels
+  and log doubles, and FEI/MEI harnesses for React Testing Library, Angular TestBed and Vue Test Utils on `node:test` and jsdom).
+- Every new project starts with real tests, its test dependencies and coverage configuration; Studio has a **Testing Center**
+  (projects, runs, failures with a source excerpt, coverage, history; runs started and cancelled from the page with `pso studio --testing`).
 
 ### Changed
+- **PSO Studio**: a refined visual system and shell (Hallmark redesign): one indigo accent from the PSO mark, OKLCH tokens for the dark
+  and light themes, a sidebar grouped into Application, Quality, Messaging, Platform, Delivery and Tools, a breadcrumb top bar, figures
+  as one divided strip, a primary action per screen, flat panels, all eight control states, focus rings on graph nodes, and no
+  horizontal scroll down to 320 px. Every action, route, handler and data source is unchanged.
+- **PSO Docs**: a 0.3.0-rc.1 home page with an ecosystem map (frontends, PSO Edge, the orchestrator, the five backends, optional
+  Dispatch events and Channels notifications); a global **Backend** (Spring Boot by default) and **Frontend** (React by default)
+  selector, kept in the browser and in shareable links (`?backend=&frontend=`); adaptive examples (code fences marked `tech="..."`
+  that must cover every technology of their axis, or say why one does not apply) in the testing, runtimes, first microservice,
+  frontend frameworks, authorization and native Dispatch pages. Without JavaScript and in the AI context every variant is listed.
+- **Repository**: every generated artifact lives in `outputs/` (distribution, publication, snapshots, builds, evidence, reports,
+  coverage, logs, temp), resolved by `support/scripts/lib/outputs.mjs` (`PSO_OUTPUTS_DIR`, per-run scratch directories);
+  `node support/scripts/outputs.mjs status|clean|path`. The bundled dependencies are organized in `dependency/` (the native development kit by runtime with `kit.json`, the
+  Node.js runtime, the launcher, an inventory with licences). The CLI package carries the kit in `@pso/cli/dependency/` with the same
+  layout and still reads the former `sdk/<version>/` layout.
+- **Repository root**: development resources live in `support/` (`scripts/`, `fixtures/`, `docs/`, `assets/`, `tools/`,
+  `.signpath/`); the root keeps `packages/`, `dependency/`, `outputs/`, `support/`, `.github/` and the files tools and GitHub read
+  there. The SDK sources moved into `dependency/` by runtime (`java/`, `dotnet/`, `php/`, `python/`). Generated workspaces and the
+  public documentation URLs are unchanged.
+- The PSO Java sources carry the development version `0.3.0-SNAPSHOT` (was `0.1.0-SNAPSHOT`): services generated from a framework
+  checkout build against it; releases still set a fixed version (`0.3.0-rc.1`) on a temporary copy.
 - In production, the native kits refuse an unauthenticated Dispatch like Node and Spring (`PSO_DISPATCH_ALLOW_UNAUTHENTICATED=true`
   keeps a legacy installation running).
 - The deployment agent is `0.3.0` (protocol 1 unchanged): static shells get the CSP style nonce, and a React-only microfrontend is
   refused in an Angular or Vue shell. A 0.2 agent keeps working with the 0.3 CLI; run `pso agent:upgrade` before publishing Angular
   shells to it.
+- `pso test` replaces the previous per-service wrapper; its `--json` output is the canonical report (an object, no longer an array).
+- The documentation renders Python, C# and PHP code blocks.
 
 ### Fixed
 - Redis persistence on a remote host whose containers run as another user: a one-shot container (CHOWN only, no network, read-only)

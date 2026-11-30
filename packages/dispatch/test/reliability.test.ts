@@ -12,7 +12,7 @@ import { MemoryAdapter } from "../src/testing.ts";
 import { RedisIdempotencyStore, connectRedis } from "../src/redis.ts";
 import { RabbitMqAdapter } from "../src/rabbitmq.ts";
 // @ts-expect-error plain ESM script shared with the Java tests
-import { up, dockerAvailable } from "../../../scripts/dispatch-brokers.mjs";
+import { up, dockerAvailable } from "../../../support/scripts/dispatch-brokers.mjs";
 
 /**
  * Reliability details that the delivery contract (at-least-once) depends on: where processed event ids are remembered and what that

@@ -60,6 +60,8 @@ export class AgentServer {
       return ok(id, result, RAW_OPS.has(req.op));
     } catch (e) {
       if (e instanceof ProtocolError) return fail(id, e.code, e.message);
+      // what the client is told: details are in the audit log, so they must be written there (redacted by the log itself)
+      try { this.audit.append("agent.internal_error", "failed", { name: "agent", role: "system" }, {}, { op: typeof req?.op === "string" ? req.op : "", error: e instanceof Error ? `${e.name}: ${e.message}` : String(e), code: (e as NodeJS.ErrnoException)?.code ?? "" }); } catch { /* the log itself failed: the answer below still goes out */ }
       return fail(id, "INTERNAL", "internal error (details are in the agent's audit log, sanitized)");
     }
   }

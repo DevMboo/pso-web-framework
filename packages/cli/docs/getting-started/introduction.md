@@ -66,11 +66,21 @@ Terminal and HTTP output appears in three kinds, always labelled when it matters
 
 Ids, timestamps and ports in any transcript are specific to that run.
 
+## Choosing your technologies
+
+The header has two selectors: **Backend** (Spring Boot, the default, ASP.NET Core, Laravel, FastAPI, Django) and **Frontend** (React, the
+default, Angular, Vue). Examples that differ by technology follow your choice on every page; the tabs above such an example show the other
+technologies without changing it, and its "Use ... on every page" button makes the one you are looking at your choice. The choice is
+kept in this browser and added to links you copy (`?backend=dotnet&frontend=angular`), so a colleague opening the link sees the same
+examples. The orchestrator is the same TypeScript orchestrator in every workspace, so it is not a choice. Where an example does not apply
+to a technology, the page says so instead of showing another technology's code. Without JavaScript, and in the AI context files, every
+variant is listed.
+
 ## A path through the portal
 
 The home page groups the learning path by task. Start with the workspace and one endpoint; use the reference when you need the exact meaning of a command or decorator.
 
-![PSO Web portal home page showing the Get Started, architecture, CLI reference and AI context entry points](@/assets/screenshots/portal-home.png)
+![PSO Web portal home page with the 0.3.0-rc.1 release, the Get started and Downloads actions, and the ecosystem map of frontends, PSO Edge, the orchestrator and the five backend runtimes](@/assets/screenshots/portal-home.png)
 
 *Portal home page, captured from the current documentation renderer. The buttons lead to different kinds of guidance; the steps below are the recommended first route.*
 

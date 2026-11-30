@@ -1,5 +1,5 @@
 import { test, after } from "node:test";
-import { sessionEnv } from "../../../scripts/dispatch-brokers.mjs";
+import { sessionEnv } from "../../../support/scripts/dispatch-brokers.mjs";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -21,7 +21,7 @@ const dist = (pkg: string): string => JSON.stringify(join(REPO, "packages", pkg,
 const REDIS = (sessionEnv(undefined, ["redis"]) as Record<string, string | undefined>)["PSO_TEST_REDIS_URL"] ?? "redis://127.0.0.1:1";
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const reachable = await new Promise<boolean>((r) => { const u = new URL(REDIS); const s = connect(Number(u.port || 6379), u.hostname); s.once("connect", () => { s.destroy(); r(true); }); s.once("error", () => r(false)); });
-const needsRedis = { timeout: 120_000, skip: reachable ? false : "no local Redis (node scripts/dispatch-brokers.mjs up)" } as const;
+const needsRedis = { timeout: 120_000, skip: reachable ? false : "no local Redis (node support/scripts/dispatch-brokers.mjs up)" } as const;
 
 const dirs: string[] = [];
 const apps: App[] = [];

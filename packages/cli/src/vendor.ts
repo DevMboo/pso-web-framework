@@ -129,7 +129,8 @@ export function vendorFramework(serviceDir: string, o: { dryRun?: boolean } = {}
   const pkgFile = join(serviceDir, "package.json");
   if (!existsSync(pkgFile)) throw new CliError(`${pkgFile} not found`, "Vendoring applies to Node services");
   const pkg = readPkg(pkgFile);
-  const wanted = Object.keys(pkg.dependencies ?? {}).filter((n) => n.startsWith("@pso/"));
+  // dev dependencies too (@pso/testing): vendored like the others, and they STAY development dependencies (`npm ci --omit=dev` never installs them)
+  const wanted = [...new Set([...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.devDependencies ?? {})])].filter((n) => n.startsWith("@pso/"));
   // the closure over the framework's own @pso/* dependencies: every one of them must come from the vendor directory too
   const closure = new Map<string, { dir: string; pkg: Pkg }>();
   const visit = (name: string, wantedBy: string): void => {
@@ -145,9 +146,12 @@ export function vendorFramework(serviceDir: string, o: { dryRun?: boolean } = {}
   };
   for (const n of wanted) visit(n, pkg.name ?? "the service");
   const packages = [...closure.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, { pkg: p }]) => ({ name, version: p.version ?? "0.0.0", file: `${VENDOR_DIR}/${name.slice(1).replace("/", "-")}-${p.version ?? "0.0.0"}.tgz` }));
-  const next: Deps = { ...(pkg.dependencies ?? {}) };
+  const next: Deps = { ...(pkg.dependencies ?? {}) }, nextDev: Deps = { ...(pkg.devDependencies ?? {}) };
   const changed: string[] = [];
-  for (const p of packages) { const spec = `file:${p.file}`; if (next[p.name] !== spec) { changed.push(`${p.name}: ${next[p.name] === undefined ? "(added: required by a framework package)" : isMachineBound(next[p.name]!) ? "(a path on this machine)" : next[p.name]} -> ${spec}`); next[p.name] = spec; } }
+  for (const p of packages) {
+    const spec = `file:${p.file}`, target = p.name in next || !(p.name in nextDev) ? next : nextDev;
+    if (target[p.name] !== spec) { changed.push(`${p.name}: ${target[p.name] === undefined ? "(added: required by a framework package)" : isMachineBound(target[p.name]!) ? "(a path on this machine)" : target[p.name]} -> ${spec}`); target[p.name] = spec; }
+  }
   const previous = inspectNodeVendor(serviceDir);
   const result: VendorResult = { service: serviceDir, packages, changed, previous };
   if (o.dryRun || packages.length === 0) return result;
@@ -176,7 +180,8 @@ export function vendorFramework(serviceDir: string, o: { dryRun?: boolean } = {}
     writeFileSync(join(staged, VENDOR_MANIFEST), JSON.stringify(manifest, null, 2) + "\n");
     swapDirectory(staged, out);
   } catch (e) { rmSync(staged, { recursive: true, force: true }); throw e; }
-  writeAtomic(pkgFile, JSON.stringify({ ...pkg, dependencies: Object.fromEntries(Object.entries(next).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) }, null, 2) + "\n");
+  const sorted = (d: Deps): Deps => Object.fromEntries(Object.entries(d).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  writeAtomic(pkgFile, JSON.stringify({ ...pkg, dependencies: sorted(next), ...(pkg.devDependencies ? { devDependencies: sorted(nextDev) } : {}) }, null, 2) + "\n");
   // a lock file written against the machine-bound paths would pin them again: it is rebuilt by the next `npm install`
   const lock = join(serviceDir, "package-lock.json");
   // npm writes a linked local package either as "file:<path>" or, for a link, as the bare relative path ("../../x", "link": true):

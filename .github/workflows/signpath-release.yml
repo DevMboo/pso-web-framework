@@ -4,7 +4,7 @@
 #   - only FINAL version tags trigger it (v1.2.3); release-candidate tags such as v0.2.0-rc.4 never do: those releases are published
 #     Authenticode-UNSIGNED by the maintainer and say so in their name, notes and installer;
 #   - the job runs only when the repository variable PSO_SIGNPATH_ENABLED is "true", which is set after acceptance.
-# It needs (see scripts/psd/SIGNPATH.md): the source in a public GitHub repository, an accepted SignPath Foundation
+# It needs (see support/scripts/psd/SIGNPATH.md): the source in a public GitHub repository, an accepted SignPath Foundation
 # project, the secrets and variables below, and a GitHub environment "release-signing" whose required reviewers are the signing approvers.
 #
 # Every artifact SignPath signs is produced in THIS run, on a GitHub-hosted runner, from the tagged commit, and submitted by its GitHub
@@ -13,7 +13,7 @@
 #      leave both unsigned, and Smart App Control blocks them);
 #   2. the finished installer, built with the signed uninstaller embedded.
 # Third-party files keep their own signatures (node.exe: OpenJS Foundation) and are never submitted. Checksums and manifests are computed
-# only after signing (scripts/psd/signpath-finalize.mjs). Nothing is published by this workflow.
+# only after signing (support/scripts/psd/signpath-finalize.mjs). Nothing is published by this workflow.
 name: Release (SignPath)
 
 on:
@@ -70,7 +70,7 @@ jobs:
         run: |
           npm ci
           npm run build
-          node --test scripts/psd/test/codesign.test.mjs
+          node --test support/scripts/psd/test/codesign.test.mjs
           node --test --experimental-strip-types packages/cli/test/dist-cli.test.ts
 
       - name: Private Node.js runtime (verified, never re-signed)
@@ -84,7 +84,7 @@ jobs:
           if ((Get-FileHash "$d\$zip" -Algorithm SHA256).Hash.ToLower() -ne $expected) { throw "node runtime checksum mismatch" }
           Expand-Archive "$d\$zip" -DestinationPath $d
           Copy-Item "$d\node-v$v-win-x64\node.exe" "$d\node.exe"; Copy-Item "$d\node-v$v-win-x64\LICENSE" "$d\LICENSE-node.txt"
-          node scripts/psd/codesign.mjs verify --file "$d\node.exe" --publisher "OpenJS Foundation"
+          node support/scripts/psd/codesign.mjs verify --file "$d\node.exe" --publisher "OpenJS Foundation"
           if ($LASTEXITCODE -ne 0) { throw "node.exe is not validly signed by the OpenJS Foundation" }
 
       - name: Package signing key and deny-list (secrets, outside the repository)
@@ -99,12 +99,12 @@ jobs:
 
       - name: Java artifacts (compiled from this commit)
         shell: pwsh
-        run: node scripts/release-maven.mjs --version ${{ steps.label.outputs.label }} --out "$env:RUNNER_TEMP\maven" --sign-key "$env:RUNNER_TEMP\keys\release.private.pem" --denylist "$env:RUNNER_TEMP\keys\denylist.txt"
+        run: node support/scripts/release-maven.mjs --version ${{ steps.label.outputs.label }} --out "$env:RUNNER_TEMP\maven" --sign-key "$env:RUNNER_TEMP\keys\release.private.pem" --denylist "$env:RUNNER_TEMP\keys\denylist.txt"
 
       - name: Release build, pass 1 (stops for the uninstaller signing request)
         shell: pwsh
         run: |
-          node scripts/psd/build-release.mjs --label ${{ steps.label.outputs.label }} --publisher "$env:PUBLISHER" `
+          node support/scripts/psd/build-release.mjs --label ${{ steps.label.outputs.label }} --publisher "$env:PUBLISHER" `
             --runtime "$env:RUNNER_TEMP\node-runtime\node.exe" --runtime-license "$env:RUNNER_TEMP\node-runtime\LICENSE-node.txt" `
             --signing-key "$env:RUNNER_TEMP\keys\release.private.pem" --denylist "$env:RUNNER_TEMP\keys\denylist.txt" --maven "$env:RUNNER_TEMP\maven\repository" `
             --work "$env:RUNNER_TEMP\work" --release "$env:RUNNER_TEMP\release" --evidence "$env:RUNNER_TEMP\evidence" --remote-signing "$env:RUNNER_TEMP\remote"
@@ -130,7 +130,7 @@ jobs:
       - name: Release build, pass 2 (verifies the signed uninstaller; stops for the installer signing request)
         shell: pwsh
         run: |
-          node scripts/psd/build-release.mjs --label ${{ steps.label.outputs.label }} --publisher "$env:PUBLISHER" `
+          node support/scripts/psd/build-release.mjs --label ${{ steps.label.outputs.label }} --publisher "$env:PUBLISHER" `
             --runtime "$env:RUNNER_TEMP\node-runtime\node.exe" --runtime-license "$env:RUNNER_TEMP\node-runtime\LICENSE-node.txt" `
             --signing-key "$env:RUNNER_TEMP\keys\release.private.pem" --denylist "$env:RUNNER_TEMP\keys\denylist.txt" --maven "$env:RUNNER_TEMP\maven\repository" `
             --work "$env:RUNNER_TEMP\work" --release "$env:RUNNER_TEMP\release" --evidence "$env:RUNNER_TEMP\evidence" --remote-signing "$env:RUNNER_TEMP\remote"
@@ -157,14 +157,14 @@ jobs:
         shell: pwsh
         run: |
           $exe = Get-ChildItem "$env:RUNNER_TEMP\remote\signed-installer" -Filter "PSO-Web-*-win-x64.exe" -Recurse | Select-Object -First 1
-          node scripts/psd/signpath-finalize.mjs --remote-signing "$env:RUNNER_TEMP\remote" --signed-installer $exe.FullName `
+          node support/scripts/psd/signpath-finalize.mjs --remote-signing "$env:RUNNER_TEMP\remote" --signed-installer $exe.FullName `
             --signing-key "$env:RUNNER_TEMP\keys\release.private.pem" --denylist "$env:RUNNER_TEMP\keys\denylist.txt"
           if ($LASTEXITCODE -ne 0) { throw "finalize failed" }
 
       - name: "Portable ZIP (gated: its only executable is the OpenJS-signed runtime)"
         shell: pwsh
         run: |
-          node scripts/psd/build-portable.mjs --label ${{ steps.label.outputs.label }} --work "$env:RUNNER_TEMP\work" `
+          node support/scripts/psd/build-portable.mjs --label ${{ steps.label.outputs.label }} --work "$env:RUNNER_TEMP\work" `
             --runtime "$env:RUNNER_TEMP\node-runtime\node.exe" --runtime-license "$env:RUNNER_TEMP\node-runtime\LICENSE-node.txt" `
             --release "$env:RUNNER_TEMP\release" --signing-key "$env:RUNNER_TEMP\keys\release.private.pem" --publisher "$env:PUBLISHER"
           if ($LASTEXITCODE -ne 0) { throw "portable build failed" }

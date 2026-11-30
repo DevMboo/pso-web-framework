@@ -10,7 +10,7 @@ interface Fixture {
   liveness: { http: number; status: string };
   authorization: { cases: Array<{ name: string; requirement: { scopes: string[]; roles: string[] }; principal: { scopes: string[]; roles: string[] }; allowed: boolean }> };
 }
-const fx = JSON.parse(readFileSync(join(import.meta.dirname, "../../../fixtures/contracts/conformance/http.json"), "utf8")) as Fixture;
+const fx = JSON.parse(readFileSync(join(import.meta.dirname, "../../../support/fixtures/contracts/conformance/http.json"), "utf8")) as Fixture;
 const gateways: Gw[] = [];
 after(() => { for (const g of gateways) g.dispose(); });
 

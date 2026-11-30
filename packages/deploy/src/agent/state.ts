@@ -156,19 +156,28 @@ export const pidAlive = (pid: number): boolean => {
  * STALE; it is never stolen silently: recovery inspects the real state first (see engine `recover`).
  */
 export class DirLock {
+  /**
+   * A lock directory is created first and its owner.json written right after: between the two another process sees a directory without
+   * an owner. That is a lock being taken, not an abandoned one, unless it stays ownerless longer than this.
+   */
+  static readonly OWNERLESS_GRACE_MS = 10_000;
   readonly dir: string;
   constructor(dir: string) { this.dir = dir; }
   read(): LockOwner | undefined { return readJson<LockOwner | undefined>(join(this.dir, "owner.json"), undefined); }
   status(): "free" | "held" | "stale" {
     if (!existsSync(this.dir)) return "free";
     const o = this.read();
-    if (!o) return "stale";
+    if (!o) return this.ownerlessAgeMs() > DirLock.OWNERLESS_GRACE_MS ? "stale" : "held";
     return pidAlive(o.pid) ? "held" : "stale";
   }
+  private ownerlessAgeMs(): number { try { return Date.now() - statSync(this.dir).mtimeMs; } catch { return 0; } }
   tryAcquire(owner: Omit<LockOwner, "startedAt" | "heartbeatAt">): boolean {
     ensureDir(dirname(this.dir));
-    try { mkdirSync(this.dir, { mode: 0o700 }); } catch (e) { if ((e as NodeJS.ErrnoException).code === "EEXIST") return false; throw e; }
-    writeJson(join(this.dir, "owner.json"), { ...owner, startedAt: nowIso(), heartbeatAt: nowIso() });
+    // EEXIST: held. EPERM, EACCES, EBUSY: Windows answers these while another process is deleting the same directory (a pending
+    // delete); the lock is not ours yet, and the caller tries again
+    try { mkdirSync(this.dir, { mode: 0o700 }); } catch (e) { if (["EEXIST", "EPERM", "EACCES", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "")) return false; throw e; }
+    try { writeJson(join(this.dir, "owner.json"), { ...owner, startedAt: nowIso(), heartbeatAt: nowIso() }); }
+    catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return false; throw e; } // the directory was removed meanwhile: not acquired
     return true;
   }
   /** Takes over a stale lock for the recovery of the deployment that owned it. */
@@ -179,7 +188,8 @@ export class DirLock {
     return true;
   }
   heartbeat(): void { const o = this.read(); if (o) writeJson(join(this.dir, "owner.json"), { ...o, heartbeatAt: nowIso() }); }
-  release(ownerId: string): void { const o = this.read(); if (!o || o.id === ownerId) rmSync(this.dir, { recursive: true, force: true }); }
+  /** Releases the lock if it is ours (or an abandoned ownerless one); never a lock another process is taking right now. */
+  release(ownerId: string): void { const o = this.read(); if (o ? o.id === ownerId : this.status() === "stale") rmSync(this.dir, { recursive: true, force: true }); }
 }
 
 // ------------------------------------------------------------------ audit

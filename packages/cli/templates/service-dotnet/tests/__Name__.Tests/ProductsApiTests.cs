@@ -1,9 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
 using System.Text.Json.Nodes;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
@@ -11,10 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.IdentityModel.JsonWebTokens;
-using Microsoft.IdentityModel.Protocols;
-using Microsoft.IdentityModel.Protocols.OpenIdConnect;
-using Microsoft.IdentityModel.Tokens;
+using Pso.Testing;
 using Xunit;
 using {{Name}}.Data;
 
@@ -24,8 +19,8 @@ namespace {{Name}}.Tests;
 public sealed class ProductsApiTests : IClassFixture<ProductsApiTests.App>
 {
     private const string Issuer = "https://idp.test", Audience = "pso-api";
-    private static readonly ECDsa Key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-    private static readonly ECDsaSecurityKey Signing = new(Key) { KeyId = "test-1" };
+    // PSO Testing: a test identity provider; the service's REAL JWT validation trusts its key (issuer, audience, lifetime, scopes checked)
+    private static readonly TestIssuer Idp = new(Issuer, Audience);
     private readonly HttpClient _http;
 
     public sealed class App : WebApplicationFactory<Program>
@@ -45,9 +40,7 @@ public sealed class ProductsApiTests : IClassFixture<ProductsApiTests.App>
                 s.RemoveAll<IDbContextOptionsConfiguration<{{Name}}DbContext>>();
                 _db.Open();
                 s.AddDbContext<{{Name}}DbContext>(o => o.UseSqlite(_db));
-                var oidc = new OpenIdConnectConfiguration();
-                oidc.SigningKeys.Add(Signing);
-                s.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, o => o.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(oidc));
+                Idp.Trust(s);
             });
         }
 
@@ -66,11 +59,7 @@ public sealed class ProductsApiTests : IClassFixture<ProductsApiTests.App>
         app.CreateSchema();
     }
 
-    private static string Token(params string[] scopes) => new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
-    {
-        Issuer = Issuer, Audience = Audience, Expires = DateTime.UtcNow.AddMinutes(5), SigningCredentials = new SigningCredentials(Signing, SecurityAlgorithms.EcdsaSha256),
-        Claims = new Dictionary<string, object> { ["sub"] = "tester", ["scope"] = string.Join(' ', scopes) },
-    });
+    private static string Token(params string[] scopes) => Idp.Token("tester", scopes);
 
     private HttpRequestMessage Req(HttpMethod m, string path, object? body = null, params string[] scopes)
     {

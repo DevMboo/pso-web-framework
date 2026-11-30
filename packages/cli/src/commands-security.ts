@@ -67,7 +67,10 @@ const alg = (ctx: Ctx): "RS256" | "ES256" => {
 };
 
 // ---------- scanning ----------
-const SKIP = new Set(["node_modules", ".git", "target", "dist", ".pso", "build"]);
+// Dependency and build directories of every supported runtime are not the project's own files: node_modules (Node), vendor (Composer,
+// and PSO's vendored framework artifacts), .venv/venv and the Python caches, obj (.NET intermediates), target/build/dist (build outputs).
+// Scanning them reported example keys shipped inside third-party packages and made Studio's first analysis take seconds.
+const SKIP = new Set(["node_modules", ".git", "target", "dist", ".pso", "build", "vendor", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".tox", "obj", ".gradle"]);
 // links are never followed: a symlink inside the project must not make the secret scan read (or report) files elsewhere
 function* files(dir: string): Generator<string> {
   for (const p of walkFiles(dir, { ignore: SKIP }).files) {

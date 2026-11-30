@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest==9.2.0", "pytest-asyncio==1.5.0", "aiosqlite==0.22.1", "httpx2==2.16.2"]
+dev = ["pso-testing=={{psoVersion}}", "pytest==9.2.0", "pytest-cov==7.1.0", "pytest-asyncio==1.5.0", "aiosqlite==0.22.1", "httpx2==2.16.2"]
 
 [tool.uv]
 package = false
@@ -27,8 +27,14 @@ package = false
 [tool.uv.sources]
 pso-fastapi = { path = ".pso/vendor/python/pso_fastapi-{{psoVersion}}-py3-none-any.whl" }
 pso-sdk = { path = ".pso/vendor/python/pso_sdk-{{psoVersion}}-py3-none-any.whl" }
+pso-testing = { path = ".pso/vendor/python/pso_testing-{{psoVersion}}-py3-none-any.whl" }
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["."]
+
+# coverage of `pso test --coverage` (pytest-cov / coverage.py): the application code only
+[tool.coverage.run]
+branch = true
+omit = ["tests/*", "alembic/*"]

@@ -36,13 +36,13 @@ const rowsOf = (root: string, ws: WorkspaceConfig) => {
 
 export const STUDIO_COMMANDS: Record<string, Command> = {
   "studio": {
-    usage: "pso studio [--port N] [--no-open] [--remote] [--frontend-ops] [--ops]",
+    usage: "pso studio [--port N] [--no-open] [--remote] [--frontend-ops] [--testing] [--ops]",
     summary: "Open the local developer dashboard (live services, graph, routes, config, security, logs)",
     async run(ctx) {
       const { root } = requireWorkspace(ctx);
-      const remote = ctx.flags["remote"] === true, frontendOps = ctx.flags["frontend-ops"] === true, infraOps = ctx.flags["ops"] === true;
-      const s = await startStudio({ root, port: Number(str(ctx.flags["port"]) ?? 0), remote, frontendOps, ops: infraOps });
-      ctx.print(`PSO Studio (${[remote ? "remote management ENABLED: deployments and credentials can be managed from this page" : "", frontendOps ? "frontend operations ENABLED: validate, build, development servers, local publish and rollback" : "", infraOps ? "infrastructure operations ENABLED: provision, repair, rotate, start and stop containers (each needs a typed confirmation)" : ""].filter(Boolean).join("; ") || "read-only"}, loopback only)\n  ${s.url}\nThe URL contains a one-time access token; do not share it. Press Ctrl+C to stop.`);
+      const remote = ctx.flags["remote"] === true, frontendOps = ctx.flags["frontend-ops"] === true, infraOps = ctx.flags["ops"] === true, testing = ctx.flags["testing"] === true;
+      const s = await startStudio({ root, port: Number(str(ctx.flags["port"]) ?? 0), remote, frontendOps, ops: infraOps, testing });
+      ctx.print(`PSO Studio (${[remote ? "remote management ENABLED: deployments and credentials can be managed from this page" : "", frontendOps ? "frontend operations ENABLED: validate, build, development servers, local publish and rollback" : "", testing && !infraOps ? "test runs ENABLED: the Testing Center runs pso test in this workspace" : "", infraOps ? "infrastructure operations ENABLED: provision, repair, rotate, start and stop containers (each needs a typed confirmation)" : ""].filter(Boolean).join("; ") || "read-only"}, loopback only)\n  ${s.url}\nThe URL contains a one-time access token; do not share it. Press Ctrl+C to stop.`);
       openBrowser(s.url, ctx);
       await untilSignal(s.close, ctx);
       return 0;

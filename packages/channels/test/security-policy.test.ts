@@ -1,5 +1,5 @@
 import { test, after } from "node:test";
-import { sessionEnv } from "../../../scripts/dispatch-brokers.mjs";
+import { sessionEnv } from "../../../support/scripts/dispatch-brokers.mjs";
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import net from "node:net";
@@ -21,7 +21,7 @@ import {
  */
 const REDIS = (sessionEnv(undefined, ["redis"]) as Record<string, string | undefined>)["PSO_TEST_REDIS_URL"] ?? "redis://127.0.0.1:1";
 const reachable = await new Promise<boolean>((r) => { const u = new URL(REDIS); const s = net.connect(Number(u.port || 6379), u.hostname); s.once("connect", () => { s.destroy(); r(true); }); s.once("error", () => r(false)); });
-const needsRedis = { timeout: 90_000, skip: reachable ? false : "no local Redis (node scripts/dispatch-brokers.mjs up)" } as const;
+const needsRedis = { timeout: 90_000, skip: reachable ? false : "no local Redis (node support/scripts/dispatch-brokers.mjs up)" } as const;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const until = async (what: string, ok: () => boolean, ms = 8000): Promise<void> => { for (let t = 0; t < ms && !ok(); t += 20) await sleep(20); assert.ok(ok(), `timed out waiting for: ${what}`); };
 

@@ -1,6 +1,6 @@
 import { SECTIONS, type DocPage, type Status } from "./content.ts";
 import { useIcon } from "./icons.ts";
-import { esc } from "./render.ts";
+import { esc, TECHS, TECH_DEFAULT } from "./render.ts";
 
 // A fresh tag per static export prevents Pages/CDN caches from mixing old scripts
 // with newly generated HTML and search data after a same-version docs update.
@@ -32,11 +32,17 @@ function head(m: { title: string; description: string; root: string; version: st
   return `<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(m.title)} · PSO Web ${esc(m.version)}</title><meta name="description" content="${esc(plainText(m.description))}"><meta name="color-scheme" content="dark light"><meta name="pso-docs-version" content="${esc(m.version)}"><link rel="icon" href="${m.root}favicon.svg" type="image/svg+xml"><link rel="icon" href="${m.root}favicon.ico" sizes="any"><link rel="apple-touch-icon" href="${m.root}favicon-180.png"><link rel="stylesheet" href="${m.root}assets/portal.css?v=${ASSET_TAG}"><script src="${m.root}assets/theme-init.js?v=${ASSET_TAG}"></script></head>`;
 }
 
+/** The reader's technologies: they choose the variant of every adaptive example (persisted in this browser; ?backend=&frontend= in a link). */
+function techSelect(): string {
+  const sel = (axis: "backend" | "frontend", label: string) => `<label class="tech-pick"><span class="tech-pick-label">${label}</span><select data-tech-select="${axis}" aria-label="${label} technology for code examples">${TECHS[axis].map(([t, n]) => `<option value="${t}"${t === TECH_DEFAULT[axis] ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`;
+  return `<div class="tech-select" role="group" aria-label="Technologies shown in examples">${sel("backend", "Backend")}${sel("frontend", "Frontend")}</div>`;
+}
+
 function header(root: string, version: string, versions: SiteVersion[], repository?: string): string {
   const opts = versions.map((v) => `<option value="${esc(v.version)}"${v.current ? " selected" : ""} data-href="${v.current ? "" : `${root}v/${esc(v.version)}/index.html`}">${esc(v.label)}</option>`).join("");
   return `<header class="top"><a class="skip" href="#main">Skip to content</a><button class="icon-btn menu-btn" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">${useIcon("menu")}</button><a class="brand" href="${root}index.html" aria-label="PSO Web documentation home"><img src="${root}favicon.svg" alt="" width="22" height="22"><span class="brand-name">PSO <b>Web</b></span></a>
 <nav class="top-nav" aria-label="Product"><a href="${root}getting-started/introduction.html">Docs</a><a href="${root}downloads/index.html">Downloads</a><a href="${root}orchestrator/architecture.html">Orchestrator</a><a href="${root}cli/index.html">CLI</a><a href="${root}decisions/why-directory-conventions.html">Architecture</a><a class="top-ai" href="${root}ai-context/overview.html">${useIcon("bot")}AI Context</a></nav>
-<div class="top-tools"><button class="search-btn" type="button" aria-keyshortcuts="Control+K" data-search-open>${useIcon("search")}<span class="search-btn-label">Search</span><kbd aria-hidden="true">Ctrl K</kbd></button><label class="visually-hidden" for="version-select">Documentation version</label><select id="version-select" class="version" data-version-select>${opts}</select>${repository ? `<a class="icon-btn" href="${esc(repository)}" rel="noopener noreferrer" aria-label="Source repository">${useIcon("git-branch")}</a>` : ""}<button class="icon-btn" type="button" id="theme-toggle" aria-label="Switch color theme" aria-pressed="false">${useIcon("sun")}${useIcon("moon")}</button></div></header>`;
+<div class="top-tools">${techSelect()}<button class="search-btn" type="button" aria-keyshortcuts="Control+K" data-search-open>${useIcon("search")}<span class="search-btn-label">Search</span><kbd aria-hidden="true">Ctrl K</kbd></button><label class="visually-hidden" for="version-select">Documentation version</label><select id="version-select" class="version" data-version-select>${opts}</select>${repository ? `<a class="icon-btn" href="${esc(repository)}" rel="noopener noreferrer" aria-label="Source repository">${useIcon("git-branch")}</a>` : ""}<button class="icon-btn" type="button" id="theme-toggle" aria-label="Switch color theme" aria-pressed="false">${useIcon("sun")}${useIcon("moon")}</button></div></header>`;
 }
 
 function sidebar(m: PageModel): string {
@@ -47,7 +53,7 @@ function sidebar(m: PageModel): string {
     const open = m.page.section === s.id;
     return `<details class="nav-section" data-section="${s.id}"${open ? " open" : ""}><summary>${useIcon(s.icon)}<span>${esc(s.title)}</span>${useIcon("chevron-right", "icon chev")}</summary><ul>${items.map((p) => `<li><a href="${m.root}${p.id}.html"${p.id === m.page.id ? ' aria-current="page"' : ""}>${esc(p.title.replace(/^pso /, "pso "))}${p.status !== "implemented" ? ` <span class="nav-status nav-${p.status}" title="${STATUS_LABEL[p.status]}">${p.status === "planned" ? "planned" : "partial"}</span>` : ""}</a></li>`).join("")}</ul></details>`;
   });
-  return `<aside class="sidebar" id="sidebar" aria-label="Documentation navigation"><nav>${groups.join("")}</nav></aside>`;
+  return `<aside class="sidebar" id="sidebar" aria-label="Documentation navigation"><div class="sidebar-tech">${techSelect()}</div><nav>${groups.join("")}</nav></aside>`;
 }
 
 function toc(m: PageModel): string {
@@ -70,28 +76,61 @@ const scripts = (root: string) => `<script src="${root}search-index.js?v=${ASSET
 
 export interface HomeModel { root: string; version: string; versions: SiteVersion[]; repository?: string; pages: DocPage[]; codeHtml: string; diagrams: { discovery: string; lifecycle: string; distributed: string } }
 
+/** The release this documentation describes (the CLI and its APIs report the numeric version, 0.3.0). */
+export const RELEASE_LABEL = "0.3.0-rc.1";
+
+/**
+ * The ecosystem map of the home page: what talks to what, drawn from the implemented architecture. Requests go from a shell or
+ * microfrontend through PSO Edge to the orchestrator, which calls the services; PSO Dispatch (events between services and the
+ * orchestrator) and PSO Channels (notifications to the browser) are optional and drawn dashed. Each technology links to its page with
+ * that technology selected for the examples. The motion is decorative: it stops under prefers-reduced-motion, and the map reads the same.
+ */
+function ecosystemMap(r: string): string {
+  const tech = (axis: "backend" | "frontend", id: string, name: string, lang: string, page: string) =>
+    `<a class="eco-node eco-tech" href="${r}${page}.html?${axis}=${id}"><strong>${esc(name)}</strong><small>${esc(lang)}</small></a>`;
+  const fronts = [["react", "React"], ["angular", "Angular"], ["vue", "Vue"]].map(([id, n]) => tech("frontend", id!, n!, "FEI shell and MEIs", "frontend/frameworks")).join("");
+  const backs = TECHS.backend.map(([id, n, l]) => tech("backend", id, n, l, "microservices/runtimes")).join("");
+  const lane = (cls: string, label: string) => `<div class="eco-lane ${cls}" aria-hidden="true"><span class="eco-track"><span class="eco-pulse"></span></span><span class="eco-lane-label">${label}</span></div>`;
+  return `<figure class="eco" aria-labelledby="eco-caption">
+<div class="eco-map">
+  <div class="eco-col"><p class="eco-col-title">${useIcon("panels-top-left")}Frontends</p>${fronts}</div>
+  <div class="eco-links">${lane("eco-req", "HTTP")}${lane("eco-ch", "Channels")}</div>
+  <div class="eco-col eco-mid"><a class="eco-node eco-edge" href="${r}infrastructure/edge-protection.html"><strong>PSO Edge</strong><small>TLS, routing, security headers</small></a><a class="eco-node eco-orch" href="${r}orchestrator/architecture.html"><strong>PSO orchestrator</strong><small>Node.js, TypeScript, ROUTES.pso.ts</small></a></div>
+  <div class="eco-links">${lane("eco-req", "HTTP, mTLS")}</div>
+  <div class="eco-col eco-back"><p class="eco-col-title">${useIcon("server")}Backend services</p>${backs}<div class="eco-bus" aria-hidden="true"><span class="eco-bus-pulse"></span></div></div>
+</div>
+<figcaption id="eco-caption"><span class="eco-key eco-key-req">Requests: a shell or microfrontend calls the orchestrator through PSO Edge; the orchestrator calls the services it declares.</span><span class="eco-key eco-key-ev">Events, optional: PSO Dispatch on Redis Streams, RabbitMQ or Kafka, between any of the services and the orchestrator.</span><span class="eco-key eco-key-ch">Notifications, optional: PSO Channels pushes from the orchestrator to the browser.</span></figcaption>
+</figure>`;
+}
+
 export function homeHtml(h: HomeModel): string {
   const r = h.root;
   const card = (icon: string, title: string, text: string, href: string, status: Status = "implemented") => `<a class="card" href="${r}${href}.html"><span class="card-icon">${useIcon(icon)}</span><span class="card-title">${esc(title)} ${status !== "implemented" ? statusBadge(status) : ""}</span><span class="card-text">${esc(text)}</span></a>`;
+  const shared = [
+    ["shield-check", "PSO Security", "security/secure-routing"], ["workflow", "PSO Dispatch", "dispatch/overview"], ["radio", "PSO Channels", "orchestrator/channels"],
+    ["flask-conical", "PSO Testing", "testing/overview"], ["layers", "PSO Infra", "infrastructure/overview"], ["globe", "PSO Edge", "infrastructure/edge-protection"],
+  ].filter(([, , p]) => h.pages.some((x) => x.id === p)).map(([i, t, p]) => `<a class="cap" href="${r}${p}.html">${useIcon(i!)}<span>${esc(t!)}</span></a>`).join("");
   const features = [
-    card("terminal", "CLI-driven development", "Create workspaces, orchestrators, services, modules and routes with generators that edit your code through the TypeScript AST and re-validate it.", "cli/index"),
+    card("terminal", "CLI-driven development", "Create workspaces, orchestrators, services in five backend runtimes, shells and microfrontends in three frameworks; generators edit code and re-validate it.", "cli/index"),
     card("layers", "Structural discovery", "The tree is parsed, never executed: files are classified by name and place, validated and turned into a deterministic manifest.", "concepts/structural-discovery"),
     card("blocks", "Module composition", "MODULE.pso.ts composes controllers and providers. ROUTES.pso.ts declares what is exposed. Decorators alone expose nothing.", "orchestrator/module"),
-    card("shield-check", "Secure routing", "Deny by default. JWT/JWKS guards fail closed, scopes are enforced twice, and an inconsistent registry stops start-up.", "security/secure-routing"),
-    card("network", "Microservice communication", "One public orchestrator forwards to declared Spring Boot services with hygienic headers. Services validate tokens themselves.", "orchestrator/upstream-clients"),
-    card("workflow", "Optional event dispatch", "One event contract for TypeScript and Java with independent Redis Streams, RabbitMQ and Kafka adapters. At-least-once, disabled by default.", "dispatch/overview"),
+    card("shield-check", "Secure routing", "Deny by default. JWT/JWKS guards fail closed, scopes are enforced by the orchestrator and again by every service, in every runtime.", "security/secure-routing"),
+    card("server", "Five backend runtimes", "Spring Boot by default; ASP.NET Core, Laravel, FastAPI and Django with their own tools, behind the same security, problem and messaging contracts.", "microservices/runtimes"),
+    card("workflow", "Optional event dispatch", "One event contract across TypeScript, Java, C#, PHP and Python, on Redis Streams, RabbitMQ or Kafka. At-least-once, disabled by default.", "dispatch/overview"),
+    card("flask-conical", "Native testing", "pso test runs each project's own runner and reports one result, with structured differences, coverage and history.", "testing/overview"),
     card("container", "Integrated DevOps", "pso dev, build, Docker/Compose/CI generation and release-based deployment with rollback. Running containers is not yet verified here.", "devops/development-environment", "partial"),
-  ].join("");
+  ].filter((c) => { const href = /href="[^"]*?([\w-]+\/[\w-]+)\.html"/.exec(c)?.[1]; return !href || h.pages.some((p) => p.id === href); }).join("");
   const sections = SECTIONS.filter((s) => h.pages.some((p) => p.section === s.id)).map((s) => { const first = h.pages.filter((p) => p.section === s.id).sort((a, b) => a.order - b.order)[0]!; return `<a class="section-link" href="${r}${first.id}.html">${useIcon(s.icon)}<span><strong>${esc(s.title)}</strong><small>${esc(s.blurb)}</small></span></a>`; }).join("");
   const trio = [["MODULE.pso.ts", "Composition", "Which controllers and providers belong together."], ["ROUTES.pso.ts", "Declaration", "Which endpoints exist, and under which security policy."], ["*.controller.ts", "Implementation", "What each endpoint does. Never exposed on its own."]].map(([f, t, d]) => `<div class="trio-item"><code>${f}</code><strong>${t}</strong><span>${d}</span></div>`).join('<span class="trio-plus" aria-hidden="true">+</span>');
   const m = { root: r, version: h.version };
-  return `<!doctype html><html lang="en" data-theme="dark">${head({ title: "PSO Web Framework", description: "Build distributed applications through structure, conventions and declarative contracts.", ...m })}<body class="home">${"__SPRITE__"}${header(r, h.version, h.versions, h.repository)}<main id="main" tabindex="-1">
-<section class="hero"><div class="hero-copy"><p class="eyebrow">PSO Web — Cloud Ecosystem Framework</p><h1>PSO Web Framework</h1><p class="hero-tag">One ecosystem. Independent teams. Unified architecture.</p><p class="hero-tag">Build independently. Integrate seamlessly. Operate securely.</p><p class="hero-text">A declarative, cloud-oriented ecosystem framework for the entire lifecycle of distributed web applications: development, integration, security, infrastructure, deployment and operations. Create Node.js orchestrators and Spring Boot microservices through structure, conventions and declarative contracts, then deploy and operate them with plans, pipelines, blue-green releases and rollback, so independent teams keep one consistent architecture.</p>
-<div class="hero-actions"><a class="btn btn-primary" href="${r}getting-started/introduction.html">${useIcon("rocket")}Get Started</a><a class="btn" href="${r}downloads/index.html">${useIcon("download")}Downloads</a><a class="btn" href="${r}decisions/why-directory-conventions.html">${useIcon("layers")}Explore Architecture</a><a class="btn" href="${r}cli/index.html">${useIcon("terminal")}CLI Reference</a><a class="btn" href="${r}ai-context/overview.html">${useIcon("bot")}AI Context</a></div></div>
-<div class="hero-code"><div class="hero-code-title">src/main.ts</div>${h.codeHtml}<p class="hero-code-note">That is the whole entry point. <code>bootstrap()</code> discovers the compiled modules, validates them with the same rules as <code>pso validate</code>, resolves dependencies and activates only the routes declared in <code>ROUTES.pso.ts</code>.</p></div></section>
+  return `<!doctype html><html lang="en" data-theme="dark">${head({ title: "PSO Web Framework", description: "One ecosystem for distributed web applications: React, Angular and Vue frontends, a declarative TypeScript orchestrator, and Spring Boot, ASP.NET Core, Laravel, FastAPI and Django services.", ...m })}<body class="home">${"__SPRITE__"}${header(r, h.version, h.versions, h.repository)}<main id="main" tabindex="-1">
+<section class="hero hero-eco"><div class="hero-copy"><a class="release-tag" href="${r}downloads/index.html">PSO Web ${RELEASE_LABEL}</a><h1>One ecosystem for every layer</h1><p class="hero-text">Three frontend frameworks, one declarative orchestrator and five backend runtimes, held to one architecture.</p>
+<div class="hero-actions"><a class="btn btn-primary" href="${r}getting-started/introduction.html">${useIcon("rocket")}Get started</a><a class="btn" href="${r}downloads/index.html">${useIcon("download")}Downloads</a></div></div>
+${ecosystemMap(r)}</section>
+<section class="block shared-caps" aria-labelledby="caps-title"><h2 id="caps-title">Shared by every runtime</h2><p class="block-lead">The same security, messaging, notifications, testing, infrastructure and edge, whichever backend and frontend you choose.</p><div class="caps">${shared}</div></section>
 <section class="philosophy" aria-label="Philosophy"><p><span>Structure declares.</span> <span>Modules compose.</span> <span>Contracts validate.</span> <span>The framework executes.</span></p></section>
 <section class="block"><h2>What PSO gives you</h2><p class="block-lead">Every card links to the page that explains it, including what is not finished.</p><div class="cards">${features}</div></section>
-<section class="block"><h2>Three files, one invariant</h2><p class="block-lead">An endpoint exists if and only if it is declared in the route registry, belongs to a valid module, references a compatible decorated action and passes validation.</p><div class="trio">${trio}</div></section>
+<section class="block"><h2>Three files, one invariant</h2><p class="block-lead">An endpoint exists if and only if it is declared in the route registry, belongs to a valid module, references a compatible decorated action and passes validation.</p><div class="trio">${trio}</div><div class="hero-code home-entry"><div class="hero-code-title">src/main.ts</div>${h.codeHtml}<p class="hero-code-note">That is the whole entry point of an orchestrator. <code>bootstrap()</code> discovers the compiled modules, validates them with the same rules as <code>pso validate</code>, resolves dependencies and activates only the routes declared in <code>ROUTES.pso.ts</code>.</p></div></section>
 <section class="block"><h2>See how it works</h2><p class="block-lead">Select any step to read its responsibility. These diagrams describe the implemented behavior.</p>${h.diagrams.discovery}${h.diagrams.lifecycle}${h.diagrams.distributed}</section>
 <section class="block"><h2>Explore the documentation</h2><div class="section-links">${sections}</div></section>
 </main>${footer(m)}<div id="sr-status" class="visually-hidden" role="status" aria-live="polite"></div>${scripts(r)}</body></html>`;

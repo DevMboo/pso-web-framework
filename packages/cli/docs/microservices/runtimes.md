@@ -33,6 +33,196 @@ An unknown runtime is refused before any file is written. The runtime is recorde
 
 Every direct dependency is pinned to an exact version and the full resolution is locked. No floating versions are generated. Each runtime gets the same reference Product CRUD as the Spring template, with the same API, the same Problem Details and the same scopes, so a client cannot tell them apart.
 
+## The same endpoint in each runtime
+
+The reference CRUD is generated in every runtime with the conventions of its framework. Two operations of it, as generated, show where
+the route, the scope and the business service sit. The examples follow the backend chosen at the top of the page.
+
+```java tech="spring" title="application/rest/ProductController.java"
+@RestController
+@RequestMapping("/products")
+@RequiredArgsConstructor
+public class ProductController {
+
+    private final ProductService service;
+
+    @PostMapping
+    @PreAuthorize("hasAuthority('SCOPE_products:write')")
+    public ResponseEntity<ProductResponse> create(@Valid @RequestBody CreateProductRequest request) {
+        ProductResponse created = service.create(request);
+        URI location = ServletUriComponentsBuilder.fromCurrentRequestUri().path("/{id}").buildAndExpand(created.id()).toUri();
+        return ResponseEntity.created(location).body(created);
+    }
+}
+```
+
+```csharp tech="dotnet" title="src/Billing/Controllers/ProductsController.cs"
+[ApiController]
+[Route("products")]
+public sealed class ProductsController(ProductService service) : ControllerBase
+{
+    [HttpPost]
+    [RequireScopes("products:write")]
+    public async Task<ActionResult<ProductResponse>> Create(ProductRequest request, CancellationToken ct)
+    {
+        var created = await service.CreateAsync(request, ct);
+        return Created($"{Request.PathBase}{Request.Path}/{created.Id}", created);
+    }
+
+    [HttpGet("{id:guid}")]
+    [RequireScopes("products:read")]
+    public Task<ProductResponse> Find(Guid id, CancellationToken ct) => service.FindAsync(id, ct);
+}
+```
+
+```php tech="laravel" title="routes/api.php and app/Http/Controllers/ProductController.php"
+Route::middleware('pso.scopes:products:write')->group(function (): void {
+    Route::post('products', [ProductController::class, 'store']);
+});
+
+class ProductController
+{
+    public function __construct(private readonly ProductService $service)
+    {
+    }
+
+    public function store(ProductRequest $request): JsonResponse
+    {
+        $p = $this->service->create($request->validated());
+        return (new ProductResource($p))->response()->setStatusCode(201)->header('Location', '/' . $request->path() . '/' . $p->id);
+    }
+}
+```
+
+```python tech="fastapi" title="app/routers/products.py"
+router = APIRouter(prefix="/products", tags=["products"])
+
+
+@router.post("", status_code=status.HTTP_201_CREATED, response_model_by_alias=True, dependencies=[Depends(require("products:write"))])
+async def create(body: ProductRequest, request: Request, response: Response, svc: ProductService = Depends(service)) -> ProductResponse:
+    created = await svc.create(body)
+    response.headers["Location"] = f"{request.url.path}/{created.id}"
+    return created
+
+
+@router.get("/{product_id}", response_model_by_alias=True, dependencies=[Depends(require("products:read"))])
+async def find(product_id: uuid.UUID, svc: ProductService = Depends(service)) -> ProductResponse:
+    return await svc.find(product_id)
+```
+
+```python tech="django" title="products/views.py"
+class ProductViewSet(viewsets.ViewSet):
+    lookup_value_regex = "[0-9a-fA-F-]{36}"
+
+    def get_permissions(self):
+        scope = "products:read" if self.action in ("list", "retrieve") else "products:write"
+        return [require(scope)()]
+
+    def create(self, request: Request) -> Response:
+        s = ProductSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        p = services.create(s.validated_data)
+        return Response(ProductSerializer(p).data, status=status.HTTP_201_CREATED, headers={"Location": f"{request.path}/{p.id}"})
+```
+
+### Validation
+
+The request body is validated by the framework's own mechanism before the business service runs; a violation is a `400` problem that
+lists each field, with the same messages in every runtime.
+
+```java tech="spring" title="application/dto/request/CreateProductRequest.java"
+public record CreateProductRequest(
+        @NotBlank @Size(min = 3, max = 64) @Pattern(regexp = "^[A-Z0-9][A-Z0-9-]*[A-Z0-9]$", message = "must contain only upper-case letters, digits and inner hyphens (for example KB-100)") String sku,
+        @NotBlank @Size(min = 1, max = 120) String name,
+        @Size(max = 2000) String description,
+        @NotNull @Digits(integer = 10, fraction = 2) @DecimalMin("0.00") @DecimalMax("9999999999.99") BigDecimal price,
+        Boolean active) {
+}
+```
+
+```csharp tech="dotnet" title="src/Billing/Contracts/ProductContracts.cs"
+public sealed record ProductRequest(
+    [Required, StringLength(64, MinimumLength = 3), RegularExpression("^[A-Z0-9][A-Z0-9-]*[A-Z0-9]$", ErrorMessage = "must contain only upper-case letters, digits and inner hyphens (for example KB-100)")] string Sku,
+    [Required, StringLength(120, MinimumLength = 1)] string Name,
+    [StringLength(2000)] string? Description,
+    [Required, Range(typeof(decimal), "0.00", "9999999999.99", ParseLimitsInInvariantCulture = true)][property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal? Price,
+    bool? Active);
+```
+
+```php tech="laravel" title="app/Http/Requests/ProductRequest.php"
+class ProductRequest extends FormRequest
+{
+    public function rules(): array
+    {
+        return [
+            'sku' => ['required', 'string', 'min:3', 'max:64', 'regex:/^[A-Z0-9][A-Z0-9-]*[A-Z0-9]$/D'],
+            'name' => ['required', 'string', 'min:1', 'max:120'],
+            'description' => ['nullable', 'string', 'max:2000'],
+            'price' => ['required', 'decimal:0,2', 'gte:0', 'lte:9999999999.99'],
+            'active' => ['sometimes', 'boolean'],
+        ];
+    }
+}
+```
+
+```python tech="fastapi" title="app/schemas/product.py"
+Sku = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=64, pattern=r"^[A-Z0-9][A-Z0-9-]*[A-Z0-9]$")]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+class ProductRequest(BaseModel):
+    """The body of POST /products and PUT /products/{id}."""
+
+    model_config = ConfigDict(extra="forbid")
+    sku: Sku
+    name: Name
+    description: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=2000)] = None
+    price: Money
+    active: bool | None = None
+```
+
+```python tech="django" title="products/serializers.py"
+class ProductSerializer(serializers.ModelSerializer):
+    sku = serializers.RegexField(r"^[A-Z0-9][A-Z0-9-]*[A-Z0-9]\Z", min_length=3, max_length=64, trim_whitespace=True,
+                                 error_messages={"invalid": "must contain only upper-case letters, digits and inner hyphens (for example KB-100)"})
+    name = serializers.CharField(min_length=1, max_length=120, trim_whitespace=True)
+    description = serializers.CharField(max_length=2000, required=False, allow_null=True, trim_whitespace=True)
+    price = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal("0.00"), max_value=Decimal("9999999999.99"), coerce_to_string=True)
+    active = serializers.BooleanField(required=False, default=True)
+```
+
+### Migrations
+
+Each runtime keeps its schema changes where its own migration tool expects them; the first migration creates the products table.
+
+```tree tech="spring" title="services/catalog"
+src/main/resources/db/migration/
+  V1__create_products.sql   # generated: Flyway, applied at start-up
+```
+
+```tree tech="dotnet" title="services/billing"
+src/Billing/Data/Migrations/
+  20260101000000_InitialCreate.cs   # generated: EF Core migration
+  BillingDbContextModelSnapshot.cs   # generated: the model EF Core compares the next migration with
+```
+
+```tree tech="laravel" title="services/inventory"
+database/migrations/
+  2026_01_01_000001_create_products_table.php   # generated: Laravel migration
+```
+
+```tree tech="fastapi" title="services/intelligence"
+migrations/
+  env.py   # generated: Alembic environment
+  versions/
+    0001_create_products.py   # generated: the first Alembic revision
+```
+
+```tree tech="django" title="services/reports"
+products/migrations/
+  0001_initial.py   # generated: Django migration of the products app
+```
+
 ## Tools: installed, or the pinned toolchain image
 
 The CLI uses the ecosystem's own tool (`dotnet`, `php` + `composer`, `uv`) when it is installed and new enough. Otherwise it runs the same command in a pinned toolchain image (Docker), with the project mounted. **PSO never installs a language runtime or changes your system.** Choose explicitly with `--toolchain native|docker` or `PSO_TOOLCHAIN`. `pso doctor` shows, for every runtime, which tools it found and what will be used:
@@ -45,7 +235,7 @@ ok      php        8.5.11  (laravel: PHP (artisan, tests), >= 8.3.0)
 
 ## The PSO SDKs
 
-Generated services consume versioned PSO packages, never copied source: `Pso.AspNetCore`, `Pso.EntityFrameworkCore` and `Pso.Dispatch.*` (NuGet), `pso/laravel` (Composer), and `pso-sdk`, `pso-fastapi` and `pso-django` (Python). They are vendored per service into `.pso/vendor/<ecosystem>` from the development kit that ships with the CLI. `PSO_SDK_DIR` points at another kit. Every SDK implements the same contracts:
+Generated services consume versioned PSO packages, never copied source: `Pso.AspNetCore`, `Pso.EntityFrameworkCore` and `Pso.Dispatch.*` (NuGet), `pso/laravel` (Composer), and `pso-sdk`, `pso-fastapi` and `pso-django` (Python). They are vendored per service into `.pso/vendor/<ecosystem>` from the development kit that ships with the CLI (`node_modules/@pso/cli/dependency/`, organized as `dotnet/nuget`, `php/composer` and `python/wheels` with a `kit.json` that records the SHA-256 of every package; a copy that does not match is refused). `PSO_SDK_DIR` points at another kit. Every SDK implements the same contracts:
 
 - **Security.** JWT validation with asymmetric algorithms only, exact issuer, audience, required `exp` and `sub`, a JWKS access policy (private addresses refused unless approved, no redirects), scopes from `scope` and `scp`, roles from a configurable claim, deny by default, and access decided before the body is parsed.
 - **Transport.** TLS and mutual TLS from `PSO_TLS_*`, and service-to-service clients with retries only for idempotent requests (or a POST with an `Idempotency-Key`).

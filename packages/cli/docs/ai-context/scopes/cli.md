@@ -17,6 +17,6 @@ Use only the commands below; they are generated from the installed CLI (`pso` {{
 - `--force` overwrites differing files: never add it without the user's explicit consent.
 - `--yes` authorizes a deployment: never add it on your own. Deployment must be requested by the user.
 - On Windows use PowerShell. Git Bash rewrites arguments that start with `/`.
-- Typical loop: `pso make:*` then `pso validate` then `pso security:check` then `pso test`.
+- Typical loop: `pso make:*` then `pso validate` then `pso security:check` then `pso test` (unit tests of every project; see the testing scope for writing tests and `pso make:test`).
 
 {{facts:unsupported}}

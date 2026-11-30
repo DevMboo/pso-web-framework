@@ -39,7 +39,7 @@ test("every PSO_* environment variable the TypeScript code reads is documented",
 test("every PSO_* variable the reference documents exists in the code, Spring configuration or templates", () => {
   const corpus = [
     ...tsSources,
-    ...walk(join(root, "pso-java"), [".java", ".yml", ".yaml", ".properties", ".imports", ".json"]),
+    ...walk(join(root, "dependency", "java"), [".java", ".yml", ".yaml", ".properties", ".imports", ".json"]),
     ...walk(join(root, "packages/cli/templates"), [".yml", ".yaml", ".java", ".ts", ".json", ".xml"]),
     join(root, "packages/cli/src/docker-templates.ts"),
   ].map(read).join("\n");
@@ -57,7 +57,7 @@ test("every HTTP limit read from a short legacy variable is documented with its 
 });
 
 test("commands mentioned in the repository documents (docs/ and the CLI guides) exist and use known sub-commands", () => {
-  const docs = [...walk(join(root, "docs"), [".md"]), ...walk(join(root, "packages/cli/docs"), [".md"])];
+  const docs = [...walk(join(root, "support", "docs"), [".md"]), ...walk(join(root, "packages/cli/docs"), [".md"])];
   const unknown: string[] = [];
   for (const f of docs) {
     for (const m of read(f).matchAll(/`pso ([a-z][a-z0-9:-]*)(?: ([a-z][a-z0-9:-]*))?/g)) {
@@ -70,7 +70,7 @@ test("commands mentioned in the repository documents (docs/ and the CLI guides) 
 });
 
 test("claims that the code has since made false do not appear: no stale 'not implemented' for shipped commands", () => {
-  const status = read(join(root, "docs/status.md")); // the public status page (the internal history stays private)
+  const status = read(join(root, "support/docs/status.md")); // the public status page (the internal history stays private)
   for (const cmd of ["deploy:init", "deploy:validate", "dist", "setup", "integrity", "repair", "update", "uninstall"]) {
     assert.ok(cmd in ALL_COMMANDS, `${cmd} must be registered`);
     const stale = new RegExp(`${cmd.replace(":", "[:]")}[^\\n]{0,40}(not implemented|NOT IMPLEMENTED|exits 2)`, "i");

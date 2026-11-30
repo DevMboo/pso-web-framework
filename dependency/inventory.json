@@ -1,0 +1,240 @@
+{
+  "schema": 1,
+  "description": "Everything per runtime that accompanies the PSO distribution: the SDK sources of each language, the packages built from them, the Node.js runtime, the launcher and the third-party modules shipped from node_modules/ (listed at their real location).",
+  "entries": [
+    {
+      "id": "node-runtime",
+      "kind": "runtime",
+      "location": "dependency/node/",
+      "descriptor": "dependency/node/runtime.json",
+      "installedAs": "runtime/node.exe",
+      "license": "MIT (Node.js; notices in LICENSE-node.txt)",
+      "committed": false,
+      "consumers": [
+        "support/scripts/psd/build-release.mjs (--runtime)",
+        "support/scripts/psd/build-portable.mjs (default)",
+        "dependency/tools/launcher/pso.cmd"
+      ]
+    },
+    {
+      "id": "sdk-java-source",
+      "kind": "pso-source",
+      "location": "dependency/java/",
+      "installedAs": "not shipped (the com.pso artifacts reach an installation as a Maven repository)",
+      "license": "Apache-2.0",
+      "committed": true,
+      "consumers": [
+        "pso java:install (framework checkout)",
+        "support/scripts/release-maven.mjs",
+        "support/scripts/release-gate.mjs --java",
+        "packages/cli/src/specs.ts (PSO_JAVA_VERSION)"
+      ]
+    },
+    {
+      "id": "sdk-dotnet-source",
+      "kind": "pso-source",
+      "location": "dependency/dotnet/ (src/, tests/, Pso.slnx)",
+      "installedAs": "not shipped (built into dependency/dotnet/nuget)",
+      "license": "Apache-2.0",
+      "committed": true,
+      "consumers": [
+        "support/scripts/build-sdks.mjs",
+        "support/scripts/interop/agents/dotnet"
+      ]
+    },
+    {
+      "id": "sdk-php-source",
+      "kind": "pso-source",
+      "location": "dependency/php/ (pso-laravel, pso-testing, toolchain)",
+      "installedAs": "not shipped (built into dependency/php/composer)",
+      "license": "Apache-2.0",
+      "committed": true,
+      "consumers": [
+        "support/scripts/build-sdks.mjs",
+        "support/scripts/interop/agents/php_agent.php"
+      ]
+    },
+    {
+      "id": "sdk-python-source",
+      "kind": "pso-source",
+      "location": "dependency/python/ (pso-sdk, pso-fastapi, pso-django, pso-testing)",
+      "installedAs": "not shipped (built into dependency/python/wheels)",
+      "license": "Apache-2.0",
+      "committed": true,
+      "consumers": [
+        "support/scripts/build-sdks.mjs",
+        "support/scripts/interop/dispatch-matrix.mjs"
+      ]
+    },
+    {
+      "id": "kit-dotnet",
+      "kind": "pso-package",
+      "location": "dependency/dotnet/nuget/",
+      "installedAs": "node_modules/@pso/cli/dependency/dotnet/nuget/",
+      "license": "Apache-2.0",
+      "committed": false,
+      "builtBy": "node support/scripts/build-sdks.mjs --only nuget",
+      "consumers": [
+        "packages/cli/src/runtimes/sdk.ts (vendored into <service>/.pso/vendor/nuget)"
+      ]
+    },
+    {
+      "id": "kit-php",
+      "kind": "pso-package",
+      "location": "dependency/php/composer/",
+      "installedAs": "node_modules/@pso/cli/dependency/php/composer/",
+      "license": "Apache-2.0",
+      "committed": false,
+      "builtBy": "node support/scripts/build-sdks.mjs --only composer",
+      "consumers": [
+        "packages/cli/src/runtimes/sdk.ts (vendored into <service>/.pso/vendor/composer)"
+      ]
+    },
+    {
+      "id": "kit-python",
+      "kind": "pso-package",
+      "location": "dependency/python/wheels/",
+      "installedAs": "node_modules/@pso/cli/dependency/python/wheels/",
+      "license": "Apache-2.0",
+      "committed": false,
+      "builtBy": "node support/scripts/build-sdks.mjs --only python",
+      "consumers": [
+        "packages/cli/src/runtimes/sdk.ts (vendored into <service>/.pso/vendor/python)",
+        "support/scripts/interop/dispatch-matrix.mjs"
+      ]
+    },
+    {
+      "id": "kit-manifest",
+      "kind": "manifest",
+      "location": "dependency/kit.json",
+      "installedAs": "node_modules/@pso/cli/dependency/kit.json",
+      "license": "Apache-2.0",
+      "committed": false,
+      "builtBy": "node support/scripts/build-sdks.mjs",
+      "consumers": [
+        "packages/cli/src/runtimes/sdk.ts (integrity: SHA-256 of every kit file)",
+        "support/scripts/stage-cli-dependency.mjs (npm pack)"
+      ]
+    },
+    {
+      "id": "launcher",
+      "kind": "tool",
+      "location": "dependency/tools/launcher/pso.cmd",
+      "installedAs": "versions/<v>/bin/pso.cmd",
+      "license": "Apache-2.0",
+      "committed": true,
+      "consumers": [
+        "dist.config.json"
+      ]
+    },
+    {
+      "id": "php-toolchain",
+      "kind": "toolchain-definition",
+      "location": "packages/cli/toolchains/php/Dockerfile",
+      "installedAs": "node_modules/@pso/cli/toolchains/php/",
+      "license": "Apache-2.0",
+      "committed": true,
+      "note": "framework source read by the CLI at run time (toolchain.ts); stays in the CLI package",
+      "consumers": [
+        "packages/cli/src/runtimes/toolchain.ts",
+        "support/scripts/build-sdks.mjs"
+      ]
+    },
+    {
+      "id": "highlight.js",
+      "kind": "third-party-node",
+      "version": "11.12.0",
+      "location": "node_modules/highlight.js",
+      "installedAs": "node_modules/highlight.js",
+      "license": "BSD-3-Clause",
+      "consumers": [
+        "dist.config.json",
+        "PSO Docs portal"
+      ]
+    },
+    {
+      "id": "marked",
+      "kind": "third-party-node",
+      "version": "15.0.12",
+      "location": "node_modules/marked",
+      "installedAs": "node_modules/marked",
+      "license": "MIT",
+      "consumers": [
+        "dist.config.json",
+        "PSO Docs portal"
+      ]
+    },
+    {
+      "id": "lucide-static",
+      "kind": "third-party-node",
+      "version": "0.469.0",
+      "location": "node_modules/lucide-static",
+      "installedAs": "node_modules/lucide-static",
+      "license": "ISC",
+      "consumers": [
+        "dist.config.json",
+        "PSO Studio and PSO Docs icons"
+      ]
+    },
+    {
+      "id": "typescript",
+      "kind": "third-party-node",
+      "version": "5.9.3",
+      "location": "node_modules/typescript",
+      "installedAs": "node_modules/typescript",
+      "license": "Apache-2.0",
+      "consumers": [
+        "dist.config.json",
+        "pso build / @pso/testing register"
+      ]
+    },
+    {
+      "id": "reflect-metadata",
+      "kind": "third-party-node",
+      "version": "0.2.2",
+      "location": "node_modules/reflect-metadata",
+      "installedAs": "node_modules/reflect-metadata",
+      "license": "Apache-2.0",
+      "consumers": [
+        "dist.config.json",
+        "@pso/core"
+      ]
+    },
+    {
+      "id": "ws",
+      "kind": "third-party-node",
+      "version": "8.21.3",
+      "location": "node_modules/ws",
+      "installedAs": "node_modules/ws",
+      "license": "MIT",
+      "consumers": [
+        "dist.config.json",
+        "@pso/channels"
+      ]
+    },
+    {
+      "id": "jose",
+      "kind": "third-party-node",
+      "version": "6.2.15",
+      "location": "node_modules/jose",
+      "installedAs": "node_modules/jose",
+      "license": "MIT",
+      "consumers": [
+        "dist.config.json",
+        "@pso/security"
+      ]
+    },
+    {
+      "id": "java-artifacts",
+      "kind": "pso-package",
+      "location": "outputs/distribution/maven/ (built from dependency/java by support/scripts/release-maven.mjs)",
+      "installedAs": "a Maven file repository shipped with a release",
+      "license": "Apache-2.0",
+      "committed": false,
+      "note": "no third-party Java dependency is bundled: Maven resolves them from Maven Central at the locked versions",
+      "consumers": [
+        "pso java:install --from"
+      ]
+    }
+  ]
+}

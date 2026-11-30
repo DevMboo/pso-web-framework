@@ -8,13 +8,13 @@ related: [spring/maven-bom, devops/build-and-deploy, security/auditing, devops/d
 ---
 ## Supported
 
-For the installed `0.3.0-rc.1` distribution, generated services request `com.pso:*:0.3.0-rc.1` through the BOM; its portable package carries matching Maven artifacts for `pso java:install`. A CLI run from this framework checkout instead reads `pso-java/pom.xml` and uses `0.1.0-SNAPSHOT`. See [Maven BOM and Java versions](/spring/maven-bom). The `0.1.0` release run below is an illustrative older fixed-version example, not the installed rc.8 artifact set.
+For the installed `0.3.0-rc.1` distribution, generated services request `com.pso:*:0.3.0-rc.1` through the BOM; its portable package carries matching Maven artifacts for `pso java:install`. A CLI run from this framework checkout instead reads `dependency/java/pom.xml` and uses `0.3.0-SNAPSHOT`. See [Maven BOM and Java versions](/spring/maven-bom). The `0.1.0` release run below is an illustrative older fixed-version example, not the installed rc.8 artifact set.
 
 - **Maven Wrapper.** Every service has `mvnw`, `mvnw.cmd` and `.mvn/wrapper/maven-wrapper.properties` pinned to Maven 3.9.9 with `distributionSha256Sum`. Builds do not depend on a global Maven.
 - **One BOM.** Generated POMs import `com.pso:pso-bom`, so every PSO starter shares one version (`pso.version`) and Spring Boot's versions stay managed by the parent. See [Maven BOM and SNAPSHOTs](/spring/maven-bom).
 - **A local development workflow.** `pso java:install` builds the PSO artifacts and installs them into `~/.m2`; nothing is copied by hand.
 - **A guard against mutable artifacts.** `pso security:audit` reports `SNAPSHOT` and version-range dependencies in POMs, and `pso deploy` **refuses to deploy a SNAPSHOT build**. Production releases must be immutable.
-- **A release preparation script.** `node scripts/release-maven.mjs` (in the framework repository) sets a fixed version on a temporary copy, deploys every module with sources to a **local file repository**, writes SHA-256 sums and a CycloneDX SBOM, and builds a freshly generated service against that repository with an isolated local Maven repository. It never publishes. See [Distribution](/devops/distribution-and-installation).
+- **A release preparation script.** `node support/scripts/release-maven.mjs` (in the framework repository) sets a fixed version on a temporary copy, deploys every module with sources to a **local file repository**, writes SHA-256 sums and a CycloneDX SBOM, and builds a freshly generated service against that repository with an isolated local Maven repository. It never publishes. See [Distribution](/devops/distribution-and-installation).
 
 ## What a release run looks like
 

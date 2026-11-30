@@ -4,7 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import net from "node:net";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { up, down, sweepStale, sessionEnv, ownedBy, inspect, containerName, sessionId, dockerAvailable } from "../../../scripts/dispatch-brokers.mjs";
+import { up, down, sweepStale, sessionEnv, ownedBy, inspect, containerName, sessionId, dockerAvailable } from "../../../support/scripts/dispatch-brokers.mjs";
 
 /**
  * Ownership and isolation of the test infrastructure (ISO-01). The defect: a container was reused because its NAME matched, and a
@@ -13,7 +13,7 @@ import { up, down, sweepStale, sessionEnv, ownedBy, inspect, containerName, sess
  *
  * Every container this file creates is its own: the fixtures carry a random token and are removed by the id Docker returned for them.
  */
-const SCRIPT = resolve(import.meta.dirname, "..", "..", "..", "scripts", "dispatch-brokers.mjs");
+const SCRIPT = resolve(import.meta.dirname, "..", "..", "..", "support", "scripts", "dispatch-brokers.mjs");
 const docker = (...a: string[]) => spawnSync("docker", a, { encoding: "utf8" });
 const skip = dockerAvailable() ? false : "no Docker engine: real broker tests not run";
 const rnd = () => Math.random().toString(16).slice(2, 10);

@@ -201,7 +201,7 @@ test("workspace:migrate adopts a 0.1 development TLS directory and identity key 
 });
 
 test("workspace:migrate on a copy of the 0.1 Commerce fixture: application files are untouched and the environment is complete", { timeout: 300_000 }, async () => {
-  const src = join(import.meta.dirname, "..", "..", "..", "fixtures", "pso-commerce");
+  const src = join(import.meta.dirname, "..", "..", "..", "support", "fixtures", "pso-commerce");
   if (!existsSync(join(src, "pso.workspace.json"))) return;
   const root = join(tmp("pso-migrate-commerce-"), "commerce");
   cpSync(src, root, { recursive: true, filter: (p) => !/[\\/](node_modules|target|dist|\.pso|\.infra|vendor)([\\/]|$)/.test(p) });

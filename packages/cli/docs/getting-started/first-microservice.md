@@ -15,6 +15,29 @@ pso create service catalog
 pso validate
 ```
 
+This page follows the default runtime, Spring Boot. The same command creates the service in the backend chosen at the top of the page;
+the generated reference CRUD, its API and its scopes are the same in each ([Backend runtimes](/microservices/runtimes)).
+
+```bash tech="spring"
+pso create service catalog
+```
+
+```bash tech="dotnet"
+pso create service catalog --runtime dotnet
+```
+
+```bash tech="laravel"
+pso create service catalog --runtime laravel
+```
+
+```bash tech="fastapi"
+pso create service catalog --runtime fastapi
+```
+
+```bash tech="django"
+pso create service catalog --runtime django
+```
+
 The service is generated in the [layered structure](/architecture/java-microservice) with the reference Product CRUD and a declared
 PostgreSQL database. `pso create service orders --template empty` creates the same foundations without the example (add `--db postgres`
 for a database).

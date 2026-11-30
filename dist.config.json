@@ -125,6 +125,14 @@
           "to": "node_modules/@pso/frontend-vue/dist"
         },
         {
+          "from": "packages/testing/package.json",
+          "to": "node_modules/@pso/testing"
+        },
+        {
+          "from": "packages/testing/dist",
+          "to": "node_modules/@pso/testing/dist"
+        },
+        {
           "from": "packages/frontend-react/package.json",
           "to": "node_modules/@pso/frontend-react"
         },
@@ -173,8 +181,20 @@
           "to": "node_modules/@pso/cli/templates"
         },
         {
-          "from": "packages/cli/sdk",
-          "to": "node_modules/@pso/cli/sdk"
+          "from": "dependency/kit.json",
+          "to": "node_modules/@pso/cli/dependency"
+        },
+        {
+          "from": "dependency/dotnet/nuget",
+          "to": "node_modules/@pso/cli/dependency/dotnet/nuget"
+        },
+        {
+          "from": "dependency/php/composer",
+          "to": "node_modules/@pso/cli/dependency/php/composer"
+        },
+        {
+          "from": "dependency/python/wheels",
+          "to": "node_modules/@pso/cli/dependency/python/wheels"
         },
         {
           "from": "packages/cli/toolchains",
@@ -209,7 +229,7 @@
           "to": "node_modules/jose"
         },
         {
-          "from": "release/pso.cmd",
+          "from": "dependency/tools/launcher/pso.cmd",
           "to": "bin"
         },
         {

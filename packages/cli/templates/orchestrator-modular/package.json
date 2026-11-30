@@ -10,7 +10,7 @@
     "dev": "tsc -p . && node --env-file-if-exists=.env dist/main.js",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit -p .",
-    "test": "tsc -p tests && node --test \".test-dist/tests/**/*.test.js\""
+    "test": "node --import @pso/testing/register --test --test-force-exit \"tests/**/*.test.ts\""
   },
   "dependencies": {
     "@pso/core": "{{coreSpec}}",
@@ -19,6 +19,7 @@
     "reflect-metadata": "^0.2.2"
   },
   "devDependencies": {
+    "@pso/testing": "{{testingSpec}}",
     "@types/node": "^24.0.0",
     "typescript": "^5.9.3"
   },

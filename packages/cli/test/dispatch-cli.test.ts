@@ -6,7 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { pso, tmp, prepare, randomPort } from "./helpers.ts";
 import { psoJavaInstalled, psoJavaVersion } from "../src/specs.ts";
 // @ts-expect-error plain ESM script shared with the other dispatch tests
-import { up, dockerAvailable } from "../../../scripts/dispatch-brokers.mjs";
+import { up, dockerAvailable } from "../../../support/scripts/dispatch-brokers.mjs";
 
 const dirs: string[] = [];
 after(() => { for (const d of dirs) { try { rmSync(d, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); } catch { /* OS reaps temp */ } } });
@@ -92,7 +92,7 @@ test("dispatch:outbox: needs PostgreSQL and a provider, adds the migration once,
   assert.equal((await pso(root, "dispatch:outbox", "--service", "orders-service")).code, 0);
   assert.match(read(dir, "src/main/resources/application.yml"), /outbox:[^\n]*\n\s+enabled: true/);
   const sql = read(dir, "src/main/resources/db/migration/V1__pso_outbox.sql");
-  const java = readFileSync(join(import.meta.dirname, "../../../pso-java/pso-spring-boot-autoconfigure/src/main/java/com/pso/spring/autoconfigure/dispatch/Outbox.java"), "utf8");
+  const java = readFileSync(join(import.meta.dirname, "../../../dependency/java/pso-spring-boot-autoconfigure/src/main/java/com/pso/spring/autoconfigure/dispatch/Outbox.java"), "utf8");
   const javaSql = /TABLE_SQL = """\n([\s\S]*?)""";/.exec(java)![1]!.replace(/^ {8}/gm, "");
   assert.equal(sql.split("\n").slice(1).join("\n"), javaSql, "the generated migration and Outbox.TABLE_SQL must not drift");
   const again = await pso(root, "dispatch:outbox", "--service", "orders-service");

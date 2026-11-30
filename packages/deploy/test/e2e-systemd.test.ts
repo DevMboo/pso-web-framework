@@ -20,10 +20,13 @@ const CONN = "sd";
 const evidence: Record<string, unknown> = { generatedAt: new Date().toISOString(), environment: "Docker container (Debian 12, systemd 252 as PID 1, user manager + lingering), reached over SSH", notExternalCloud: true };
 
 const get = (port: number, host: string, path = "/"): Promise<{ status: number; body: string; headers: Record<string, any> }> => new Promise((res, rej) => { const r = request({ host: "127.0.0.1", port, path, headers: { host }, agent: false, timeout: 5000 }, (resp) => { let b = ""; resp.on("data", (d) => (b += d)); resp.on("end", () => res({ status: resp.statusCode ?? 0, body: b, headers: resp.headers })); }); r.on("error", rej); r.end(); });
+// a test that fails while its load is running never reaches load.stop(): without this, the workers keep the file alive forever
+const runningLoads = new Set<{ stop(): Promise<void> }>();
+after(async () => { await Promise.all([...runningLoads].map((l) => l.stop())); });
 class Load {
   ok = 0; bad = 0; errors: string[] = []; private running = false; private ws: Promise<void>[] = [];
-  start(port: number, host: string, n = 2): void { this.running = true; for (let i = 0; i < n; i++) this.ws.push((async () => { while (this.running) { try { const r = await get(port, host); if (r.status === 200) this.ok++; else { this.bad++; this.errors.push(String(r.status)); } } catch (e) { this.bad++; this.errors.push((e as NodeJS.ErrnoException).code ?? "error"); } await new Promise((r) => setTimeout(r, 20)); } })()); }
-  async stop(): Promise<void> { this.running = false; await Promise.all(this.ws); }
+  start(port: number, host: string, n = 2): void { this.running = true; runningLoads.add(this); for (let i = 0; i < n; i++) this.ws.push((async () => { while (this.running) { try { const r = await get(port, host); if (r.status === 200) this.ok++; else { this.bad++; this.errors.push(String(r.status)); } } catch (e) { this.bad++; this.errors.push((e as NodeJS.ErrnoException).code ?? "error"); } await new Promise((r) => setTimeout(r, 20)); } })()); }
+  async stop(): Promise<void> { this.running = false; runningLoads.delete(this); await Promise.all(this.ws); }
 }
 const sysd = (cmd: string): string => T.sh(`export XDG_RUNTIME_DIR=/run/user/$(id -u); ${cmd}`, "pso").out.trim();
 const units = (): string[] => sysd("systemctl --user list-units --all --plain --no-legend 'pso-*.service' | awk '{print $1\" \"$3\" \"$4}'").split("\n").filter(Boolean);
@@ -48,11 +51,11 @@ const call = <T = any>(op: string, args: unknown = {}): Promise<T> => cloud.with
 
 before(async () => {
   if (skip) return;
-  T.start(); await T.waitSsh(40000);
+  await T.exclusive(); T.start(); await T.waitSsh(40000);
   const ed = cloud.hostKeys("127.0.0.1", T.sshPort).find((k) => k.type === "ed25519")!;
   cloud.add({ name: CONN, host: "127.0.0.1", port: T.sshPort, user: "pso", auth: "key", keyPath: T.keyFile }, ed.fingerprint);
   evidence["install"] = await cloud.installAgent(CONN, { mode: "development", environment: "testing", yes: true });
-});
+}, { timeout: 60 * 60_000 }); // waits for the other systemd target (exclusive)
 after(() => { if (!skip) T.stop(); });
 
 test("systemd is a real PID 1; the plan says what an administrator must do for lingering, and the deployment is blocked until it is usable", { skip }, async () => {
@@ -185,6 +188,6 @@ test("server restart: with lingering the ACTIVE release comes back by itself (no
 });
 
 test("evidence file", { skip }, async () => {
-  const dir = join(import.meta.dirname, "..", "..", "..", "docs", "implementation", "evidence", "clo"); mkdirSync(dir, { recursive: true });
+  const dir = join(import.meta.dirname, "..", "..", "..", "support", "docs", "implementation", "evidence", "clo"); mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "e2e-systemd-evidence.json"), JSON.stringify(evidence, null, 2));
 });

@@ -29,7 +29,7 @@ function invocations(source: string): Array<{ command: string; rest: string }> {
 }
 
 test("no page, generated template or reference note names a command that does not exist", () => {
-  const sources = [...walk(docs, /\.md$/), ...walk(TEMPLATES_DIR, /\.(ts|md|yml|java|json|xml)$/), ...walk(join(repo, "docs"), /\.md$/)];
+  const sources = [...walk(docs, /\.md$/), ...walk(TEMPLATES_DIR, /\.(ts|md|yml|java|json|xml)$/), ...walk(join(repo, "support", "docs"), /\.md$/)];
   const unknown: string[] = [];
   // words that follow "pso" in prose and are not commands
   const PROSE = new Set(["make", "command", "dev", "docs", "studio", "help", "web", "is", "cli", "games", "java", "config", "bom", "parent", "test", "spring", "starter", "outbox", "dispatch", "security", "channels", "storage", "http", "data", "observability", "ratelimit", "integration", "home", "env", "types"]);
@@ -40,7 +40,7 @@ test("no page, generated template or reference note names a command that does no
       // the one place an obsolete name may appear: the table that says it never existed
       if (command === "security:inspect" && /never existed/.test(text(f))) continue;
       // historical records of earlier work describe what was true then
-      if (relative(repo, f).replace(/\\/g, "/").startsWith("docs/implementation/")) continue;
+      if (relative(repo, f).replace(/\\/g, "/").startsWith("support/docs/implementation/")) continue;
       unknown.push(`${relative(repo, f).replace(/\\/g, "/")}: pso ${command}`);
     }
   }
@@ -94,9 +94,9 @@ test("nothing implemented is still listed as unsupported, and what is listed is 
   const implemented: Array<[what: string, exists: boolean, staleClaim: RegExp]> = [
     ["DTO validation in the orchestrator", /export (async )?function validateDto/.test(src("packages", "http", "src", "validation.ts")), /DTO (schema )?validation in the orchestrator/i],
     ["OpenTelemetry export in the orchestrator", has("packages", "http", "src", "otel.ts"), /CORS handling, OpenTelemetry export|OpenTelemetry export (and|,) [^.]*in the orchestrator/i],
-    ["the observability starter", has("pso-java", "pso-observability-starter", "pom.xml"), /pso-observability-starter/],
-    ["distributed rate limiting", /class RedisRateLimiter/.test(src("packages", "http", "src", "ratelimit.ts")) && has("pso-java", "pso-ratelimit-redis-starter", "pom.xml"), /distributed rate-limiter/i],
-    ["service identity", has("pso-java", "pso-http-spring-boot-starter", "src", "main", "java", "com", "pso", "spring", "http", "ServiceIdentity.java") && /certFile/.test(src("packages", "http", "src", "upstream-security.ts")), /service-to-service identit/i],
+    ["the observability starter", has("dependency", "java", "pso-observability-starter", "pom.xml"), /pso-observability-starter/],
+    ["distributed rate limiting", /class RedisRateLimiter/.test(src("packages", "http", "src", "ratelimit.ts")) && has("dependency", "java", "pso-ratelimit-redis-starter", "pom.xml"), /distributed rate-limiter/i],
+    ["service identity", has("dependency", "java", "pso-http-spring-boot-starter", "src", "main", "java", "com", "pso", "spring", "http", "ServiceIdentity.java") && /certFile/.test(src("packages", "http", "src", "upstream-security.ts")), /service-to-service identit/i],
     ["the Compose deployment target", /target === "compose"/.test(src("packages", "cli", "src", "commands-devops.ts")), /compose target needs Docker and is unverified/i],
     ["response composition in the orchestrator", has("packages", "http", "src", "client.ts"), /composing responses|no service client/i],
     ["the systemd service driver", has("packages", "deploy", "src", "agent", "systemd.ts"), /a systemd service driver/i],

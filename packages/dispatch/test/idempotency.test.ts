@@ -10,7 +10,7 @@ import { RedisIdempotencyStore, connectRedis } from "../src/redis.ts";
 import { RabbitMqAdapter } from "../src/rabbitmq.ts";
 import { KafkaAdapter } from "../src/kafka.ts";
 // @ts-expect-error plain ESM script shared with the Java tests
-import { up, dockerAvailable } from "../../../scripts/dispatch-brokers.mjs";
+import { up, dockerAvailable } from "../../../support/scripts/dispatch-brokers.mjs";
 
 /**
  * Concurrent consumers and the idempotency claim (REL-01). The defect: the runtime asked the store "seen?", ran the handler and

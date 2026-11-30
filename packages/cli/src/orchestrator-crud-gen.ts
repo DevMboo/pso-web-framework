@@ -421,6 +421,38 @@ test("a page keeps its position and maps every item", () => {
   assert.deepEqual([page.items.length, page.page, page.size, page.totalItems, page.totalPages], [1, 2, 10, 21, 3]);
 });
 `,
+    [`tests/${o.module}/${n.kebab}.provider.test.ts`]: `import { test } from "node:test";
+import { HttpError } from "@pso/http";
+import { assertMatches, assertRejects } from "@pso/testing";
+import { fakeUpstreams } from "@pso/testing/http";
+import { ${n.kebab.replace(/-/g, "_").toUpperCase()}_SERVICE } from "../../src/modules/${o.module}/contracts/${n.kebab}.contract";
+import { ${R}Provider } from "../../src/modules/${o.module}/providers/${n.kebab}.provider";
+
+// PSO Testing: the provider against a test double of UpstreamClient (no network, no running microservice). Arrange the service's
+// answer, act through the provider, assert the call it made and what this API answers.
+const SERVICE = ${n.kebab.replace(/-/g, "_").toUpperCase()}_SERVICE;
+const id = "7b7b0c39-0f3b-4b52-8c6b-1d7b4ce9f001";
+
+test("find asks the owning service for exactly that record", async () => {
+  const upstream = fakeUpstreams().on(SERVICE, "GET", "${n.path}/:id").reply(200, ${sampleRec});
+  const record = await new ${R}Provider(upstream.asClient()).find(id);
+  upstream.assertCalled(SERVICE, "GET", \`${n.path}/\${id}\`);
+  assertMatches(record, { id });
+});
+
+test("a 404 problem of the service becomes this API's 404", async () => {
+  const upstream = fakeUpstreams().on(SERVICE, "GET", "${n.path}/:id").problem(404, { title: "Not Found", detail: "no such record" });
+  const e = await assertRejects(() => new ${R}Provider(upstream.asClient()).find(id), HttpError);
+  assertMatches(e as Record<string, unknown>, { status: 404, detail: "no such record" });
+});
+
+test("a 409 problem of the service (a duplicate) becomes this API's 409", async () => {
+  const upstream = fakeUpstreams().on(SERVICE, "POST", "${n.path}").problem(409, { title: "Conflict" });
+  const body = { ${r.fields.map((x) => `${x.name}: ${x.type === "boolean" ? "true" : x.type === "integer" || x.type === "long" ? "1" : JSON.stringify(x.type === "decimal" ? "12.50" : "KB-100")}`).join(", ")} };
+  const e = await assertRejects(() => new ${R}Provider(upstream.asClient()).create(body as never), HttpError);
+  assertMatches(e as Record<string, unknown>, { status: 409 });
+});
+`,
   };
 }
 

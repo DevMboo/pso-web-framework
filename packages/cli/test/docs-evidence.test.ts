@@ -32,7 +32,7 @@ test("every PSO_* diagnostic or problem code named in the documentation exists i
       else if (/\.(ts|java|yml|yaml|json)$/.test(e.name) && statSync(p).size < 2_000_000) corpus.push(readFileSync(p, "utf8"));
     }
   };
-  for (const d of ["packages/core/src", "packages/http/src", "packages/security/src", "packages/dispatch/src", "packages/cli/src", "packages/cli/templates", "packages/frontend/src", "packages/infra/src", "pso-java"]) if (existsSync(join(repo, d))) collect(join(repo, d));
+  for (const d of ["packages/core/src", "packages/http/src", "packages/security/src", "packages/dispatch/src", "packages/cli/src", "packages/cli/templates", "packages/frontend/src", "packages/infra/src", "dependency/java"]) if (existsSync(join(repo, d))) collect(join(repo, d));
   const all = corpus.join("\n");
   const codes = new Set<string>();
   for (const p of pages()) for (const m of p.text.matchAll(/\bPSO_(?:MODULE|ROUTE|AUTH|HTTP|VALIDATION|DISPATCH|CONFIG|SEC|DTO|GUARD|RATE|TLS)_[A-Z0-9_]+\b/g)) codes.add(m[0]);
@@ -41,8 +41,8 @@ test("every PSO_* diagnostic or problem code named in the documentation exists i
   assert.deepEqual(unknown, []);
 });
 
-test("every Verified block is backed by reproducible evidence recorded in docs/implementation/evidence/registry.json", () => {
-  const registry = JSON.parse(readFileSync(join(repo, "docs/implementation/evidence/registry.json"), "utf8")) as { pages: Record<string, { verified: number; evidence: Array<{ kind: string; artifact: string }> }> };
+test("every Verified block is backed by reproducible evidence recorded in support/docs/implementation/evidence/registry.json", () => {
+  const registry = JSON.parse(readFileSync(join(repo, "support/docs/implementation/evidence/registry.json"), "utf8")) as { pages: Record<string, { verified: number; evidence: Array<{ kind: string; artifact: string }> }> };
   const counts: Record<string, number> = {};
   for (const p of pages()) {
     let open = false;

@@ -8,11 +8,11 @@ import { RedisStreamsAdapter, RedisIdempotencyStore, connectRedis } from "../src
 import { RabbitMqAdapter } from "../src/rabbitmq.ts";
 import { KafkaAdapter } from "../src/kafka.ts";
 // @ts-expect-error plain ESM script shared with the Java tests
-import { up, dockerAvailable, ownedBroker } from "../../../scripts/dispatch-brokers.mjs";
+import { up, dockerAvailable, ownedBroker } from "../../../support/scripts/dispatch-brokers.mjs";
 interface OwnedBroker { name: string; url: string; restart(): void; remove(): void }
 
 /**
- * REAL brokers: Redis 7, RabbitMQ 3.13 and Apache Kafka 3.8 (KRaft) in Docker containers started by scripts/dispatch-brokers.mjs.
+ * REAL brokers: Redis 7, RabbitMQ 3.13 and Apache Kafka 3.8 (KRaft) in Docker containers started by support/scripts/dispatch-brokers.mjs.
  * Without a running Docker engine these tests are skipped and reported as unverified, never replaced by mocks.
  */
 let env: Record<string, string> | undefined;

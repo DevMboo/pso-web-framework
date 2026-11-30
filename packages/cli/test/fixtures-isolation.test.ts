@@ -5,17 +5,17 @@ import { join, relative } from "node:path";
 
 /** The fixtures/ directory holds validation workloads. The framework never depends on them and no distribution contains them. */
 const root = join(import.meta.dirname, "..", "..", "..");
-const SKIP = new Set(["node_modules", "dist", "target", ".git", "release", "release-out"]);
+const SKIP = new Set(["node_modules", "dist", "target", ".git", "release", "outputs", "release-out", "publication-work"]);
 const walk = (dir: string, accept: (f: string) => boolean, out: string[] = []): string[] => {
   for (const e of readdirSync(dir)) { if (SKIP.has(e)) continue; const p = join(dir, e); if (statSync(p).isDirectory()) walk(p, accept, out); else if (accept(e)) out.push(p); }
   return out;
 };
 
 test("fixtures/ exists with one README per fixture and no leftover root-level fixture directories", () => {
-  assert.ok(existsSync(join(root, "fixtures", "README.md")));
-  for (const d of ["pso-commerce", "pso-cloud-validation", "contracts"]) assert.ok(existsSync(join(root, "fixtures", d, "README.md")), `fixtures/${d}/README.md`);
+  assert.ok(existsSync(join(root, "support", "fixtures", "README.md")));
+  for (const d of ["pso-commerce", "pso-cloud-validation", "contracts"]) assert.ok(existsSync(join(root, "support", "fixtures", d, "README.md")), `support/fixtures/${d}/README.md`);
   const stray = readdirSync(root).filter((n) => /-fixtures$/.test(n));
-  assert.deepEqual(stray, [], "contract fixtures belong in fixtures/contracts/, validation projects in fixtures/<name>/");
+  assert.deepEqual(stray, [], "contract fixtures belong in support/fixtures/contracts/, validation projects in support/fixtures/<name>/");
 });
 
 test("the framework's sources and package manifests never import or reference fixture application code", () => {
@@ -37,22 +37,22 @@ test("distribution manifest and package allow-lists contain nothing from fixture
 
 test("the ignore rules cover the secrets and generated files of the fixtures", () => {
   const ig = readFileSync(join(root, ".gitignore"), "utf8");
-  for (const needle of ["fixtures/**/node_modules/", "fixtures/**/.env", "fixtures/**/*.private.pem", "fixtures/**/.tls/", "fixtures/**/keys/", "fixtures/pso-cloud-validation/artifacts/"]) assert.ok(ig.includes(needle), needle);
+  for (const needle of ["fixtures/**/node_modules/", "fixtures/**/.env", "fixtures/**/*.private.pem", "fixtures/**/.tls/", "fixtures/**/keys/", "support/fixtures/pso-cloud-validation/artifacts/"]) assert.ok(ig.includes(needle), needle);
 });
 
 test("the two Commerce fixtures keep distinct responsibilities, stated in their READMEs", () => {
-  const read = (p: string) => readFileSync(join(root, "fixtures", p), "utf8");
+  const read = (p: string) => readFileSync(join(root, "support", "fixtures", p), "utf8");
   assert.match(read("pso-commerce/README.md"), /Responsibility: functional application and distributed-ecosystem validation/);
   assert.match(read("pso-cloud-validation/README.md"), /Responsibility: cloud deployment, infrastructure, operational security and remote management/);
   assert.match(read("README.md"), /deliberately separate/);
   // no cloud/infrastructure scenario in the functional fixture, no functional acceptance suite in the cloud one
-  assert.ok(existsSync(join(root, "fixtures", "pso-commerce", "acceptance.mjs")));
-  assert.ok(!existsSync(join(root, "fixtures", "pso-commerce", "scenarios")) && !existsSync(join(root, "fixtures", "pso-commerce", "deploy")));
-  assert.ok(!existsSync(join(root, "fixtures", "pso-cloud-validation", "acceptance.mjs")));
+  assert.ok(existsSync(join(root, "support", "fixtures", "pso-commerce", "acceptance.mjs")));
+  assert.ok(!existsSync(join(root, "support", "fixtures", "pso-commerce", "scenarios")) && !existsSync(join(root, "support", "fixtures", "pso-commerce", "deploy")));
+  assert.ok(!existsSync(join(root, "support", "fixtures", "pso-cloud-validation", "acceptance.mjs")));
 });
 
 test("the cloud scenarios take host, user, key and paths from the environment, never from literals", () => {
-  const dir = join(root, "fixtures", "pso-cloud-validation", "scenarios");
+  const dir = join(root, "support", "fixtures", "pso-cloud-validation", "scenarios");
   const scripts = walk(dir, (n) => /\.(mjs|sh)$/.test(n));
   // the generic scenarios are public and must all be there; scenarios written for one private validation server are excluded from the
   // public repository by .gitignore and, where a working copy has them, are checked below like the others
@@ -71,7 +71,7 @@ test("the cloud scenarios take host, user, key and paths from the environment, n
 });
 
 test("the Commerce web playground is dependency-free, safe by construction, and carries no secret", () => {
-  const dir = join(root, "fixtures", "pso-commerce", "web");
+  const dir = join(root, "support", "fixtures", "pso-commerce", "web");
   const files = walk(dir, (n) => /\.(js|html|css)$/.test(n)); assert.ok(files.length >= 7, "index.html, styles.css and five modules");
   const bad: string[] = [];
   for (const f of files) {
@@ -87,7 +87,7 @@ test("the Commerce web playground is dependency-free, safe by construction, and 
 });
 
 test("the gateway serves the playground from a fixed list of assets, never a path built from the request", () => {
-  const src = readFileSync(join(root, "fixtures", "pso-cloud-validation", "gateway", "src", "routes", "playground", "playground.controller.ts"), "utf8");
+  const src = readFileSync(join(root, "support", "fixtures", "pso-cloud-validation", "gateway", "src", "routes", "playground", "playground.controller.ts"), "utf8");
   assert.match(src, /Object\.hasOwn\(ASSETS, name\)/); assert.match(src, /content-security-policy/); assert.match(src, /frame-ancestors 'none'/);
-  assert.match(readFileSync(join(root, "fixtures", "pso-cloud-validation", "gateway", "src", "routes", "playground", "ROUTES.pso.ts"), "utf8"), /security: \{ public: true \}/);
+  assert.match(readFileSync(join(root, "support", "fixtures", "pso-cloud-validation", "gateway", "src", "routes", "playground", "ROUTES.pso.ts"), "utf8"), /security: \{ public: true \}/);
 });

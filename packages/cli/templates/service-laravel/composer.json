@@ -10,6 +10,7 @@
     },
     "require-dev": {
         "mockery/mockery": "1.6.15",
+        "pso/testing": "{{psoVersion}}",
         "phpunit/phpunit": "13.4.8"
     },
     "repositories": [

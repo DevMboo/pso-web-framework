@@ -1,5 +1,5 @@
 import { test, after } from "node:test";
-import { sessionEnv } from "../../../scripts/dispatch-brokers.mjs";
+import { sessionEnv } from "../../../support/scripts/dispatch-brokers.mjs";
 import assert from "node:assert/strict";
 import net from "node:net";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -39,9 +39,9 @@ export class OrdersController {
 
 /**
  * "Publish and consume an event": the tutorial's producer (an orchestrator action), consumer, contract and registration are generated and run against a real Redis;
- * what the tutorial says is checked against what happens. Skipped when the local Redis is not running (node scripts/dispatch-brokers.mjs up).
+ * what the tutorial says is checked against what happens. Skipped when the local Redis is not running (node support/scripts/dispatch-brokers.mjs up).
  */
-test("event-driven tutorial: publish from an action, consume, retry, dead-letter, acknowledge (real Redis)", { timeout: 240_000, skip: reachable ? false : "no local Redis (node scripts/dispatch-brokers.mjs up)" }, async () => {
+test("event-driven tutorial: publish from an action, consume, retry, dead-letter, acknowledge (real Redis)", { timeout: 240_000, skip: reachable ? false : "no local Redis (node support/scripts/dispatch-brokers.mjs up)" }, async () => {
   const base = tmp("pso-event-doc-"); dirs.push(base);
   assert.equal((await pso(base, "create", "workspace", "lab", "--layout", "flat")).code, 0);
   const ws = join(base, "lab");
@@ -129,7 +129,7 @@ test("event-driven tutorial: publish from an action, consume, retry, dead-letter
       writeFileSync(process.env["PSO_WRITE_EVIDENCE"], [`# POST /orders {"orderId":"o-100"} -> ${ok.status} ${ok.body}`, `# invalid body -> ${bad.status} ${bad.body}`, `# POST /orders {"orderId":"o-fail","fail":true} -> ${failing.status} ${failing.body}`, "# orchestrator log (selected lines)", ...lines, "# orders.confirmed", JSON.stringify(env), "# group orders.placed", JSON.stringify(g), "# dlq headers", JSON.stringify(headers)].join("\n") + "\n");
     }
     // the values the tutorial prints as Verified come from a committed run of this very scenario
-    const evidence = readFileSync(join(import.meta.dirname, "..", "..", "..", "docs", "implementation", "evidence", "event-driven-transcript.txt"), "utf8");
+    const evidence = readFileSync(join(import.meta.dirname, "..", "..", "..", "support", "docs", "implementation", "evidence", "event-driven-transcript.txt"), "utf8");
     for (const m of tutorial.matchAll(/```(?:json|text) evidence="verified"\n([\s\S]*?)\n```/g)) {
       for (const line of m[1]!.split("\n").filter((x) => /^(\{|2026-)/.test(x))) {
         const value = line.replace(/^\{"accepted":true,"eventId":"/, "").replace(/"\}$/, "");

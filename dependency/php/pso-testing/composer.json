@@ -1,0 +1,25 @@
+{
+    "name": "pso/testing",
+    "description": "PSO Web Framework testing kit for Laravel services: structured PHPUnit assertions, RFC 9457 assertions, a test identity provider for the service's real JWT verifier, and the real Dispatcher on a test adapter. Test-only (require-dev).",
+    "type": "library",
+    "license": "Apache-2.0",
+    "version": "0.3.0",
+    "homepage": "https://devmboo.github.io/pso-web-docs/",
+    "authors": [{ "name": "DevMboo" }],
+    "require": {
+        "php": "^8.3",
+        "ext-json": "*",
+        "ext-openssl": "*",
+        "pso/laravel": "^0.3",
+        "phpunit/phpunit": "^13.4",
+        "firebase/php-jwt": "^7.2"
+    },
+    "require-dev": {
+        "orchestra/testbench": "^11.3"
+    },
+    "repositories": [{ "type": "path", "url": "../pso-laravel", "options": { "symlink": false } }],
+    "autoload": { "psr-4": { "Pso\\Testing\\": "src/" } },
+    "autoload-dev": { "psr-4": { "Pso\\Testing\\Tests\\": "tests/" } },
+    "minimum-stability": "stable",
+    "config": { "sort-packages": true }
+}

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createEnvelope, compatibilityProblems, defineEvents, DispatchConsumer, DispatchRuntime, DEFAULT_SETTINGS, EventRegistry, envelopeProblems, loadDispatchConfig, MemoryIdempotencyStore, parseEnvelope, schemaProblems, serializeEnvelope, startDispatch, validate, DispatchConfigError, DispatchError } from "../src/index.ts";
 import { MemoryAdapter } from "../src/testing.ts";
 
-const fixtures = (n: string) => JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "..", "fixtures/contracts/dispatch", n), "utf8"));
+const fixtures = (n: string) => JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "..", "support/fixtures/contracts/dispatch", n), "utf8"));
 
 test("envelope fixtures shared with Java: valid ones serialize to exactly the canonical bytes, invalid ones are rejected", () => {
   const fx = fixtures("envelopes.json");

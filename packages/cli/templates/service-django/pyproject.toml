@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest==9.2.0", "pytest-django==4.14.0"]
+dev = ["pso-testing=={{psoVersion}}", "pytest==9.2.0", "pytest-cov==7.1.0", "pytest-django==4.14.0"]
 
 [tool.uv]
 package = false
@@ -24,8 +24,14 @@ package = false
 [tool.uv.sources]
 pso-django = { path = ".pso/vendor/python/pso_django-{{psoVersion}}-py3-none-any.whl" }
 pso-sdk = { path = ".pso/vendor/python/pso_sdk-{{psoVersion}}-py3-none-any.whl" }
+pso-testing = { path = ".pso/vendor/python/pso_testing-{{psoVersion}}-py3-none-any.whl" }
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.test_settings"
 python_files = ["test_*.py"]
 pythonpath = ["."]
+
+# coverage of `pso test --coverage` (pytest-cov / coverage.py): the application code only
+[tool.coverage.run]
+branch = true
+omit = ["tests/*", "*/tests/*", "*/migrations/*", "config/*", "manage.py"]

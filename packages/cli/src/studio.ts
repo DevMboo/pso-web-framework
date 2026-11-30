@@ -11,6 +11,7 @@ import { FrontendOps } from "./studio-frontend-ops.ts";
 import { StudioInfra } from "./studio-infra.ts";
 import { ApiClient } from "./studio-apiclient.ts";
 import { StudioRemote } from "./studio-remote.ts";
+import { StudioTesting } from "./studio-testing.ts";
 import type { Cloud } from "@pso/deploy";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -37,11 +38,12 @@ function safeFile(base: string, rel: string): string | undefined {
   try { return statSync(abs).isFile() ? abs : undefined; } catch { return undefined; }
 }
 
-export async function startStudio(opts: { root: string; port?: number; remote?: boolean; cloud?: Cloud; frontendOps?: boolean; ops?: boolean }): Promise<Studio> {
+export async function startStudio(opts: { root: string; port?: number; remote?: boolean; cloud?: Cloud; frontendOps?: boolean; ops?: boolean; testing?: boolean }): Promise<Studio> {
   const ops = new FrontendOps({ root: opts.root, enabled: opts.frontendOps === true, cli: join(here, "..", "bin", "pso.js") });
   const infra = new StudioInfra({ root: opts.root, ops: opts.ops === true });
   const client = new ApiClient({ root: opts.root, allowNonDevelopment: opts.ops === true });
   const remote = new StudioRemote({ root: opts.root, ops: opts.ops === true });
+  const testing = new StudioTesting({ root: opts.root, enabled: opts.testing === true || opts.ops === true, cli: join(here, "..", "bin", "pso.js") });
   const sc = new StudioCloud({ root: opts.root, enabled: opts.remote === true, ...(opts.cloud ? { cloud: opts.cloud } : {}) });
   const token = randomBytes(24).toString("base64url");
   const tokenBuf = Buffer.from(token);
@@ -104,6 +106,10 @@ export async function startStudio(opts: { root: string; port?: number; remote?: 
       case "/api/remote/logs": return remote.logs(q.get("env") ?? "", q.get("service") ?? "", Number(q.get("tail") ?? 200)).body;
       case "/api/remote/job": return remote.job(q.get("id") ?? "").body;
       case "/api/client/collections": return client.collections();
+      case "/api/testing": return testing.overview();
+      case "/api/testing/run": return testing.run(q.get("id") ?? "");
+      case "/api/testing/live": return testing.live(Number(q.get("since") ?? 0));
+      case "/api/testing/source": return testing.source(q.get("project") ?? "", q.get("file") ?? "", Number(q.get("line") ?? 1));
       case "/api/ai-context": return { markdown: await data.aiContext(root, config) };
       case "/api/workspace": return { name: config.name, root: "(local workspace)", services: config.services.length, environment: process.env["PSO_ENV"] ?? "development", readOnly: opts.remote !== true && opts.ops !== true, remoteManagement: opts.remote === true, operations: opts.ops === true };
       default: {
@@ -132,7 +138,7 @@ export async function startStudio(opts: { root: string; port?: number; remote?: 
       const cloudPath = (req.url ?? "").startsWith("/api/cloud/");
       const opsPath = (req.url ?? "").split("?")[0] === "/api/frontend/ops";
       const p0 = (req.url ?? "").split("?")[0]!;
-      const POSTS = new Set(["/api/ops/remote", "/api/ops/infra", "/api/ops/containers", "/api/client/send", "/api/client/cancel", "/api/client/history/clear", "/api/client/collections"]);
+      const POSTS = new Set(["/api/ops/remote", "/api/ops/infra", "/api/ops/containers", "/api/client/send", "/api/client/cancel", "/api/client/history/clear", "/api/client/collections", "/api/testing/start", "/api/testing/cancel"]);
       if (req.method !== "GET" && !((cloudPath || opsPath || POSTS.has(p0)) && req.method === "POST")) return send(res, 405, JSON.stringify({ error: "read-only" }), undefined, { allow: "GET" });
       const url = new URL(req.url ?? "/", `http://${host}`);
 
@@ -157,6 +163,8 @@ export async function startStudio(opts: { root: string; port?: number; remote?: 
         if (url.pathname === "/api/client/send") { const r = await client.send(body as never); return json(res, r.status, r.body); }
         if (url.pathname === "/api/client/cancel") return json(res, 200, { cancelled: client.cancel(String(body["requestId"] ?? "")) });
         if (url.pathname === "/api/client/history/clear") { client.clearHistory(); return json(res, 200, { cleared: true }); }
+        if (url.pathname === "/api/testing/start") { const r = testing.start(body); return json(res, r.status, r.body); }
+        if (url.pathname === "/api/testing/cancel") { const r = testing.cancel(); return json(res, r.status, r.body); }
         const r = client.saveCollections(body); return json(res, r.status, r.body);
       }
       if (url.pathname === "/api/frontend/ops" && req.method === "POST") {
@@ -218,7 +226,7 @@ export async function startStudio(opts: { root: string; port?: number; remote?: 
   port = (server.address() as { port: number }).port;
   return {
     url: `http://127.0.0.1:${port}/?t=${token}`, token, port,
-    close: () => new Promise((r) => { ops.close(); client.close(); sc.closeTunnels(); server.closeAllConnections(); server.close(() => { if (docsDir) { try { rmSync(docsDir, { recursive: true, force: true }); } catch { /* temp is reaped by the OS */ } } r(); }); }),
+    close: () => new Promise((r) => { ops.close(); testing.close(); client.close(); sc.closeTunnels(); server.closeAllConnections(); server.close(() => { if (docsDir) { try { rmSync(docsDir, { recursive: true, force: true }); } catch { /* temp is reaped by the OS */ } } r(); }); }),
   };
 }
 

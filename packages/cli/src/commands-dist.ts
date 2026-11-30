@@ -199,7 +199,7 @@ const signerFingerprint = (pem: string): string => createHash("sha256").update(c
  */
 function installer(ctx: Ctx): number {
   if (str(ctx.flags["platform"]) !== "windows") throw new CliError("--platform windows is the only supported installer platform");
-  if (ctx.flags["stage"] !== undefined) throw new CliError("--stage is no longer accepted: the installer does not carry a staged CLI", "The installer carries the signed package and the small bootstrap only. Pass --bootstrap <pso-bootstrap.mjs> (scripts/psd/build-tools.mjs builds it)");
+  if (ctx.flags["stage"] !== undefined) throw new CliError("--stage is no longer accepted: the installer does not carry a staged CLI", "The installer carries the signed package and the small bootstrap only. Pass --bootstrap <pso-bootstrap.mjs> (support/scripts/psd/build-tools.mjs builds it)");
   const out = resolve(ctx.cwd, str(ctx.flags["out"]) ?? join("dist", "installer"));
   const pkg = str(ctx.flags["package"]), bootstrap = str(ctx.flags["bootstrap"]);
   const trustFiles = list(ctx.flags["trust"]);
@@ -223,7 +223,7 @@ function installer(ctx: Ctx): number {
   const devMode = ctx.flags["dev-distribution"] === true;
   if (devMode && publisher !== undefined) throw new CliError("--dev-distribution and --publisher exclude each other: a development distribution is not publisher-authenticated");
   // Authenticode: Inno Setup runs this command (its "$f" is the quoted file) on the uninstaller while compiling and on the finished installer,
-  // before the file is written; the command must sign with SHA-256 and an RFC 3161 timestamp (scripts/psd/codesign.mjs sign). The publisher it
+  // before the file is written; the command must sign with SHA-256 and an RFC 3161 timestamp (support/scripts/psd/codesign.mjs sign). The publisher it
   // signs for is the one the bootstrap requires, so a signed installer needs --publisher; a development distribution is never signed.
   const signCommand = str(ctx.flags["sign-command"]);
   if (signCommand !== undefined) {
@@ -545,6 +545,6 @@ end;
   const bytes = readFileSync(exe);
   const info = { script: issFile, built: true, status: "BUILT", signed: signCommand !== undefined, ...(signCommand ? { publisher, signedBy: "Inno Setup SignTool (installer and uninstaller)" } : {}), installer: exe, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"), iscc: isccPath, package: pkgAbs, packageSha256: createHash("sha256").update(readFileSync(pkgAbs)).digest("hex"), bootstrap: bootAbs, bootstrapSha256: createHash("sha256").update(readFileSync(bootAbs)).digest("hex"), signerFingerprint: fingerprint, requires: "Node.js >=24 on PATH" };
   writeFileSync(`${exe}.manifest.json`, JSON.stringify(info, null, 2));
-  emit(ctx, info, `built ${exe} (${bytes.length} bytes, sha256 ${info.sha256}).\nsigner fingerprint ${grouped}\n${signCommand ? `Authenticode signing was requested for "${publisher}" (installer and uninstaller): verify it before publishing (scripts/psd/codesign.mjs gate).` : "This installer is NOT code-signed: Authenticode signing needs a certificate that this command does not have."}`);
+  emit(ctx, info, `built ${exe} (${bytes.length} bytes, sha256 ${info.sha256}).\nsigner fingerprint ${grouped}\n${signCommand ? `Authenticode signing was requested for "${publisher}" (installer and uninstaller): verify it before publishing (support/scripts/psd/codesign.mjs gate).` : "This installer is NOT code-signed: Authenticode signing needs a certificate that this command does not have."}`);
   return 0;
 }

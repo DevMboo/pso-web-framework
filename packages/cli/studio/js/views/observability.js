@@ -35,21 +35,30 @@ function dispatchCell(r) {
 const num = (r, pick) => (r.metrics ? String(pick(r.metrics)) : el("span", { class: "muted" }, "no data"));
 
 function telemetryPanel(t) {
+  // a reason shared by several services is written once, as a numbered note under the table, and each row points to it
+  const counts = new Map();
+  for (const r of t.services) if (r.reason) counts.set(r.reason, (counts.get(r.reason) ?? 0) + 1);
+  const shared = [...counts].filter(([, n]) => n > 1).map(([reason]) => reason);
+  const why = (r) => {
+    const i = shared.indexOf(r.reason);
+    return i < 0 ? (r.reason ?? "-") : el("span", { class: "muted" }, `See note ${i + 1}`);
+  };
   return Panel({ title: "Runtime telemetry", iconName: "activity", help: t.note },
     DataTable({
       caption: "Runtime telemetry per service", rows: t.services, pageSize: 20,
       columns: [
-        { key: "service", label: "Service" },
+        { key: "service", label: "Service", cls: "nowrap" },
         { key: "state", label: "State", render: (r) => Badge(TELE_LABEL[r.state] ?? r.state, TELE_TONE[r.state] ?? "neutral") },
-        { key: "requests", label: "Requests", render: (r) => num(r, (m) => m.requests) },
-        { key: "serverErrors", label: "5xx", render: (r) => num(r, (m) => m.serverErrors) },
-        { key: "rateLimited", label: "Rate limited", render: (r) => num(r, (m) => m.rateLimited) },
+        { key: "requests", label: "Requests", cls: "nowrap", render: (r) => num(r, (m) => m.requests) },
+        { key: "serverErrors", label: "5xx", cls: "nowrap", render: (r) => num(r, (m) => m.serverErrors) },
+        { key: "rateLimited", label: "Rate limited", cls: "nowrap", render: (r) => num(r, (m) => m.rateLimited) },
         { key: "dispatch", label: "Dispatch", render: dispatchCell },
-        { key: "avg", label: "Avg latency", render: (r) => (r.metrics && r.metrics.avgLatencyMs !== null ? `${r.metrics.avgLatencyMs} ms` : el("span", { class: "muted" }, "no data")) },
-        { key: "reason", label: "Why", cls: "wrap-cell" },
+        { key: "avg", label: "Avg latency", cls: "nowrap", render: (r) => (r.metrics && r.metrics.avgLatencyMs !== null ? `${r.metrics.avgLatencyMs} ms` : el("span", { class: "muted" }, "no data")) },
+        { key: "reason", label: "Why", cls: "wrap-cell", render: why },
       ],
       empty: EmptyState({ title: "No services declared", text: "Declare services in pso.workspace.json.", iconName: "activity" }),
-    }));
+    }),
+    shared.length ? el("ol", { class: "notes" }, shared.map((reason) => el("li", {}, reason))) : null);
 }
 
 export async function observabilityView(ctx) {

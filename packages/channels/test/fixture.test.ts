@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { envelopeProblem } from "../src/index.ts";
 
-/** fixtures/contracts/channels/envelope.json is the contract between the Java publisher and this hub; the Java tests read the same file. */
-const fx = JSON.parse(readFileSync(join(import.meta.dirname, "../../../fixtures/contracts/channels/envelope.json"), "utf8")) as {
+/** support/fixtures/contracts/channels/envelope.json is the contract between the Java publisher and this hub; the Java tests read the same file. */
+const fx = JSON.parse(readFileSync(join(import.meta.dirname, "../../../support/fixtures/contracts/channels/envelope.json"), "utf8")) as {
   allowedKeys: string[]; valid: Array<{ name: string; envelope: unknown }>; invalid: Array<{ name: string; envelope: unknown }>;
 };
 

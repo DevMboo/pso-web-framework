@@ -49,15 +49,33 @@ Where claims come from is configurable: scopes from `scope` (space separated) or
 
 `Principal` is immutable and has `subject`, `issuer`, `audiences`, `scopes`, `roles`, `permissions`, `expiresAt`, and `hasScope()`, `hasRole()`, `hasPermission()`. It does not contain the raw token and its `toJSON()` is safe to log. Each request runs in its own security context, so concurrent requests never see each other's identity. `@CurrentPrincipal()` injects it into a controller parameter; on a public route it is `undefined`.
 
-## Spring services
+## Backend services
 
-Services enforce the same scopes with method security, so a request that bypasses the orchestrator is still checked (`403`):
+Services enforce the same scopes themselves, so a request that bypasses the orchestrator is still checked (`403`). Each runtime declares
+the scope where its framework expects an access rule; the example follows the backend chosen at the top of the page.
 
-```java
+```java tech="spring"
 @PreAuthorize("hasAuthority('SCOPE_customers:read')")
 ```
 
-Spring's `hasRole` is not wired.
+```csharp tech="dotnet"
+[RequireScopes("customers:read")]
+```
+
+```php tech="laravel"
+Route::middleware('pso.scopes:customers:read')->group(function (): void { /* routes */ });
+```
+
+```python tech="fastapi"
+@router.get("", dependencies=[Depends(require("customers:read"))])
+```
+
+```python tech="django"
+def get_permissions(self):
+    return [require("customers:read")()]
+```
+
+In Spring services, Spring's `hasRole` is not wired.
 
 ## Resource ownership
 

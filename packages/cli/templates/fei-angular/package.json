@@ -7,7 +7,7 @@
     "dev": "rspack serve",
     "build": "rspack build --mode production",
     "typecheck": "pso-frontend generate && ngc -p tsconfig.json --noEmit",
-    "test": "node --test test/*.test.ts"
+    "test": "node --import @pso/testing/register --test --test-force-exit \"test/**/*.test.ts\""
   },
   "dependencies": {
     "@angular/common": "{{angular}}",
@@ -25,6 +25,7 @@
     "@angular/compiler": "{{angular}}",
     "@angular/compiler-cli": "{{angular}}",
     "@babel/core": "{{babelCore}}",
+    "@pso/testing": "0.1.0",
     "@rspack/cli": "{{rspack}}",
     "@rspack/core": "{{rspack}}",
     "@rspack/dev-server": "{{devServer}}",
@@ -32,10 +33,13 @@
     "@types/node": "^24.0.0",
     "babel-loader": "{{babelLoader}}",
     "css-loader": "{{cssLoader}}",
+    "jsdom": "31.0.1",
     "postcss": "{{postcss}}",
     "postcss-loader": "{{postcssLoader}}",
     "tailwindcss": "{{tailwind}}",
     "typescript": "{{typescriptAngular}}"
   },
-  "engines": { "node": ">=24" }
+  "engines": {
+    "node": ">=24"
+  }
 }

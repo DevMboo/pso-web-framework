@@ -7,11 +7,11 @@ import { loadSecurityConfig, JwtVerifier, JwksKeyProvider, type SecurityConfig }
 import { idp, jwksEnv, tmp } from "./helpers.ts";
 
 /**
- * Cross-runtime conformance: fixtures/contracts/jwt/cases.json holds pre-signed tokens (throwaway key, public JWK only). The Spring starter judges
+ * Cross-runtime conformance: support/fixtures/contracts/jwt/cases.json holds pre-signed tokens (throwaway key, public JWK only). The Spring starter judges
  * the very same tokens in JwtConformanceTests; both must give the verdict recorded in the file.
  */
 interface Fixture { issuer: string; audience: string; jwks: { keys: JWK[] }; cases: Array<{ name: string; token: string; authenticated: boolean }> }
-const fixture = JSON.parse(readFileSync(join(import.meta.dirname, "../../../fixtures/contracts/jwt/cases.json"), "utf8")) as Fixture;
+const fixture = JSON.parse(readFileSync(join(import.meta.dirname, "../../../support/fixtures/contracts/jwt/cases.json"), "utf8")) as Fixture;
 const dirs: string[] = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 

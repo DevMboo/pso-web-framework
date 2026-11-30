@@ -1,33 +1,29 @@
 """The products API end to end through the real pipeline (security, validation, problems), on SQLite instead of PostgreSQL."""
 
 import os
-import time
 
-import jwt
 import pytest
-from cryptography.hazmat.primitives.asymmetric import ec
-from jwt.algorithms import ECAlgorithm
 
 ISSUER, AUDIENCE = "https://idp.test", "pso-api"
-KEY = ec.generate_private_key(ec.SECP256R1())
 os.environ.update({"PSO_SERVICE_NAME": "{{name}}", "PSO_SERVICE_PREFIX": "{{prefix}}", "PSO_JWT_ISSUER": ISSUER, "PSO_JWT_AUDIENCE": AUDIENCE,
                    "PSO_JWT_JWKS_URI": "https://idp.test/jwks", "PSO_JWT_ALGORITHMS": "ES256", "PSO_RATE_LIMIT_BURST": "1000"})
 BASE = "{{prefix}}/products"
 
+from pso_testing import TestIssuer  # noqa: E402
+
+# PSO Testing: a test identity provider; the service's REAL verifier trusts its key (issuer, audience, algorithms and expiry still checked)
+IDP = TestIssuer(issuer=ISSUER, audience=AUDIENCE)
+
 
 def auth(*scopes: str) -> dict[str, str]:
-    t = jwt.encode({"iss": ISSUER, "aud": AUDIENCE, "sub": "tester", "exp": int(time.time()) + 300, "scope": " ".join(scopes)}, KEY, algorithm="ES256", headers={"kid": "test-1"})
-    return {"HTTP_AUTHORIZATION": f"Bearer {t}"}
+    return IDP.django_headers("tester", scopes=scopes)
 
 
 @pytest.fixture(autouse=True)
 def keys() -> None:
-    from pso.security import JwksCache, JwtVerifier  # noqa: PLC0415 - after Django is configured by pytest-django
-    from pso_django.apps import service  # noqa: PLC0415
+    from pso_django.apps import service  # noqa: PLC0415 - after Django is configured by pytest-django
 
-    svc = service()
-    jwk = {**ECAlgorithm.to_jwk(KEY.public_key(), as_dict=True), "kid": "test-1", "use": "sig", "alg": "ES256"}
-    svc.verifier = JwtVerifier(svc.settings.jwt, JwksCache(svc.settings.jwt, fetch=lambda: {"keys": [jwk]}))
+    IDP.trust(service())
 
 
 @pytest.mark.django_db

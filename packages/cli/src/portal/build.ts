@@ -13,7 +13,7 @@ import { CLI_VERSION, DOCS_ROOT, PORTAL_ASSETS, SECTIONS, loadWrittenPages, slug
 import { DIAGRAMS, renderDiagram } from "./diagrams.ts";
 import { codeBlock, esc, renderMarkdown, type RenderContext } from "./render.ts";
 import { spriteFor, usedIcons } from "./icons.ts";
-import { homeHtml, pageHtml, type SiteVersion } from "./template.ts";
+import { homeHtml, pageHtml, RELEASE_LABEL, type SiteVersion } from "./template.ts";
 
 export class PortalError extends Error {
   readonly problems: string[];
@@ -23,7 +23,7 @@ export class PortalError extends Error {
 const cliSlug = (name: string) => name.replace(/:/g, "-");
 
 /**
- * Diagnostic codes for the reference. A distribution ships them as `diagnostic-codes.json`, generated at build time by `scripts/gen-diagnostic-codes.mjs`
+ * Diagnostic codes for the reference. A distribution ships them as `diagnostic-codes.json`, generated at build time by `support/scripts/gen-diagnostic-codes.mjs`
  * from the compiled sources (so the reference cannot drift from the implementation). A protected build collapses the compiled sources into one
  * minified file, where a scan cannot work and where module names would disclose internal structure, so the data file is the source of truth there.
  * Without it (a framework checkout that has not been built) the compiled sources are scanned.
@@ -59,6 +59,11 @@ export function scanDiagnosticCodes(): Array<{ code: string; message: string; wh
     }
   };
   roots.forEach(walk);
+  // PSO Testing declares each code once with its canonical message ("PSO_TEST_X": "message" in testing/report): that message wins over
+  // the run-specific texts the engine builds around a code
+  const canonical = new RegExp(`"(PSO_TEST_[A-Z_0-9]+)":\\s*${literal}`, "g");
+  const report = join(here, "..", "testing", "report.js");
+  if (existsSync(report)) for (const m of readFileSync(report, "utf8").matchAll(canonical)) out.set(m[1]!, { code: m[1]!, message: m[2]!.slice(1, -1), where: "report" });
   return [...out.values()].sort((a, b) => (a.code < b.code ? -1 : 1));
 }
 
@@ -131,7 +136,8 @@ function readVersions(): SiteVersion[] {
   const f = join(DOCS_ROOT, "versions.json");
   const listed = existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as Array<{ version: string }>).map((v) => v.version) : [CLI_VERSION];
   const set = [...new Set([CLI_VERSION, ...listed])];
-  return set.map((v) => ({ version: v, current: v === CLI_VERSION, label: `v${v}` }));
+  // the current version is labelled with its release (0.3.0-rc.1), the name the home page and the downloads use
+  return set.map((v) => ({ version: v, current: v === CLI_VERSION, label: v === CLI_VERSION && RELEASE_LABEL.startsWith(`${v}-`) ? `v${RELEASE_LABEL}` : `v${v}` }));
 }
 
 export interface BuildResult { files: string[]; pages: string[]; version: string }

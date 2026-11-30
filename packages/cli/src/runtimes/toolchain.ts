@@ -122,12 +122,12 @@ export function ensureToolchainImage(spec: ToolchainSpec): string {
   return tag;
 }
 
-export interface RunOptions { env?: Record<string, string>; inherit?: boolean; timeoutMs?: number; ports?: number[] }
+export interface RunOptions { env?: Record<string, string>; inherit?: boolean; timeoutMs?: number; ports?: number[]; /** container name (toolchain image), so a cancelled run can be removed */ name?: string }
 
 export function dockerRunArgs(tc: Toolchain, projectDir: string, argv: string[], o: RunOptions): string[] {
   const spec = TOOLCHAINS[tc.runtime as Exclude<BackendRuntime, "spring-boot">];
   const user = process.platform === "linux" && typeof process.getuid === "function" ? ["--user", `${process.getuid()}:${process.getgid?.() ?? process.getuid()}`] : [];
-  return ["run", "--rm", ...(o.inherit ? ["-i"] : []), ...user, "--mount", `type=bind,src=${resolve(projectDir)},dst=/work`, "-w", "/work",
+  return ["run", "--rm", ...(o.name ? ["--name", o.name] : []), ...(o.inherit ? ["-i"] : []), ...user, "--mount", `type=bind,src=${resolve(projectDir)},dst=/work`, "-w", "/work",
     ...spec.caches.flatMap((c) => ["--mount", `type=volume,src=${c.volume},dst=${c.target}`]),
     ...Object.entries(o.env ?? {}).flatMap(([k, v]) => ["-e", `${k}=${v}`]), ...(o.ports ?? []).flatMap((p) => ["-p", `127.0.0.1:${p}:${p}`]),
     "--add-host", "host.docker.internal:host-gateway", tc.image!, ...argv];

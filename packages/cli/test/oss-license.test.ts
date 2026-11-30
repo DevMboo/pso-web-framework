@@ -36,31 +36,31 @@ test("every PSO package declares Apache-2.0, the maintainer, and ships the same 
 });
 
 test("the Java metadata is PSO's own: Apache-2.0, maintainer DevMboo, project URL; nothing inherited from Spring Boot's parent", () => {
-  for (const pom of ["pso-java/pom.xml", "pso-java/pso-bom/pom.xml"]) {
+  for (const pom of ["dependency/java/pom.xml", "dependency/java/pso-bom/pom.xml"]) {
     const x = read(pom);
     assert.match(x, /<licenses>\s*<license>\s*<name>Apache-2\.0<\/name>/, pom);
     assert.match(x, /<developer>\s*<id>DevMboo<\/id>/, pom);
     assert.match(x, /<url>https:\/\/devmboo\.github\.io\/pso-web-docs\/<\/url>/, pom);
     assert.match(x, /<scm[^>]*>\s*<url>https:\/\/github\.com\/DevMboo\/pso-web-framework<\/url>/, pom);
   }
-  assert.match(read("pso-java/pom.xml"), /child\.project\.url\.inherit\.append\.path="false"/, "module URLs are not appended to the project URL");
+  assert.match(read("dependency/java/pom.xml"), /child\.project\.url\.inherit\.append\.path="false"/, "module URLs are not appended to the project URL");
 });
 
 test("the Windows distribution installs LICENSE and NOTICE, and every release directory carries them", async () => {
   const cfg = JSON.parse(read("dist.config.json")) as { components: Array<{ include: Array<{ from: string; to: string }> }> };
   const inc = cfg.components.flatMap((c) => c.include);
   for (const n of ["LICENSE", "NOTICE"]) assert.ok(inc.some((i) => i.from === n && i.to === "licenses"), n);
-  const { classify } = await import("../../../scripts/psd/policy.mjs");
+  const { classify } = await import("../../../support/scripts/psd/policy.mjs");
   assert.equal(classify("licenses/LICENSE")?.id, "M-licenses"); assert.equal(classify("licenses/NOTICE")?.id, "M-licenses");
   assert.equal(classify("licenses/anything-else"), null, "nothing else is accepted there");
-  const br = read("scripts/psd/build-release.mjs");
+  const br = read("support/scripts/psd/build-release.mjs");
   assert.match(br, /for \(const n of \["LICENSE", "NOTICE"\]\) copyFileSync\(join\(repo, n\), join\(releaseDir, n\)\)/);
   assert.match(br, /licenses: \[\{ license: \{ id: "Apache-2\.0" \} \}\]/, "PSO's Java artifacts are Apache-2.0 in the SBOM");
 });
 
 test("distribution metadata carries the product identity and no proprietary or wrong-publisher wording", () => {
-  const files = ["scripts/release.mjs", "scripts/psd/build-release.mjs", "scripts/psd/build-portable.mjs", "scripts/psd/build-install-kit.mjs", "scripts/psd/tools/bootstrap-main.ts",
-    "packages/cli/src/commands-dist.ts", ...readdirSync(join(root, "scripts/psd/release-files")).map((f) => `scripts/psd/release-files/${f}`), ".signpath/artifact-configurations/installer.xml", ".signpath/artifact-configurations/inno-uninstaller.xml"];
+  const files = ["support/scripts/release.mjs", "support/scripts/psd/build-release.mjs", "support/scripts/psd/build-portable.mjs", "support/scripts/psd/build-install-kit.mjs", "support/scripts/psd/tools/bootstrap-main.ts",
+    "packages/cli/src/commands-dist.ts", ...readdirSync(join(root, "support/scripts/psd/release-files")).map((f) => `support/scripts/psd/release-files/${f}`), "support/.signpath/artifact-configurations/installer.xml", "support/.signpath/artifact-configurations/inno-uninstaller.xml"];
   for (const f of files) {
     const t = read(f);
     assert.doesNotMatch(t, /PSO Games|Axoria Cloud|axoria\.cloud/, `${f}: an old publisher name`);
@@ -70,13 +70,13 @@ test("distribution metadata carries the product identity and no proprietary or w
   const dist = read("packages/cli/src/commands-dist.ts");
   assert.match(dist, /const name = "PSO Web Framework";/); assert.match(dist, /\?\? "DevMboo";/);
   assert.match(dist, /VersionInfoCopyright=Copyright 2026 DevMboo\. Licensed under the Apache License 2\.0/);
-  for (const x of ["installer.xml", "inno-uninstaller.xml"]) assert.match(read(`.signpath/artifact-configurations/${x}`), /product-name="PSO Web Framework"/);
+  for (const x of ["installer.xml", "inno-uninstaller.xml"]) assert.match(read(`support/.signpath/artifact-configurations/${x}`), /product-name="PSO Web Framework"/);
 });
 
 test("fixtures use the framework source, not committed vendored binaries: relative file: references, Apache-2.0 links in lockfiles", () => {
   const found: string[] = [];
   const walk = (d: string): void => { for (const n of readdirSync(join(root, d))) { if (["node_modules", "vendor", "dist", "target", ".pso", ".infra", "artifacts", "signed", ".tls"].includes(n)) continue; /* generated and Git-ignored */ const p = `${d}/${n}`; if (existsSync(join(root, p, "package.json"))) found.push(p); try { if (readdirSync(join(root, p)).length >= 0 && !n.includes(".")) walk(p); } catch { /* a file */ } } };
-  walk("fixtures");
+  walk("support/fixtures");
   assert.ok(found.length >= 11, `fixture projects found: ${found.length}`);
   for (const p of found) {
     const j = JSON.parse(read(`${p}/package.json`)) as { dependencies?: Record<string, string> };

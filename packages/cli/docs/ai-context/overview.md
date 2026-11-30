@@ -47,5 +47,7 @@ Check each tool's documentation for how it loads these files; PSO only generates
 
 It makes the assistant prefer `pso make:*` generators, declare routes in `ROUTES.pso.ts`, keep guards and scopes, run `pso validate` and `pso security:check`, and refuse the shortcuts that would weaken security. It also distinguishes implemented Dispatch from unsupported features such as a TypeScript transactional outbox and delayed redelivery, so it does not invent an API. The [tutorials](/tutorials/first-application) and [integration decision guide](/reference/choosing-an-approach) give the assistant and developer concrete patterns to review together.
 
+The documentation portal can show its examples in the backend and frontend a reader chooses. The AI context files do not depend on that choice: they contain every technology variant of every example, labelled with its runtime or framework, so an assistant generates code for the runtime the project actually uses (`pso.workspace.json` records it).
+
 > [!NOTE]
 > A context improves an assistant's odds; it does not replace review. Always run `pso validate` and the tests on generated changes.

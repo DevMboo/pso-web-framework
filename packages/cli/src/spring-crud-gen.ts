@@ -506,8 +506,41 @@ ${indexes.join("\n")}
 
   // ---------------------------------------------------------------- tests
   files[`${T}/application/rest/${R}ControllerTests.java`] = springCrudTest(r, o);
+  files[`${T}/application/mapper/${R}MapperTests.java`] = springMapperTest(r, o);
   if (o.withShared) Object.assign(files, springSharedFiles(pkg));
   return files;
+}
+
+/** A unit test of the mapper (no Spring context, no database): text is trimmed once, every field reaches the response. PSO Testing assertions. */
+function springMapperTest(r: ResourceSpec, o: SpringCrudOptions): string {
+  const n = names(r), R = n.Resource, pkg = o.pkg;
+  const raw = (f: FieldSpec): string => JSON.parse(sample(f, 1)) as string;
+  const arg = (f: FieldSpec): string => f.type === "string" || f.type === "text" ? JSON.stringify(` ${raw(f)} `) : f.type === "decimal" ? `new BigDecimal(${sample(f, 1)})` : f.type === "long" ? `${sample(f, 1)}L` : sample(f, 1);
+  const want = (f: FieldSpec): string => f.type === "integer" || f.type === "boolean" ? sample(f, 1) : f.type === "long" ? `${sample(f, 1)}L` : sample(f, 1);
+  const decimal = r.fields.some((f) => f.type === "decimal");
+  return `package ${pkg}.application.mapper;
+
+import static com.pso.test.PsoAssert.assertMatches;
+
+${decimal ? "import java.math.BigDecimal;\n" : ""}import java.util.Map;
+import org.junit.jupiter.api.Test;
+import ${pkg}.application.dto.request.Create${R}Request;
+
+/** Unit test (PSO Testing: Arrange, Act, Assert): the mapper alone, without a Spring context or a database. */
+class ${R}MapperTests {
+
+    private final ${R}Mapper mapper = new ${R}Mapper();
+
+    @Test
+    void aCreateRequestBecomesTheResponseWithTrimmedText() {
+        Create${R}Request request = new Create${R}Request(${r.fields.map(arg).join(", ")});
+
+        var response = mapper.toResponse(mapper.toEntity(request));
+
+        assertMatches(Map.ofEntries(${r.fields.map((f) => `Map.entry(${JSON.stringify(f.name)}, ${want(f)})`).join(", ")}), response);
+    }
+}
+`;
 }
 
 function springCrudTest(r: ResourceSpec, o: SpringCrudOptions): string {

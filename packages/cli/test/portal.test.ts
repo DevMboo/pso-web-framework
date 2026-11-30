@@ -80,7 +80,8 @@ test("every internal link and anchor in the generated HTML resolves", () => {
     for (const m of read(f).matchAll(/<a [^>]*href="([^"]+)"/g)) {
       const href = m[1]!.replace(/&amp;/g, "&");
       if (/^(https?:|mailto:)/.test(href)) continue;
-      const [path, anchor] = href.split("#") as [string, string | undefined];
+      const [withQuery, anchor] = href.split("#") as [string, string | undefined];
+      const path = withQuery.split("?")[0]!;
       const target = path ? relative(site, resolve(site, dirname(f), path)).split("\\").join("/") : f;
       if (!existsSync(join(site, target))) { problems.push(`${f}: ${href} -> missing file ${target}`); continue; }
       if (anchor && target.endsWith(".html") && !ids.get(target)?.has(anchor)) problems.push(`${f}: ${href} -> missing anchor`);

@@ -13,7 +13,7 @@ import { RedisStreamsAdapter } from "../src/redis.ts";
 import { RabbitMqAdapter } from "../src/rabbitmq.ts";
 import { KafkaAdapter } from "../src/kafka.ts";
 // @ts-expect-error plain ESM script shared with the Java tests
-import { up, dockerAvailable } from "../../../scripts/dispatch-brokers.mjs";
+import { up, dockerAvailable } from "../../../support/scripts/dispatch-brokers.mjs";
 
 /**
  * Trusted service identity for Dispatch: the envelope's `source` is a claim; a signature made with that service's key is the proof.
@@ -54,7 +54,7 @@ test("the signature: covers the channel and the exact bytes, verifies only with 
 });
 
 test("signature fixtures shared with Java: both runtimes produce and accept exactly the same signatures", () => {
-  const fx = JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "..", "fixtures/contracts/dispatch", "signatures.json"), "utf8")) as { header: string; cases: Array<{ name: string; key: string; channel: string; body: string; signature: string }> };
+  const fx = JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "..", "support/fixtures/contracts/dispatch", "signatures.json"), "utf8")) as { header: string; cases: Array<{ name: string; key: string; channel: string; body: string; signature: string }> };
   assert.equal(fx.header, SIGNATURE_HEADER);
   assert.ok(fx.cases.length >= 5);
   for (const c of fx.cases) {

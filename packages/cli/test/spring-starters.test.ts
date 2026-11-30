@@ -84,7 +84,7 @@ test("service prefix: derived from the name, normalized, explicit overrides, inv
 });
 
 test("the TypeScript property schema matches the Java PsoProperties class (no drift between static validation and the starter)", () => {
-  const javaFile = join(process.cwd(), "pso-java", "pso-spring-boot-autoconfigure", "src", "main", "java", "com", "pso", "spring", "autoconfigure", "PsoProperties.java");
+  const javaFile = join(process.cwd(), "dependency", "java", "pso-spring-boot-autoconfigure", "src", "main", "java", "com", "pso", "spring", "autoconfigure", "PsoProperties.java");
   if (!existsSync(javaFile)) return; // CLI installed without the Java sources
   const src = readFileSync(javaFile, "utf8");
   const kebab = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();

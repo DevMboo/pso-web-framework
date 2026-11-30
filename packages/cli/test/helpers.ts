@@ -21,8 +21,8 @@ let nm: string | undefined;
 export function orchestratorNodeModules(): string {
   if (nm) return nm;
   const dir = tmp("pso-nm-");
-  const { coreSpec, httpSpec, securitySpec } = frameworkSpecs();
-  writeFileSync(join(dir, "package.json"), readFileSync(join(TEMPLATES_DIR, "orchestrator", "package.json"), "utf8").replace("{{name}}", "fixture").replace("{{coreSpec}}", coreSpec).replace("{{httpSpec}}", httpSpec).replace("{{securitySpec}}", securitySpec));
+  const { coreSpec, httpSpec, securitySpec, testingSpec } = frameworkSpecs();
+  writeFileSync(join(dir, "package.json"), readFileSync(join(TEMPLATES_DIR, "orchestrator", "package.json"), "utf8").replace("{{name}}", "fixture").replace("{{coreSpec}}", coreSpec).replace("{{httpSpec}}", httpSpec).replace("{{securitySpec}}", securitySpec).replace("{{testingSpec}}", testingSpec));
   // dispatch is optional in generated projects (`pso dispatch:install` adds these); the fixture carries them so those projects can run
   const pj = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { dependencies: Record<string, string> };
   Object.assign(pj.dependencies, { "@pso/dispatch": frameworkSpecs().dispatchSpec, "@pso/channels": frameworkSpecs().channelsSpec, ioredis: "^5.4.1", amqplib: "^0.10.4", kafkajs: "^2.2.4" });

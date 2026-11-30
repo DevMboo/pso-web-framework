@@ -1,7 +1,7 @@
 # Dependabot version updates for the maintained framework only.
 #
 # - The npm workspace at the root covers every @pso/* package in packages/ (one lockfile).
-# - pso-java/ is the Maven multi-module build of the com.pso artifacts.
+# - dependency/java/ is the Maven multi-module build of the com.pso artifacts.
 # - GitHub Actions used by .github/workflows.
 #
 # fixtures/ (test and validation applications) and the templates under packages/cli/templates are deliberately NOT listed: their
@@ -22,7 +22,7 @@ updates:
     commit-message: { prefix: "deps(npm)" }
 
   - package-ecosystem: "maven"
-    directory: "/pso-java"
+    directory: "/dependency/java"
     schedule: { interval: "weekly", day: "monday" }
     open-pull-requests-limit: 5
     labels: ["dependencies", "framework", "java"]

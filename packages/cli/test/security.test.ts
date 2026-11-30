@@ -93,6 +93,19 @@ test("check: detects committed private keys without printing them", async () => 
   assert.ok(!r.out.includes("TOPSECRETMATERIAL"));
 });
 
+test("check: dependency directories of every runtime are not the project's files, its own files still are", async () => {
+  const root = await ws();
+  const fake = "-----BEGIN PRIVATE KEY-----\nEXAMPLEFROMAPACKAGE\n-----END PRIVATE KEY-----\n";
+  // an example key shipped in a Composer package, a Python virtual environment and .NET intermediates (third-party or generated)
+  for (const d of ["users/vendor/firebase/php-jwt", "users/.venv/lib/site-packages/jwt", "users/obj/Debug"]) { mkdirSync(join(root, d), { recursive: true }); writeFileSync(join(root, d, "README.md"), fake); }
+  const clean = await pso(root, "security:check", "--json");
+  assert.ok(!ids(clean.out).some((i) => i.startsWith("SEC001")), clean.out);
+  mkdirSync(join(root, "users/src/keys"), { recursive: true });
+  writeFileSync(join(root, "users/src/keys/dev.pem"), fake);
+  const leak = await pso(root, "security:check", "--json");
+  assert.ok(ids(leak.out).includes("SEC001:critical"), "a key in the project's own sources is still reported");
+});
+
 test("check: spring authorization regressions and hard-coded credentials", async () => {
   const root = await ws();
   // a hand-written chain replaces the one from the PSO security starter; the check must still analyse it

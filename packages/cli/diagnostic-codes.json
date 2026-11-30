@@ -226,6 +226,54 @@
    "message": "Service name must be kebab-case: …"
   },
   {
+   "code": "PSO_TEST_ASSERTION_FAILED",
+   "message": "Expected and actual results differ"
+  },
+  {
+   "code": "PSO_TEST_CANCELLED",
+   "message": "The execution was cancelled"
+  },
+  {
+   "code": "PSO_TEST_COMPILATION_FAILED",
+   "message": "The project or its tests do not compile"
+  },
+  {
+   "code": "PSO_TEST_CONTRACT_MISMATCH",
+   "message": "A contract (schema, envelope, API) is incompatible"
+  },
+  {
+   "code": "PSO_TEST_COVERAGE_BELOW_THRESHOLD",
+   "message": "Coverage is below the configured threshold"
+  },
+  {
+   "code": "PSO_TEST_DEPENDENCY_MISSING",
+   "message": "A dependency or tool the tests need is missing"
+  },
+  {
+   "code": "PSO_TEST_INFRA_UNAVAILABLE",
+   "message": "Infrastructure the tests need (database, broker, browser, container engine) is unavailable"
+  },
+  {
+   "code": "PSO_TEST_NO_TESTS_FOUND",
+   "message": "No test was discovered"
+  },
+  {
+   "code": "PSO_TEST_RUNNER_FAILED",
+   "message": "The native runner failed without reporting test results"
+  },
+  {
+   "code": "PSO_TEST_SETUP_FAILED",
+   "message": "The test preparation (fixture, set-up, before hook) failed"
+  },
+  {
+   "code": "PSO_TEST_TIMEOUT",
+   "message": "The execution exceeded its time limit"
+  },
+  {
+   "code": "PSO_TEST_UNEXPECTED_EXCEPTION",
+   "message": "The test threw an exception it did not expect"
+  },
+  {
    "code": "PSO_WORKSPACE",
    "message": "PSO_SERVICE"
   },

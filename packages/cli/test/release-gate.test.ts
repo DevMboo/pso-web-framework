@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 // @ts-expect-error plain ESM script (the gate must run without a build step of its own)
-import { parseTap, parseSurefire, judge, deploymentTests, releaseApproval, PLATFORM_SKIPS } from "../../../scripts/release-gate.mjs";
+import { parseTap, parseSurefire, judge, deploymentTests, releaseApproval, PLATFORM_SKIPS } from "../../../support/scripts/release-gate.mjs";
 
 /**
  * The release gate: a run in which infrastructure tests were skipped is green for a developer and NOT acceptable for a release.
@@ -58,7 +58,7 @@ test("verdict: failures block; skipped infrastructure tests block; only platform
   assert.equal(judge(parseTap(silentlySkipped)).ok, false, "exit code 0 and all `ok` lines: still not a release");
   assert.equal(judge(parseTap(silentlySkipped), [...PLATFORM_SKIPS, /no Docker engine/]).ok, true, "an explicit, visible --allow-skip is the only way around it");
   assert.equal(judge([]).ok, false, "nothing ran");
-  for (const reason of ["no local Redis (node scripts/dispatch-brokers.mjs up)", "JDK not found", "no Chromium-based browser found", "brokers unavailable: the Docker engine is not running", "PSO Java artifacts are not installed: run `pso java:install` first", "the PSO Java ecosystem is not next to the CLI"]) {
+  for (const reason of ["no local Redis (node support/scripts/dispatch-brokers.mjs up)", "JDK not found", "no Chromium-based browser found", "brokers unavailable: the Docker engine is not running", "PSO Java artifacts are not installed: run `pso java:install` first", "the PSO Java ecosystem is not next to the CLI"]) {
     assert.equal(judge([{ name: "x", status: "skipped", reason }]).ok, false, `"${reason}" must block a release`);
   }
 });
@@ -68,7 +68,7 @@ test("Surefire: Java tests skipped by an assumption (no broker) are found in the
 <testsuite name="com.pso.it.dispatch.DispatchTests" tests="3" errors="0" skipped="1" failures="1">
   <testcase name="contractIsEnforced(String)[1]" classname="com.pso.it.dispatch.DispatchTests" time="0.5"/>
   <testcase name="publishConsume(String)[2]" classname="com.pso.it.dispatch.DispatchTests" time="0">
-    <skipped message="Assumption failed: no real rabbitmq available (run: node scripts/dispatch-brokers.mjs up)"/>
+    <skipped message="Assumption failed: no real rabbitmq available (run: node support/scripts/dispatch-brokers.mjs up)"/>
   </testcase>
   <testcase name="retry(String)[3]" classname="com.pso.it.dispatch.DispatchTests" time="1.2">
     <failure message="expected &lt;3&gt;" type="java.lang.AssertionError">trace</failure>
@@ -82,16 +82,16 @@ test("Surefire: Java tests skipped by an assumption (no broker) are found in the
   // a JUnit 5 assumption is reported without a message attribute: the reason is read from the element's text, never "(no reason given)"
   const junit5 = parseSurefire(`<testsuite><testcase name="perms" classname="a.B"><skipped type="org.opentest4j.TestAbortedException"><![CDATA[org.opentest4j.TestAbortedException: Assumption failed: POSIX file permissions do not exist on this file system (Windows)
 	at org.junit.jupiter.api.Assumptions.throwAssumptionFailed(Assumptions.java:339)]]></skipped></testcase>
-<testcase name="redis" classname="a.B"><skipped type="org.opentest4j.TestAbortedException"><![CDATA[org.opentest4j.TestAbortedException: Assumption failed: no real redis available (run: node scripts/dispatch-brokers.mjs up)
+<testcase name="redis" classname="a.B"><skipped type="org.opentest4j.TestAbortedException"><![CDATA[org.opentest4j.TestAbortedException: Assumption failed: no real redis available (run: node support/scripts/dispatch-brokers.mjs up)
 	at x]]></skipped></testcase></testsuite>`) as Array<{ name: string; status: string; reason?: string }>;
-  assert.deepEqual(junit5.map((t) => t.reason), ["POSIX file permissions do not exist on this file system (Windows)", "no real redis available (run: node scripts/dispatch-brokers.mjs up)"]);
+  assert.deepEqual(junit5.map((t) => t.reason), ["POSIX file permissions do not exist on this file system (Windows)", "no real redis available (run: node support/scripts/dispatch-brokers.mjs up)"]);
   const w = judge(junit5);
   assert.deepEqual([w.acceptedSkips.length, w.blockingSkips.length, w.ok], [1, 1, false], "a platform skip is accepted, missing infrastructure still blocks");
 });
 
 test("the gate as a program: exit 0 only for a run with no failure and no disallowed skip; the report names every skip", { timeout: 120_000 }, () => {
   const dir = mkdtempSync(join(tmpdir(), "pso-gate-"));
-  const gate = resolve(import.meta.dirname, "..", "..", "..", "scripts", "release-gate.mjs");
+  const gate = resolve(import.meta.dirname, "..", "..", "..", "support", "scripts", "release-gate.mjs");
   const run = (file: string, body: string, ...extra: string[]) => {
     writeFileSync(join(dir, file), `import { test } from "node:test";\n${body}\n`);
     const report = join(dir, `${file}.json`);
@@ -104,13 +104,13 @@ test("the gate as a program: exit 0 only for a run with no failure and no disall
     assert.match(green.out, /RELEASE GATE: PASSED/);
     assert.deepEqual([green.report.ok, green.report.total, green.report.passed], [true, 1, 1]);
 
-    const skipped = run("skipped.test.mjs", `test("works", () => {});\ntest("needs redis", { skip: "no local Redis (node scripts/dispatch-brokers.mjs up)" }, () => {});\ntest("needs a broker", (t) => t.skip("no Docker engine: real broker tests not run"));`);
+    const skipped = run("skipped.test.mjs", `test("works", () => {});\ntest("needs redis", { skip: "no local Redis (node support/scripts/dispatch-brokers.mjs up)" }, () => {});\ntest("needs a broker", (t) => t.skip("no Docker engine: real broker tests not run"));`);
     assert.equal(skipped.code, 1, "the runner itself exits 0 for this file; the gate does not");
     assert.match(skipped.out, /SKIPPED and NOT acceptable for a release \(2\)/);
     assert.match(skipped.out, /RELEASE GATE: FAILED/);
-    assert.deepEqual(skipped.report.blockingSkips.map((s) => [s.name, s.reason]), [["needs redis", "no local Redis (node scripts/dispatch-brokers.mjs up)"], ["needs a broker", "no Docker engine: real broker tests not run"]]);
+    assert.deepEqual(skipped.report.blockingSkips.map((s) => [s.name, s.reason]), [["needs redis", "no local Redis (node support/scripts/dispatch-brokers.mjs up)"], ["needs a broker", "no Docker engine: real broker tests not run"]]);
 
-    const allowed = run("skipped.test.mjs", `test("works", () => {});\ntest("needs redis", { skip: "no local Redis (node scripts/dispatch-brokers.mjs up)" }, () => {});`, "--allow-skip", "no local Redis");
+    const allowed = run("skipped.test.mjs", `test("works", () => {});\ntest("needs redis", { skip: "no local Redis (node support/scripts/dispatch-brokers.mjs up)" }, () => {});`, "--allow-skip", "no local Redis");
     assert.equal(allowed.code, 0);
     assert.equal(allowed.report.acceptedSkips.length, 1, "an allowed skip is still listed: the decision stays visible");
 

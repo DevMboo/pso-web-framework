@@ -66,7 +66,7 @@ test("orchestrator: every failure path answers application/problem+json with a s
   } finally { x.child.kill("SIGKILL"); }
 });
 
-test("conformance: the TypeScript catalog is exactly the shared cross-language fixture (fixtures/contracts/problem/catalog.json)", () => {
-  const fixture = JSON.parse(readFileSync(join(import.meta.dirname, "../../../fixtures/contracts/problem/catalog.json"), "utf8")) as { kinds: unknown };
+test("conformance: the TypeScript catalog is exactly the shared cross-language fixture (support/fixtures/contracts/problem/catalog.json)", () => {
+  const fixture = JSON.parse(readFileSync(join(import.meta.dirname, "../../../support/fixtures/contracts/problem/catalog.json"), "utf8")) as { kinds: unknown };
   assert.deepEqual(JSON.parse(JSON.stringify(PROBLEM_CATALOG)), fixture.kinds, "update the fixture AND the Java catalog together");
 });

@@ -29,6 +29,26 @@ export class LinuxTarget {
   readonly dir = mkdtempSync(join(tmpdir(), "pso-e2e-"));
   readonly keyFile = join(this.dir, "id_ed25519");
 
+  private locked = false;
+  /**
+   * Waits until no other test process holds a systemd target, so the two heavy test files that boot one (privileged, host cgroup
+   * namespace, full application stacks) do not run their containers at the same time on one Docker host. The agent errors first seen
+   * when they overlapped came from a lock race in the agent itself (DirLock, fixed); this only keeps the load bounded.
+   * A lock left by a process that no longer exists is taken over.
+   */
+  async exclusive(timeoutMs = 45 * 60_000): Promise<void> {
+    const dir = join(tmpdir(), "pso-e2e-systemd.lock"), owner = join(dir, "pid");
+    const t0 = Date.now();
+    for (;;) {
+      try { mkdirSync(dir); writeFileSync(owner, String(process.pid)); this.locked = true; return; } catch { /* held */ }
+      let pid = 0; try { pid = Number(readFileSync(owner, "utf8")); } catch { /* being written */ }
+      let alive = true; if (pid) { try { process.kill(pid, 0); } catch { alive = false; } }
+      if (!alive) { rmSync(dir, { recursive: true, force: true }); continue; }
+      if (Date.now() - t0 > timeoutMs) throw new Error(`another test process (pid ${pid}) still holds ${dir}`);
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
+
   start(): void {
     // systemd as PID 1 needs a privileged container with the host cgroup namespace and a tmpfs /run
     const sd = this.image === SYSTEMD_IMAGE ? ["--privileged", "--cgroupns=host", "--tmpfs", "/run", "--tmpfs", "/run/lock"] : [];
@@ -65,7 +85,10 @@ export class LinuxTarget {
     return `file:///srv/repos/${name}.git`;
   }
 
-  stop(): void { docker(["rm", "-f", this.name]); rmSync(this.dir, { recursive: true, force: true }); }
+  stop(): void {
+    docker(["rm", "-f", this.name]); rmSync(this.dir, { recursive: true, force: true });
+    if (this.locked) { rmSync(join(tmpdir(), "pso-e2e-systemd.lock"), { recursive: true, force: true }); this.locked = false; }
+  }
 }
 
 /** Creates a local git repository with the fixture applications at a given "version"; `flags` go into the orchestrator's version.json. */

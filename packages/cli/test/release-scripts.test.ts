@@ -10,7 +10,7 @@ const root = resolve(import.meta.dirname, "..", "..", "..");
 const dirs: string[] = [];
 after(() => { for (const d of dirs) { try { rmSync(d, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); } catch { /* temp */ } } });
 const tmp = (): string => { const d = mkdtempSync(join(tmpdir(), "pso-relt-")); dirs.push(d); return d; };
-const node = (script: string, ...a: string[]) => spawnSync(process.execPath, [join(root, "scripts", script), ...a], { encoding: "utf8", timeout: 280_000, cwd: root });
+const node = (script: string, ...a: string[]) => spawnSync(process.execPath, [join(root, "support", "scripts", script), ...a], { encoding: "utf8", timeout: 280_000, cwd: root });
 const keypair = (dir: string, name: string) => {
   const kp = generateKeyPairSync("ed25519");
   writeFileSync(join(dir, `${name}.private.pem`), kp.privateKey.export({ type: "pkcs8", format: "pem" }));
@@ -25,7 +25,7 @@ test("npm release: pack, checksums, SBOM, signing with a disposable key, DSSE pr
   assert.equal(r.status, 0, r.stdout.slice(-1500) + r.stderr.slice(-500));
   assert.match(r.stdout, /PASSED\s+signing/); assert.match(r.stdout, /PASSED\s+content policy/); assert.match(r.stdout, /PASSED\s+secret scan/);
   for (const f of ["SHA256SUMS", "SHA256SUMS.sig", "manifest.json", "manifest.json.sig", "provenance.intoto.json", "sbom.cdx.json", "licenses.json", "secret-scan.json"]) assert.ok(existsSync(join(out, f)), f);
-  assert.equal(readdirSync(out).filter((f) => f.endsWith(".tgz")).length, 15, "eight framework packages, @pso/deploy (Cloud Lifecycle & Operations, with its bundled agent), the five frontend packages (contracts, the framework-neutral client, React, Angular and Vue bindings: 0.3.0) and @pso/infra");
+  assert.equal(readdirSync(out).filter((f) => f.endsWith(".tgz")).length, 16, "eight framework packages, @pso/deploy (Cloud Lifecycle & Operations, with its bundled agent), the five frontend packages (contracts, the framework-neutral client, React, Angular and Vue bindings: 0.3.0), @pso/testing (PSO Testing) and @pso/infra");
   assert.ok(readdirSync(out).some((f) => /^pso-deploy-/.test(f)), "the deploy package is part of the release");
 
   const trust = join(keys, "release.public.pem");
@@ -62,8 +62,8 @@ test("npm release: pack, checksums, SBOM, signing with a disposable key, DSSE pr
   assert.equal(u.status, 0); assert.match(u.stdout, /NOT RUN\s+signing/);
   assert.equal(node("verify-release.mjs", unsigned, "--trust", trust).status, 1);
   // a key inside the repository is refused
-  const inRepo = join(root, "release-out", "test-key-do-not-use.pem");
-  mkdirSync(join(root, "release-out"), { recursive: true }); writeFileSync(inRepo, readFileSync(join(keys, "release.private.pem")));
+  const inRepo = join(root, "outputs", "temp", "test-key-do-not-use.pem");
+  mkdirSync(join(root, "outputs", "temp"), { recursive: true }); writeFileSync(inRepo, readFileSync(join(keys, "release.private.pem")));
   try { const x = node("release.mjs", "npm", "--out", join(w, "o3"), "--sign-key", inRepo, "--skip-install-test", "--skip-audit"); assert.match(x.stdout, /FAILED\s+signing.*inside the repository/); }
   finally { rmSync(inRepo, { force: true }); }
 });

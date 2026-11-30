@@ -18,7 +18,7 @@ import { randomPort } from "./helpers.ts";
  * It needs a JDK 21+ and the compiled pso-integration-tests module (`./mvnw -pl pso-integration-tests test-compile`); without them the test
  * is SKIPPED and reported as such, never passed silently.
  */
-const javaRoot = join(import.meta.dirname, "../../../pso-java");
+const javaRoot = join(import.meta.dirname, "../../../dependency/java");
 const itDir = join(javaRoot, "pso-integration-tests");
 const classes = join(itDir, "target", "test-classes");
 const cpFile = join(itDir, "target", "it-classpath.txt");

@@ -108,7 +108,7 @@ export const JAVA_COMMANDS: Record<string, Command> = {
         const source = resolve(ctx.cwd, from);
         // an installed CLI needs exactly the release it is bound to; a framework checkout may install whatever release it is given
         const version = psoJavaDir() ? newestBomVersion(source) : (existsSync(join(source, "com", "pso", "pso-bom", psoJavaVersion(), `pso-bom-${psoJavaVersion()}.pom`)) ? psoJavaVersion() : undefined);
-        if (!version) throw new CliError(psoJavaDir() ? `${source} is not a Maven repository with the PSO artifacts (com/pso/pso-bom/<version>/ was not found)` : `${source} does not carry com.pso:*:${psoJavaVersion()}, the PSO Java release this CLI generates services for`, "Pass the repository directory of the matching PSO release (scripts/release-maven.mjs writes <out>/repository)");
+        if (!version) throw new CliError(psoJavaDir() ? `${source} is not a Maven repository with the PSO artifacts (com/pso/pso-bom/<version>/ was not found)` : `${source} does not carry com.pso:*:${psoJavaVersion()}, the PSO Java release this CLI generates services for`, "Pass the repository directory of the matching PSO release (support/scripts/release-maven.mjs writes <out>/repository)");
         const target = join(homedir(), ".m2", "repository", "com", "pso");
         const group = join(source, "com", "pso");
         const artifacts = readdirSync(group).filter((a) => statSync(join(group, a)).isDirectory()).sort();
@@ -122,9 +122,9 @@ export const JAVA_COMMANDS: Record<string, Command> = {
       if (ctx.flags["dry-run"] === true) throw new CliError("--dry-run applies to --from (copying prebuilt artifacts)", "Building from the checkout runs Maven; there is nothing to preview");
       // 2. a framework checkout: build from the sources
       const dir = psoJavaDir();
-      if (!dir) throw new CliError("No PSO Java artifacts to install: this CLI has neither the sources (pso-java/, a framework checkout) nor a Maven repository shipped with it", "Pass the Maven file repository of a PSO release: pso java:install --from <dir> (scripts/release-maven.mjs produces release-out/maven/repository)");
+      if (!dir) throw new CliError("No PSO Java artifacts to install: this CLI has neither the sources (dependency/java/ in a framework checkout) nor a Maven repository shipped with it", "Pass the Maven file repository of a PSO release: pso java:install --from <dir> (support/scripts/release-maven.mjs produces outputs/distribution/maven/repository)");
       ctx.print(`installing PSO Java ${psoJavaVersion()} from ${dir}`);
-      // the starters are tested by pso-integration-tests: run `./mvnw test` inside pso-java/ for that
+      // the starters are tested by pso-integration-tests: run `./mvnw test` inside dependency/java/ for that
       const r = mvnw(dir, ["install", "-DskipTests"]);
       if (r.status !== 0) throw new CliError("Maven build of the PSO Java artifacts failed (see the output above)");
       emit(ctx, { version: psoJavaVersion(), installed: psoJavaInstalled(psoJavaVersion()) }, `installed com.pso:*:${psoJavaVersion()} into ~/.m2`);

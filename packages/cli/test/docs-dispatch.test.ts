@@ -1,6 +1,6 @@
 import { test, after, before } from "node:test";
 import assert from "node:assert/strict";
-import { up, dockerAvailable } from "../../../scripts/dispatch-brokers.mjs";
+import { up, dockerAvailable } from "../../../support/scripts/dispatch-brokers.mjs";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pso, tmp } from "./helpers.ts";

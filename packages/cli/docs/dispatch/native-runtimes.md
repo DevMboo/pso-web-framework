@@ -7,12 +7,26 @@ keywords: [dispatch, dotnet, laravel, fastapi, django, redis, rabbitmq, kafka, o
 related: [dispatch/overview, dispatch/installation, dispatch/outbox, microservices/runtimes]
 ---
 > [!STATUS]
-> **Implemented and verified (0.3.0).** `dispatch:install` was run for every native runtime, each service's own tests still passed afterwards, and the interoperability matrix passed 147 of 147 checks: TypeScript, Python, .NET and PHP agents publishing to and consuming from each other on Redis Streams, RabbitMQ and Kafka, with identical canonical bytes, verified signatures and forged events refused (`scripts/interop/dispatch-matrix.mjs`).
+> **Implemented and verified (0.3.0).** `dispatch:install` was run for every native runtime, each service's own tests still passed afterwards, and the interoperability matrix passed 147 of 147 checks: TypeScript, Python, .NET and PHP agents publishing to and consuming from each other on Redis Streams, RabbitMQ and Kafka, with identical canonical bytes, verified signatures and forged events refused (`support/scripts/interop/dispatch-matrix.mjs`).
 
-```bash
+```bash tech="spring"
+pso dispatch:install redis --service catalog        # Spring Boot: the pso-dispatch-redis-starter (see Dispatch installation)
+```
+
+```bash tech="dotnet"
 pso dispatch:install redis --service billing        # ASP.NET Core: Pso.Dispatch.Redis + pso.AddRedisDispatch() in Program.cs
+```
+
+```bash tech="laravel"
 pso dispatch:install rabbitmq --service inventory   # Laravel: php-amqplib/php-amqplib (exact version)
-pso dispatch:install kafka --service reports        # Django / FastAPI: pso-sdk[kafka]
+```
+
+```bash tech="fastapi"
+pso dispatch:install kafka --service intelligence   # FastAPI: pso-sdk[kafka]
+```
+
+```bash tech="django"
+pso dispatch:install kafka --service reports        # Django: pso-sdk[kafka]
 ```
 
 The command adds the provider's client the way the ecosystem expects it and re-locks the dependencies with the ecosystem's tool (natively, or in the pinned toolchain image). It also records the choice in **`dispatch/pso.dispatch.json`**:
@@ -27,12 +41,26 @@ Dispatch stays disabled until you set `"enabled": true` there, or `PSO_DISPATCH_
 
 The contracts are the same `*.events.json` files every runtime uses: `dispatch/` at the service root, or `src/<Project>/dispatch/` for .NET. `pso dispatch:validate`, `dispatch:events`, `dispatch:consumers` and Studio read them, together with the handlers registered in code:
 
-| Runtime | A handler |
-|---|---|
-| ASP.NET Core | `pso.AddHandler<ReserveStock, OrderPlaced>("orders.placed", "billing")` |
-| Laravel | `app(Handlers::class)->on('orders.placed', ReserveStock::class, 'inventory')` |
-| FastAPI | `@pso.handler("orders.placed", group="intelligence")` |
-| Django | `@handler("orders.placed", group="reports")` |
+```java tech="spring"
+@PsoEventHandler(value = "orders.placed", group = "catalog")
+public void reserve(OrderPlaced event) { /* acknowledged when the method returns */ }
+```
+
+```csharp tech="dotnet"
+pso.AddHandler<ReserveStock, OrderPlaced>("orders.placed", "billing");
+```
+
+```php tech="laravel"
+app(Handlers::class)->on('orders.placed', ReserveStock::class, 'inventory');
+```
+
+```python tech="fastapi"
+@pso.handler("orders.placed", group="intelligence")
+```
+
+```python tech="django"
+@handler("orders.placed", group="reports")
+```
 
 Laravel and Django serve requests in short-lived workers. Their consumers and the outbox relay run in a separate long-running process of the same image (`php artisan pso:work`, `python manage.py pso_worker`). The generated container topology adds it as `<service>-worker` whenever Dispatch is enabled for the service.
 

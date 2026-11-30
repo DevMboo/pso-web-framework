@@ -83,6 +83,62 @@
   });
 
   /* ---------- tabs ---------- */
+  // ---------------------------------------------------------------- technology preference (backend, frontend)
+  // The choice lives in this browser (localStorage) and in the address (?backend=dotnet&frontend=angular) so a link shows the same
+  // examples to whoever opens it. A tab inside one example only changes that example; "Use X on every page" makes it the choice.
+  var TECH_AXES = ["backend", "frontend"];
+  var techPref = {};
+  (function () {
+    var q = new URLSearchParams(location.search);
+    TECH_AXES.forEach(function (axis) {
+      var sel = $('[data-tech-select="' + axis + '"]');
+      var known = sel ? Array.prototype.map.call(sel.options, function (o) { return o.value; }) : [];
+      var fromUrl = q.get(axis), stored = store.get("pso-docs-" + axis);
+      var v = known.indexOf(fromUrl) >= 0 ? fromUrl : known.indexOf(stored) >= 0 ? stored : (sel ? sel.value : null);
+      if (known.indexOf(fromUrl) >= 0) store.set("pso-docs-" + axis, fromUrl);
+      techPref[axis] = v;
+      if (v) $$('[data-tech-select="' + axis + '"]').forEach(function (s) { s.value = v; });
+    });
+  })();
+  function techLabel(axis, id) { var sel = $('[data-tech-select="' + axis + '"]'); var o = sel && Array.prototype.find.call(sel.options, function (x) { return x.value === id; }); return o ? o.textContent : id; }
+  function showVariant(group, id) {
+    var tabs = $$('[role="tab"]', group), panels = $$(".tech-panel", group), axis = group.getAttribute("data-tech-axis");
+    tabs.forEach(function (x) { var on = x.getAttribute("data-tech") === id; x.setAttribute("aria-selected", String(on)); x.tabIndex = on ? 0 : -1; });
+    panels.forEach(function (p) { p.hidden = p.getAttribute("data-tech") !== id; });
+    var mk = $("[data-tech-make-default]", group);
+    if (mk) { var differs = id !== techPref[axis]; mk.hidden = !differs; mk.textContent = differs ? "Use " + techLabel(axis, id) + " on every page" : ""; mk.setAttribute("data-tech", id); }
+  }
+  function applyTech() { $$(".tech-variants").forEach(function (g) { var axis = g.getAttribute("data-tech-axis"); showVariant(g, techPref[axis] || g.getAttribute("data-tech-default")); }); }
+  function setTech(axis, id, say) {
+    techPref[axis] = id; store.set("pso-docs-" + axis, id);
+    $$('[data-tech-select="' + axis + '"]').forEach(function (s) { s.value = id; });
+    try { var u = new URL(location.href); u.searchParams.set(axis, id); history.replaceState(history.state, "", u.href); } catch (e) { /* file: pages */ }
+    applyTech();
+    if (say) announce("Examples now show " + techLabel(axis, id));
+  }
+  document.documentElement.classList.add("tech-js");
+  $$("[data-tech-select]").forEach(function (sel) { sel.addEventListener("change", function () { setTech(sel.getAttribute("data-tech-select"), sel.value, true); }); });
+  $$(".tech-variants").forEach(function (g) {
+    var tabs = $$('[role="tab"]', g);
+    tabs.forEach(function (x, i) {
+      x.addEventListener("click", function () { showVariant(g, x.getAttribute("data-tech")); });
+      x.addEventListener("keydown", function (e) {
+        var k = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+        if (e.key === "Home" || e.key === "End") { e.preventDefault(); var t = tabs[e.key === "Home" ? 0 : tabs.length - 1]; showVariant(g, t.getAttribute("data-tech")); t.focus(); return; }
+        if (!k) return; e.preventDefault(); var n = tabs[(i + k + tabs.length) % tabs.length]; showVariant(g, n.getAttribute("data-tech")); n.focus();
+      });
+    });
+    var mk = $("[data-tech-make-default]", g);
+    if (mk) mk.addEventListener("click", function () { setTech(g.getAttribute("data-tech-axis"), mk.getAttribute("data-tech"), true); });
+  });
+  applyTech();
+  // links inside the docs keep the reader's choice in the address, so a copied link shares it
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("a[href]");
+    if (!a || a.origin !== location.origin || a.target === "_blank" || !/\.html(#|$)/.test(a.pathname + a.hash)) return;
+    try { var u = new URL(a.href); TECH_AXES.forEach(function (axis) { if (techPref[axis] && !u.searchParams.has(axis)) u.searchParams.set(axis, techPref[axis]); }); a.href = u.href; } catch (err) { /* ignore */ }
+  }, true);
+
   $$("[data-tabs]").forEach(function (t) {
     var tabs = $$('[role="tab"]', t), panels = $$('[role="tabpanel"]', t);
     function select(i, focus) { tabs.forEach(function (x, k) { x.setAttribute("aria-selected", String(k === i)); x.tabIndex = k === i ? 0 : -1; panels[k].hidden = k !== i; }); if (focus) tabs[i].focus(); }

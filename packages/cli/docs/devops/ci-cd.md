@@ -26,7 +26,7 @@ If the `pso` CLI is available in your pipeline, run the cheap, dependency-free c
 | `pso config:validate --env production` | nothing installed | unknown keys (errors in production and with `--strict`), wrong types, plaintext secrets |
 | `pso security:check --strict` | nothing installed | missing JWT config, unignored keys, hard-coded credentials, risky public routes |
 | `pso lint` | npm dependencies | the three above plus TypeScript type-check |
-| `pso test` | npm and Maven | each service's own tests |
+| `pso test` | the project's native runner (natively or in the toolchain image) | every project's unit tests; `--report junit` for the CI system, exit code as the gate ([Running tests](/testing/running)) |
 | `pso security:audit` | network | npm advisories; SNAPSHOT/range scan of POMs |
 | `pso build` | npm and Maven | artifacts with SHA-256 manifest |
 
@@ -51,9 +51,9 @@ pso-checks:
 To produce publishable evidence for each release, run the release scripts from the framework repository in a protected job:
 
 ```bash
-node scripts/release.mjs npm  --out release-out/npm   --sign-key "$SIGNING_KEY_FILE"
-node scripts/release-maven.mjs --out release-out/maven --sign-key "$SIGNING_KEY_FILE"
-node scripts/verify-release.mjs release-out/npm --trust release-public.pem
+node support/scripts/release.mjs npm  --out outputs/distribution/npm   --sign-key "$SIGNING_KEY_FILE"
+node support/scripts/release-maven.mjs --out outputs/distribution/maven --sign-key "$SIGNING_KEY_FILE"
+node support/scripts/verify-release.mjs outputs/distribution/npm --trust release-public.pem
 ```
 
 They pack the artifacts, write SHA-256 sums, a CycloneDX SBOM, a licence inventory and a secret scan, and (with a key supplied from the CI secret store, never from the repository) sign the checksums and a provenance statement. Nothing is published by the scripts. See [Distribution](/devops/distribution-and-installation) for what each stage proves and what it does not (the provenance is self-asserted, not an attested SLSA build; there is no GPG or Authenticode signing).

@@ -1,0 +1,17 @@
+{
+  "name": "Node.js",
+  "version": "24.18.0",
+  "platform": "win32-x64",
+  "files": {
+    "node.exe": "9a4eb5f1c29c6a2e93852ead46b999e284a6a5ca8bab4d4e241d587d025a52de",
+    "LICENSE-node.txt": "the Node.js licence, shipped next to the runtime"
+  },
+  "source": "the official Node.js Windows x64 binary (nodejs.org), copied in unmodified; never committed",
+  "license": "MIT (with third-party notices in LICENSE-node.txt)",
+  "shipsAs": "<installation>/runtime/node.exe (installer and portable builds); the launcher prefers it to a node on PATH",
+  "consumers": [
+    "support/scripts/psd/build-release.mjs --runtime dependency/node/node.exe --runtime-license dependency/node/LICENSE-node.txt",
+    "support/scripts/psd/build-portable.mjs (defaults to dependency/node/node.exe and LICENSE-node.txt)",
+    "dependency/tools/launcher/pso.cmd (resolves the installed copy at run time)"
+  ]
+}

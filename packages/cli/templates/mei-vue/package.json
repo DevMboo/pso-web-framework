@@ -7,7 +7,7 @@
     "dev": "rspack serve",
     "build": "rspack build --mode production",
     "typecheck": "pso-frontend generate && vue-tsc --noEmit",
-    "test": "node --test test/*.test.ts"
+    "test": "node --import @pso/testing/register --test --test-force-exit \"test/**/*.test.ts\""
   },
   "dependencies": {
     "@module-federation/enhanced": "{{mf}}",
@@ -18,12 +18,15 @@
     "vue-router": "{{vueRouter}}"
   },
   "devDependencies": {
+    "@pso/testing": "0.1.0",
     "@rspack/cli": "{{rspack}}",
     "@rspack/core": "{{rspack}}",
     "@rspack/dev-server": "{{devServer}}",
     "@tailwindcss/postcss": "{{tailwind}}",
     "@types/node": "^24.0.0",
+    "@vue/test-utils": "2.6.0",
     "css-loader": "{{cssLoader}}",
+    "jsdom": "31.0.1",
     "postcss": "{{postcss}}",
     "postcss-loader": "{{postcssLoader}}",
     "tailwindcss": "{{tailwind}}",

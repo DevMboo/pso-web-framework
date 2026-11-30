@@ -59,7 +59,7 @@ export async function apiClientView(ctx) {
   // ---- response
   const resp = el("div", { class: "stack", "aria-live": "polite" }, el("p", { class: "muted" }, "Send a request to see the response."));
   let inflight = null;
-  const sendBtn = Button({ label: "Send", iconName: "send", onclick: () => send() });
+  const sendBtn = Button({ label: "Send", iconName: "send", variant: "primary", onclick: () => send() });
   const cancelBtn = Button({ label: "Cancel", iconName: "square", variant: "ghost", disabled: true, onclick: async () => { if (inflight) { await api.client.cancel(inflight).catch(() => {}); toast("cancellation requested"); } } });
   const readFiles = () => Promise.all([...files.files].map((f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res({ field: fileField.value || "file", filename: f.name, contentType: f.type || "application/octet-stream", base64: String(r.result).split(",")[1] ?? "" }); r.onerror = () => rej(r.error); r.readAsDataURL(f); })));
   async function send() {

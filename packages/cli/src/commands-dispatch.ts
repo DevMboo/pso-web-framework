@@ -100,7 +100,7 @@ function target(ctx: Ctx): { root: string; svc: ServiceDecl; dir: string } {
 
 
 /** Re-resolves the lock file of a native service after a dependency change (its own tool, natively or in the pinned toolchain image). */
-function relockNative(ctx: Ctx, dir: string, runtime: NativeRuntime, changes: string[]): void {
+export function relockNative(ctx: Ctx, dir: string, runtime: NativeRuntime, changes: string[]): void {
   const integ = integrationOf(runtime);
   try {
     const tc = resolveToolchain(runtime, toolchainMode(ctx));

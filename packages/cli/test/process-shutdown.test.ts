@@ -7,7 +7,7 @@ import http from "node:http";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pso, tmp, prepare, unusedPort } from "./helpers.ts";
-import { ownedBroker, dockerAvailable } from "../../../scripts/dispatch-brokers.mjs";
+import { ownedBroker, dockerAvailable } from "../../../support/scripts/dispatch-brokers.mjs";
 
 /**
  * Shutdown of the GENERATED application process (SHUT-01), not of app.close(). The defect: the generated main.ts ended the process

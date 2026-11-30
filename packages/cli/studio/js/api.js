@@ -90,6 +90,12 @@ export const api = {
   containerOp: (body) => post("/api/ops/containers", body),
   client: { targets: (env) => get("/api/client/targets", { env }), history: () => get("/api/client/history"), collections: () => get("/api/client/collections"), send: (body) => post("/api/client/send", body), cancel: (requestId) => post("/api/client/cancel", { requestId }), clearHistory: () => post("/api/client/history/clear", {}), saveCollections: (c) => post("/api/client/collections", c) },
   aiContext: () => get("/api/ai-context"),
+  testing: () => get("/api/testing"),
+  testingRun: (id) => get("/api/testing/run", { id }),
+  testingLive: (since) => get("/api/testing/live", { since }),
+  testingSource: (project, file, line) => get("/api/testing/source", { project, file, line }),
+  testingStart: (body) => post("/api/testing/start", body),
+  testingCancel: () => post("/api/testing/cancel", {}),
   cloud: {
     overview: () => get("/api/cloud/overview"),
     hostKeys: (host, port) => get("/api/cloud/hostkeys", { host, port }),

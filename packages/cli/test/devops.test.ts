@@ -158,6 +158,11 @@ test("lint and test commands report real results", { timeout: 300_000 }, async (
   const l = JSON.parse((await pso(root, "lint", "--json")).out) as { ok: boolean; problems: string[] };
   assert.equal(l.problems.length, 1);
   assert.match(l.problems[0]!, /not installed/);
-  const t = JSON.parse((await pso(root, "test", "--json")).out) as Array<{ status: string }>;
-  assert.equal(t[0]!.status, "no-tests", "no tests are reported as no-tests, never as passed");
+  const r = await pso(root, "test", "--json");
+  const t = JSON.parse(r.out) as { schema: string; status: string; counts: { passed: number }; projects: Array<{ status: string; errors: Array<{ code: string }> }> };
+  assert.equal(t.schema, "pso.test-report/1");
+  assert.notEqual(t.status, "passed", "a project whose dependencies are not installed is never reported as passed");
+  assert.equal(t.counts.passed, 0);
+  assert.notEqual(r.code, 0);
+  assert.ok(t.projects[0]!.errors.length > 0, "the reason is a structured PSO_TEST_* diagnostic");
 });

@@ -35,10 +35,13 @@ const sysd = (cmd: string): string => T.sh(`export XDG_RUNTIME_DIR=/run/user/$(i
 const mainPid = (app: string): string => sysd(`systemctl --user list-units --plain --no-legend 'pso-${app}-*' | awk '/active running/ {print $1}' | head -1 | xargs -r -I{} systemctl --user show {} -p MainPID --value`);
 const psql = (db: string, sql: string): string => T.sh(`su postgres -c "psql -At -d ${db} -c \\"${sql}\\""`).out.trim();
 
+// a test that fails while its load is running never reaches load.stop(): without this, the workers keep the file alive forever
+const runningLoads = new Set<{ stop(): Promise<void> }>();
+after(async () => { await Promise.all([...runningLoads].map((l) => l.stop())); });
 class Load {
   ok = 0; bad = 0; errors: string[] = []; private running = false; private ws: Promise<void>[] = [];
-  start(paths: string[]): void { this.running = true; const h = bearer("products:read items:read"); for (const p of paths) this.ws.push((async () => { while (this.running) { try { const r = await gw(p, h); if (r.status === 200) this.ok++; else { this.bad++; this.errors.push(`${p} ${r.status}`); } } catch (e) { this.bad++; this.errors.push(`${p} ${(e as Error).message}`); } await new Promise((r) => setTimeout(r, 450)); } })()); } // ~4 req/s from one client: inside the gateway default rate limit (a 429 here would be the framework doing its job)
-  async stop(): Promise<void> { this.running = false; await Promise.all(this.ws); }
+  start(paths: string[]): void { this.running = true; runningLoads.add(this); const h = bearer("products:read items:read"); for (const p of paths) this.ws.push((async () => { while (this.running) { try { const r = await gw(p, h); if (r.status === 200) this.ok++; else { this.bad++; this.errors.push(`${p} ${r.status}`); } } catch (e) { this.bad++; this.errors.push(`${p} ${(e as Error).message}`); } await new Promise((r) => setTimeout(r, 450)); } })()); } // ~4 req/s from one client: inside the gateway default rate limit (a 429 here would be the framework doing its job)
+  async stop(): Promise<void> { this.running = false; runningLoads.delete(this); await Promise.all(this.ws); }
 }
 
 const base = { environment: "testing", connection: { provider: "ssh" as const, credentials: CONN }, runtime: { supervisor: "systemd" as const, restart: "on-failure" as const } };
@@ -84,11 +87,11 @@ before(async () => {
   if (!existsSync(join(ART, "catalog-v2.tgz"))) { const st = join(ART, "catalog-v2-stage"); mkdirSync(st, { recursive: true }); cpSync(join(WS, "catalog", "target", "catalog-0.1.0.jar"), join(st, "app.jar")); run("tar", ["-czf", "catalog-v2.tgz", "-C", "catalog-v2-stage", "."], ART); }
   if (!existsSync(join(ART, "gateway-v2.tgz"))) { const st = join(ART, "gateway-v2-stage"); mkdirSync(st, { recursive: true }); run("tar", ["-xzf", "gateway.tgz", "-C", "gateway-v2-stage"], ART); writeFileSync(join(st, "RELEASE"), "gateway v2\n"); run("tar", ["-czf", "gateway-v2.tgz", "-C", "gateway-v2-stage", "."], ART); }
   // 2. the server
-  T.start(); await T.waitSsh(60000);
+  await T.exclusive(); T.start(); await T.waitSsh(60000);
   const ed = cloud.hostKeys("127.0.0.1", T.sshPort).find((k) => k.type === "ed25519")!;
   cloud.add({ name: CONN, host: "127.0.0.1", port: T.sshPort, user: "pso", auth: "key", keyPath: T.keyFile }, ed.fingerprint);
   evidence["install"] = await cloud.installAgent(CONN, { mode: "development", environment: "testing", yes: true });
-});
+}, { timeout: 60 * 60_000 }); // waits for the other systemd target (exclusive), then builds and installs
 after(() => { if (!skip) T.stop(); });
 
 test("server preparation by an administrator: nginx directory, narrow sudo rule, lingering, PostgreSQL roles and databases", { skip, timeout: 600_000 }, async () => {
@@ -196,6 +199,6 @@ test("server restart: PostgreSQL and every ACTIVE release come back by themselve
 });
 
 test("evidence file", { skip }, () => {
-  const dir = join(here, "..", "..", "..", "docs", "implementation", "evidence", "clo"); mkdirSync(dir, { recursive: true });
+  const dir = join(here, "..", "..", "..", "support", "docs", "implementation", "evidence", "clo"); mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "e2e-real-pso-evidence.json"), JSON.stringify(evidence, null, 2));
 });

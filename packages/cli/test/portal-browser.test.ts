@@ -161,16 +161,25 @@ test("diagrams are interactive and keyboard operable; tabs work with arrow keys"
   } finally { await ctx.close(); }
   const t = await open("getting-started/first-microservice.html");
   try {
-    const tabs = t.page.locator('[role="tab"]');
+    const tabs = t.page.locator('[data-tabs] [role="tab"]');
     assert.equal(await tabs.count(), 2);
     await tabs.first().focus();
     assert.equal(await tabs.first().getAttribute("aria-selected"), "true");
     await t.page.keyboard.press("ArrowRight");
     assert.equal(await tabs.nth(1).getAttribute("aria-selected"), "true");
-    assert.equal(await t.page.locator('[role="tabpanel"]').nth(0).isHidden(), true);
-    assert.match(await t.page.locator('[role="tabpanel"]:visible').innerText(), /\.\/mvnw test/);
+    assert.equal(await t.page.locator('[data-tabs] [role="tabpanel"]').nth(0).isHidden(), true);
+    assert.match(await t.page.locator('[data-tabs] [role="tabpanel"]:visible').innerText(), /\.\/mvnw test/);
     await t.page.keyboard.press("ArrowLeft");
-    assert.match(await t.page.locator('[role="tabpanel"]:visible').innerText(), /mvnw\.cmd test/);
+    assert.match(await t.page.locator('[data-tabs] [role="tabpanel"]:visible').innerText(), /mvnw\.cmd test/);
+    // the technology variants: Spring Boot by default, arrow keys inspect the others without changing the reader's choice
+    const tech = t.page.locator(".tech-variants").first();
+    assert.equal(await tech.locator(".tech-panel:visible").getAttribute("data-tech"), "spring");
+    await tech.locator('[role="tab"][aria-selected="true"]').focus();
+    await t.page.keyboard.press("ArrowRight");
+    assert.equal(await tech.locator(".tech-panel:visible").getAttribute("data-tech"), "dotnet");
+    assert.match(await tech.locator(".tech-panel:visible").innerText(), /pso create service catalog --runtime dotnet/);
+    assert.equal(await t.page.evaluate(() => localStorage.getItem("pso-docs-backend")), null, "a tab inside one example does not change the global choice");
+    assert.match(await tech.locator("[data-tech-make-default]").innerText(), /Use ASP\.NET Core on every page/);
   } finally { await t.ctx.close(); }
 });
 

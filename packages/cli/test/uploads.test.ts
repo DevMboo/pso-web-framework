@@ -12,7 +12,7 @@ import { buildGateway, expectProblem, type Gw } from "./gw-fixture.ts";
 /**
  * The orchestrator side of PSO Storage, end to end: a real orchestrator process (compiled with the real TypeScript compiler, decorators
  * and all) receives multipart uploads, binds them to a DTO, and forwards the validated files to a fake upstream that records exactly what
- * it receives. The Spring side of the same flow is tested in pso-java (StorageEndToEndTests) with the real Spring stack.
+ * it receives. The Spring side of the same flow is tested in dependency/java (StorageEndToEndTests) with the real Spring stack.
  */
 const PDF = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(3000, 0x61), Buffer.from("\n%%EOF\n")]);
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");

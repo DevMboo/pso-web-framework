@@ -17,6 +17,7 @@ import { frontendView } from "./views/frontend.js";
 import { infrastructureView, containersView, hostsView, certificatesView, deploymentView } from "./views/infra-console.js";
 import { apiClientView } from "./views/apiclient.js";
 import { remoteView } from "./views/remote.js";
+import { testingView } from "./views/testing.js";
 
 const store = {
   get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
@@ -26,10 +27,20 @@ const store = {
 const NAV = [
   ["overview", "layout-dashboard", "Overview", overviewView, 5000], ["workspaces", "folder-tree", "Workspaces", workspacesView, 0],
   ["services", "server", "Services", servicesView, 5000], ["routes", "route", "Routes", routesView, 0],
-  ["modules", "boxes", "Modules", modulesView, 0], ["frontend", "panels-top-left", "Frontend", frontendView, 0], ["dispatch", "workflow", "Dispatch", dispatchView, 0],
+  ["modules", "boxes", "Modules", modulesView, 0], ["frontend", "panels-top-left", "Frontend", frontendView, 0], ["testing", "flask-conical", "Testing", testingView, 0], ["dispatch", "workflow", "Dispatch", dispatchView, 0],
   ["infrastructure", "layers", "Infrastructure", infrastructureView, 0], ["containers", "container", "Containers", containersView, 10000], ["hosts", "globe", "Hosts", hostsView, 0],
   ["security", "shield-check", "Security", securityView, 0], ["certificates", "key-round", "Certificates", certificatesView, 0], ["api-client", "send", "API Client", apiClientView, 0], ["deployment", "rocket", "Deployment", deploymentView, 0], ["remote", "server-cog", "Remote hosts", remoteView, 0], ["cloud", "cloud", "Cloud", cloudView, 0], ["observability", "scroll-text", "Observability", observabilityView, 5000],
   ["diagnostics", "stethoscope", "Diagnostics", diagnosticsView, 0], ["settings", "settings", "Settings", settingsView, 0],
+];
+
+// the sidebar's sections, in the order a developer works: the application, its quality, its platform, its delivery, tools
+const GROUPS = [
+  ["Application", ["overview", "workspaces", "services", "routes", "modules", "frontend"]],
+  ["Quality", ["testing", "diagnostics", "observability"]],
+  ["Messaging", ["dispatch"]],
+  ["Platform", ["infrastructure", "containers", "hosts", "security", "certificates"]],
+  ["Delivery", ["deployment", "remote", "cloud"]],
+  ["Tools", ["api-client", "settings"]],
 ];
 
 let envName = "development";
@@ -56,16 +67,50 @@ const main = el("main", { id: "main", tabindex: "-1" });
 function buildSidebar() {
   const collapsed = store.get("pso-studio-nav", "open") === "closed";
   document.getElementById("app").classList.toggle("collapsed", collapsed);
-  const items = NAV.map(([id, ic, label]) => el("a", { class: "nav-item", href: `#/${id}`, dataset: { id }, title: label }, icon(ic), el("span", { class: "nav-label" }, label)));
+  const item = ([id, ic, label]) => el("li", {}, el("a", { class: "nav-item", href: `#/${id}`, dataset: { id }, title: label }, icon(ic), el("span", { class: "nav-label" }, label)));
+  const grouped = new Set(GROUPS.flatMap(([, ids]) => ids));
+  const groups = GROUPS.map(([name, ids], gi) => {
+    const entries = ids.map((id) => NAV.find((n) => n[0] === id)).filter(Boolean);
+    if (gi === GROUPS.length - 1) entries.push(...NAV.filter((n) => !grouped.has(n[0]))); // a destination added later is never lost
+    const labelId = `nav-group-${gi}`, listId = `nav-list-${gi}`;
+    const list = el("ul", { id: listId, "aria-labelledby": labelId }, entries.map(item));
+    if (gi === GROUPS.length - 1) list.append(el("li", {}, el("a", { class: "nav-item", href: "/docs/", target: "_blank", rel: "noopener", title: "Documentation (opens in a new tab)" }, icon("book-open"), el("span", { class: "nav-label" }, "Documentation"), icon("external-link", "ext"))));
+    // each section folds; the choice is remembered, and the section of the current page always opens (see markActive)
+    const open = !closedGroups.has(name);
+    const group = el("div", { class: `nav-group${open ? "" : " closed"}`, dataset: { group: name } });
+    const toggle = el("button", { class: "nav-group-label", id: labelId, type: "button", "aria-expanded": String(open), "aria-controls": listId, onclick: () => setGroup(group, group.classList.contains("closed")) },
+      el("span", {}, name), el("span", { class: "nav-group-count", "aria-hidden": "true" }, String(entries.length)), icon("chevron-down"));
+    group.append(toggle, list);
+    return group;
+  });
   sidebar.replaceChildren(
-    el("a", { class: "brand", href: "#/overview", "aria-label": "PSO Studio overview" }, el("img", { src: "/favicon.svg", alt: "", width: 26, height: 26 }), el("span", { class: "brand-name" }, "PSO ", el("b", {}, "Studio"))),
-    el("nav", { "aria-label": "Sections" }, el("ul", {}, items.map((a) => el("li", {}, a)), el("li", {}, el("a", { class: "nav-item", href: "/docs/", target: "_blank", rel: "noopener", title: "Documentation (opens in a new tab)" }, icon("book-open"), el("span", { class: "nav-label" }, "Documentation"), icon("external-link", "ext"))))),
+    el("a", { class: "brand", href: "#/overview", "aria-label": "PSO Studio overview" }, el("img", { src: "/favicon.svg", alt: "", width: 24, height: 24 }), el("span", { class: "brand-name" }, "PSO ", el("b", {}, "Studio"))),
+    el("nav", { "aria-label": "Sections" }, groups),
     el("button", { class: "nav-collapse", type: "button", "aria-label": "Collapse navigation", "aria-pressed": String(collapsed), onclick: (e) => {
       const app = document.getElementById("app"); const c = !app.classList.contains("collapsed"); app.classList.toggle("collapsed", c); e.currentTarget.setAttribute("aria-pressed", String(c)); store.set("pso-studio-nav", c ? "closed" : "open");
     } }, icon("panel-left-close"), el("span", { class: "nav-label" }, "Collapse")));
 }
 
-let envPill, connPill, wsName, searchBox, results;
+const closedGroups = new Set((() => { try { return JSON.parse(store.get("pso-studio-nav-groups", "[]")); } catch { return []; } })());
+function setGroup(group, open, remember = true) {
+  group.classList.toggle("closed", !open);
+  group.querySelector(".nav-group-label")?.setAttribute("aria-expanded", String(open));
+  if (!remember) return;
+  if (open) closedGroups.delete(group.dataset.group); else closedGroups.add(group.dataset.group);
+  store.set("pso-studio-nav-groups", JSON.stringify([...closedGroups]));
+}
+
+let envPill, connPill, wsName, searchBox, results, crumbs;
+/** Breadcrumb: workspace, then the section, then the detail (a service name, a tab) when the route has one. */
+function renderCrumbs(entry, params) {
+  if (!crumbs) return;
+  const [id, , label] = entry;
+  const detail = params.filter(Boolean);
+  crumbs.replaceChildren(
+    el("li", { class: "ws-chip", title: "Active workspace" }, icon("folder-tree"), wsName),
+    el("li", {}, detail.length ? el("a", { href: `#/${id}` }, label) : el("span", { "aria-current": "page" }, label)),
+    ...detail.map((p, i) => el("li", {}, i === detail.length - 1 ? el("span", { "aria-current": "page" }, p) : el("span", {}, p))));
+}
 function renderEnv() { if (envPill) { envPill.textContent = envName; envPill.className = `pill env ${envName === "production" ? "bad" : envName === "staging" ? "warn" : "neutral"}`; envPill.title = `Environment used for configuration and security validation (set in Settings)`; } }
 
 function buildTopbar() {
@@ -80,7 +125,7 @@ function buildTopbar() {
   document.addEventListener("click", (e) => { if (!e.target.closest(".search")) hideResults(); });
   topbar.replaceChildren(
     el("button", { class: "icon-btn menu-btn", type: "button", "aria-label": "Open navigation", onclick: () => document.getElementById("app").classList.toggle("nav-open") }, icon("menu")),
-    el("div", { class: "ws-chip", title: "Active workspace" }, icon("folder-tree"), wsName),
+    el("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, crumbs = el("ol", {})),
     envPill,
     el("div", { class: "search" }, icon("search"), searchBox, results),
     el("div", { class: "top-right" }, connPill,
@@ -89,7 +134,7 @@ function buildTopbar() {
   onConnection((c) => {
     const map = { connecting: ["Connecting", "idle"], connected: [`Connected${c.lastOk ? ` ${c.lastOk.toLocaleTimeString()}` : ""}`, "ok"], disconnected: ["Disconnected", "bad"], unauthorized: ["Access denied", "bad"], error: ["Error", "warn"] };
     const [t, tone] = map[c.state] ?? map.connecting;
-    connPill.className = `pill conn ${tone}`; connPill.replaceChildren(icon(c.state === "connected" ? "wifi" : "wifi-off"), t); connPill.title = c.lastError ?? "Last request succeeded";
+    connPill.className = `pill conn ${tone}`; connPill.replaceChildren(icon(c.state === "connected" ? "wifi" : "wifi-off"), el("span", { class: "conn-text" }, t)); connPill.title = c.lastError ?? "Last request succeeded"; connPill.setAttribute("aria-label", t);
   });
 }
 
@@ -146,7 +191,12 @@ async function render({ keepScroll = false } = {}) {
   if (!sameView) closeDrawer(false);
   ctx.params = params; current = id;
   document.title = `${label} - PSO Studio`;
-  for (const a of sidebar.querySelectorAll(".nav-item[data-id]")) { if (a.dataset.id === id) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
+  renderCrumbs(entry, params);
+  for (const a of sidebar.querySelectorAll(".nav-item[data-id]")) {
+    if (a.dataset.id !== id) { a.removeAttribute("aria-current"); continue; }
+    a.setAttribute("aria-current", "page");
+    const g = a.closest(".nav-group"); if (g?.classList.contains("closed")) setGroup(g, true, false); // the current page is never hidden
+  }
   const scroll = main.scrollTop;
   if (!keepScroll || !main.firstChild) main.replaceChildren(Skeleton(4));
   try {
@@ -172,8 +222,20 @@ window.addEventListener("hashchange", () => { document.getElementById("app").cla
 async function start() {
   try { envName = sessionStorage.getItem("pso-studio-env") ?? ""; } catch { envName = ""; }
   buildSidebar(); buildTopbar();
+  renderCrumbs(parse().entry, parse().params);
   document.getElementById("app").append(sidebar, el("div", { class: "content" }, topbar, main));
-  try { const w = await api.workspace(); wsName.textContent = w.name; if (!envName) envName = w.environment; } catch (e) { wsName.textContent = "unavailable"; }
+  // the workspace name is retried quietly: a slow first analysis on the server must not leave "unavailable" in the bar for the session
+  const loadWorkspace = async (attempt = 0) => {
+    try { const w = await api.workspace(); wsName.textContent = w.name; wsName.removeAttribute("title"); if (!envName) envName = w.environment; return true; }
+    catch (e) {
+      // a navigation right after opening Studio cancels requests in flight: that is not a failure, ask again at once
+      if (isAbort(e) && attempt < 3) return loadWorkspace(attempt + 1);
+      wsName.textContent = attempt ? "not reachable" : "..."; wsName.title = "The Studio server did not answer; retrying";
+      if (attempt < 5) setTimeout(() => loadWorkspace(attempt + 1).then((ok) => ok && renderEnv()), 3000);
+      return false;
+    }
+  };
+  await loadWorkspace();
   if (!envName) envName = "development";
   renderEnv();
   render();

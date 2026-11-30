@@ -168,7 +168,7 @@ A foreign file placed in the root is left alone (observed in an earlier installe
 pso dist installer --platform windows --package pso.psopkg --bootstrap pso-bootstrap.mjs --trust keys/release.public.pem --name PSO-Web-<version>-win-x64 --out inst
 ```
 
-With `--publisher "<certificate common name>" --sign-command "<command containing $f>"` the installer is Authenticode-signed while it is built: Inno Setup runs the command on the uninstaller during compilation and on the finished installer (`SignTool=`, `SignedUninstaller=yes`) and refuses a file that comes back unsigned. The release pipeline passes `scripts/psd/codesign.mjs sign` (SHA-256, RFC 3161 timestamp) and then enforces its release gate ([release integrity](/infrastructure/release-integrity-and-signing#windows-code-signing)). `--sign-command` is refused together with `--dev-distribution`.
+With `--publisher "<certificate common name>" --sign-command "<command containing $f>"` the installer is Authenticode-signed while it is built: Inno Setup runs the command on the uninstaller during compilation and on the finished installer (`SignTool=`, `SignedUninstaller=yes`) and refuses a file that comes back unsigned. The release pipeline passes `support/scripts/psd/codesign.mjs sign` (SHA-256, RFC 3161 timestamp) and then enforces its release gate ([release integrity](/infrastructure/release-integrity-and-signing#windows-code-signing)). `--sign-command` is refused together with `--dev-distribution`.
 
 The command writes `pso-setup.iss` and compiles it with Inno Setup 6 or 7 (`ISCC` environment variable or the default install locations). Without Inno Setup it reports `BLOCKED` and exits `2`. The output is the installer plus a manifest with its SHA-256.
 
@@ -246,9 +246,9 @@ This raises the effort of reading and re-creating the implementation. It does **
 ## 4. Release evidence for npm and Maven
 
 ```bash
-node scripts/release.mjs npm   --out release-out/npm   [--sign-key <ed25519 private pem>]
-node scripts/release-maven.mjs --out release-out/maven [--sign-key <ed25519 private pem>]
-node scripts/verify-release.mjs release-out/npm --trust <public pem>
+node support/scripts/release.mjs npm   --out outputs/distribution/npm   [--sign-key <ed25519 private pem>]
+node support/scripts/release-maven.mjs --out outputs/distribution/maven [--sign-key <ed25519 private pem>]
+node support/scripts/verify-release.mjs outputs/distribution/npm --trust <public pem>
 ```
 
 Both scripts work on temporary copies, write artifacts to `--out`, and **publish nothing**. Verified stage report of the npm script (one run):
@@ -277,7 +277,7 @@ What this evidence does and does not give you:
 | provenance | **self-asserted** by the build machine; not an attested SLSA build (that needs a hosted builder that signs it) |
 | GPG signatures for Maven Central, Authenticode for Windows | not done: they need keys and certificates only you can provide |
 | vulnerability scanning | `npm audit` for the production tree; Maven dependencies are not scanned |
-| licence | PSO Web Framework is licensed under Apache-2.0: every package declares it and ships `LICENSE` and `NOTICE`; third-party licenses are inventoried per release (`docs/commercial/licensing-status.md` in the repository) |
+| licence | PSO Web Framework is licensed under Apache-2.0: every package declares it and ships `LICENSE` and `NOTICE`; third-party licenses are inventoried per release (`support/docs/commercial/licensing-status.md` in the repository) |
 
 
 ## Variations

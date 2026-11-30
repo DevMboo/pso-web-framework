@@ -13,13 +13,16 @@ import dockerfile from "highlight.js/lib/languages/dockerfile";
 import markdown from "highlight.js/lib/languages/markdown";
 import ini from "highlight.js/lib/languages/ini";
 import http from "highlight.js/lib/languages/http";
+import python from "highlight.js/lib/languages/python";
+import csharp from "highlight.js/lib/languages/csharp";
+import php from "highlight.js/lib/languages/php";
 import { renderDiagram } from "./diagrams.ts";
 import { slugify } from "./content.ts";
 import { useIcon } from "./icons.ts";
 
-for (const [n, l] of Object.entries({ typescript, javascript, java, bash, powershell, json, yaml, xml, sql, dockerfile, markdown, ini, http })) hljs.registerLanguage(n, l);
-const ALIAS: Record<string, string> = { tsx: "typescript", jsx: "javascript", ts: "typescript", js: "javascript", sh: "bash", shell: "bash", ps1: "powershell", pwsh: "powershell", yml: "yaml", html: "xml", md: "markdown", properties: "ini", "pso-example": "bash", console: "bash", env: "ini", dotenv: "ini", pom: "xml", mjs: "javascript", cjs: "javascript" };
-const LABEL: Record<string, string> = { typescript: "TypeScript", javascript: "JavaScript", java: "Java", bash: "Shell", powershell: "PowerShell", json: "JSON", yaml: "YAML", xml: "XML", sql: "SQL", dockerfile: "Dockerfile", markdown: "Markdown", ini: "Properties", http: "HTTP", text: "Text" };
+for (const [n, l] of Object.entries({ typescript, javascript, java, bash, powershell, json, yaml, xml, sql, dockerfile, markdown, ini, http, python, csharp, php })) hljs.registerLanguage(n, l);
+const ALIAS: Record<string, string> = { tsx: "typescript", jsx: "javascript", ts: "typescript", js: "javascript", sh: "bash", shell: "bash", ps1: "powershell", pwsh: "powershell", yml: "yaml", html: "xml", md: "markdown", properties: "ini", "pso-example": "bash", console: "bash", env: "ini", dotenv: "ini", pom: "xml", mjs: "javascript", cjs: "javascript", py: "python", cs: "csharp", toml: "ini" };
+const LABEL: Record<string, string> = { typescript: "TypeScript", javascript: "JavaScript", java: "Java", bash: "Shell", powershell: "PowerShell", json: "JSON", yaml: "YAML", xml: "XML", sql: "SQL", dockerfile: "Dockerfile", markdown: "Markdown", ini: "Properties", http: "HTTP", text: "Text", python: "Python", csharp: "C#", php: "PHP" };
 
 export const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -41,7 +44,20 @@ export function splitHighlighted(html: string): string[] {
   return lines;
 }
 
-interface Info { lang: string; title?: string; highlight: Set<number>; tab?: string; group?: string; evidence?: string }
+interface Info { lang: string; title?: string; highlight: Set<number>; tab?: string; group?: string; evidence?: string; tech?: string; unavailable?: boolean }
+
+/**
+ * The technologies a reader can choose in PSO Docs (the global selector). Spring Boot and React are the defaults. The TypeScript
+ * orchestrator is the same in every workspace, so it is never a choice.
+ */
+export const TECHS = {
+  backend: [["spring", "Spring Boot", "Java"], ["dotnet", "ASP.NET Core", "C#"], ["laravel", "Laravel", "PHP"], ["fastapi", "FastAPI", "Python"], ["django", "Django", "Python"]],
+  frontend: [["react", "React", "TypeScript"], ["angular", "Angular", "TypeScript"], ["vue", "Vue", "TypeScript"]],
+} as const satisfies Record<string, ReadonlyArray<readonly [string, string, string]>>;
+export type TechAxis = keyof typeof TECHS;
+export const TECH_DEFAULT: Record<TechAxis, string> = { backend: "spring", frontend: "react" };
+export function techAxis(id: string): TechAxis | undefined { return (Object.keys(TECHS) as TechAxis[]).find((a) => TECHS[a].some(([t]) => t === id)); }
+const techName = (id: string): string => { for (const a of Object.values(TECHS)) for (const [t, n, l] of a) if (t === id) return `${n} (${l})`; return id; };
 function parseInfo(info: string): Info {
   const m = /^(\S*)\s*(.*)$/.exec(info.trim())!;
   const lang = m[1] ?? "";
@@ -51,7 +67,9 @@ function parseInfo(info: string): Info {
   const spec = /\{([\d,\s-]+)\}/.exec(rest)?.[1];
   if (spec) for (const part of spec.split(",")) { const [a, b] = part.trim().split("-").map(Number); if (a) for (let i = a; i <= (b ?? a); i++) hl.add(i); }
   const out: Info = { lang, highlight: hl };
-  const title = attr("title"), tab = attr("tab"), group = attr("group"), evidence = attr("evidence");
+  const title = attr("title"), tab = attr("tab"), group = attr("group"), evidence = attr("evidence"), tech = attr("tech");
+  if (tech) out.tech = tech;
+  if (/(^|\s)unavailable(\s|$)/.test(rest)) out.unavailable = true;
   if (evidence) out.evidence = evidence;
   if (title) out.title = title;
   if (tab) out.tab = tab;
@@ -259,6 +277,41 @@ export interface RenderContext {
 }
 export interface Rendered { assets: string[]; html: string; headings: Array<{ depth: number; id: string; text: string }>; links: Array<{ target: string; anchor?: string }>; text: string }
 
+/**
+ * A run of consecutive fences marked tech="<id>" is one example with a variant per technology of one axis (backend or frontend).
+ * Every technology of the axis must be present: as code, or as a fence marked `unavailable` whose text says why the example does not
+ * apply. The HTML carries every variant with its label (readable without JavaScript, by search and by AI exports); the page script then
+ * shows the reader's chosen technology and keeps the others one tab away.
+ */
+function techVariants(first: Tokens.Code, at: number, tokens: TokensList, ctx: RenderContext, n: number, advance: (j: number) => void): string {
+  const firstTech = parseInfo(first.lang!).tech!;
+  const axis = techAxis(firstTech);
+  if (!axis) throw new Error(`${ctx.pageId}: unknown technology "${firstTech}" (backend: ${TECHS.backend.map((x) => x[0]).join(", ")}; frontend: ${TECHS.frontend.map((x) => x[0]).join(", ")})`);
+  const items: Tokens.Code[] = [first];
+  let i = at;
+  for (;;) {
+    let j = i + 1;
+    while (tokens[j]?.type === "space") j++;
+    const nx = tokens[j] as Tokens.Code | undefined;
+    const nt = nx && nx.type === "code" ? parseInfo(nx.lang ?? "").tech : undefined;
+    if (!nt || techAxis(nt) !== axis || items.some((c) => parseInfo(c.lang!).tech === nt)) break;
+    items.push(nx!); i = j;
+  }
+  advance(i);
+  const byTech = new Map(items.map((c) => [parseInfo(c.lang!).tech!, c]));
+  const missing = TECHS[axis].filter(([t]) => !byTech.has(t)).map(([t]) => t);
+  if (missing.length) throw new Error(`${ctx.pageId}: a ${axis} example must cover every ${axis} technology; missing ${missing.join(", ")} (add the variant, or a fence marked "unavailable" that says why it does not apply)`);
+  const uid = `tech-${slugify(ctx.pageId)}-${n}`;
+  const label = axis === "backend" ? "Backend" : "Frontend";
+  const tabs = TECHS[axis].map(([t, name], k) => `<button role="tab" type="button" id="${uid}-t${k}" aria-controls="${uid}-p${k}" data-tech="${t}" aria-selected="${t === TECH_DEFAULT[axis]}" tabindex="${t === TECH_DEFAULT[axis] ? 0 : -1}">${esc(name)}</button>`).join("");
+  const panels = TECHS[axis].map(([t], k) => {
+    const c = byTech.get(t)!, info = parseInfo(c.lang!);
+    const body = info.unavailable ? `<p class="tech-na">${useIcon("info")}<span>${esc(c.text.trim())}</span></p>` : codeBlock(c.text, c.lang!);
+    return `<div role="tabpanel" class="tech-panel" id="${uid}-p${k}" aria-labelledby="${uid}-t${k}" data-tech="${t}"${info.unavailable ? " data-unavailable" : ""}><p class="tech-panel-label">${esc(techName(t))}</p>${body}</div>`;
+  }).join("");
+  return `<div class="tech-variants" data-tech-axis="${axis}" data-tech-default="${TECH_DEFAULT[axis]}"><div class="tech-bar"><span class="tech-bar-label">${label}</span><div role="tablist" aria-label="${label} variants of this example">${tabs}</div><button type="button" class="btn btn-ghost tech-make-default" hidden data-tech-make-default></button></div>${panels}</div>`;
+}
+
 export function renderMarkdown(source: string, ctx: RenderContext): Rendered {
   const md = source.replace(/\{\{(\w+)\}\}/g, (m, k: string) => ctx.vars[k] ?? m);
   const headings: Rendered["headings"] = [];
@@ -342,6 +395,12 @@ export function renderMarkdown(source: string, ctx: RenderContext): Rendered {
         out.push(pso(`<aside class="callout callout-${a.cls}" role="note"><div class="callout-title">${useIcon(a.icon)}<span>${a.title}</span></div><div class="callout-body">${inner}</div></aside>`, t.raw));
         continue;
       }
+    }
+    if (t.type === "code" && /\btech="/.test(t.lang ?? "")) {
+      const start = i;
+      const html = techVariants(t as Tokens.Code, i, tokens, ctx, out.length, (j) => { i = j; });
+      out.push(pso(html, tokens.slice(start, i + 1).map((x) => x.raw).join("")));
+      continue;
     }
     if (t.type === "code" && /\btab="/.test(t.lang ?? "")) {
       const group = parseInfo(t.lang!).group ?? "g";

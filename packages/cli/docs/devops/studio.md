@@ -11,7 +11,7 @@ pso studio [--port N] [--no-open] [--remote]
 
 Studio is a read-only control center (with `--remote` it also gains the **Cloud** section to manage servers: see [Studio Cloud section](/cloud/studio-cloud)) for the workspace it was started in. Every figure comes from the workspace files, the `pso dev` registry, live health probes or log files. Nothing is simulated: when a source does not exist, the screen says so instead of showing zero.
 
-![PSO Studio overview for a generated workspace before either service has started, showing zero healthy services, one declared route, topology and configuration diagnostics](@/assets/screenshots/studio-overview.png)
+![PSO Studio overview for a generated workspace before either service has started: the grouped navigation, zero of two services healthy, six declared routes, the runtime health ledger, the topology and the security configuration diagnostics](@/assets/screenshots/studio-overview.png)
 
 *A real Studio capture from a disposable workspace before `pso dev` started. `0/2` healthy means both declared services are stopped; it does not mean the route declaration is missing. The topology shows the gateway-to-catalog route, while Recent activity names missing development JWT settings. Start the services and refresh to compare the live state.*
 

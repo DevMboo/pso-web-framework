@@ -157,7 +157,7 @@ test("pso dist installer --sign-command: Inno Setup hands the uninstaller to the
   const fake = join(base, "gate"); mkdirSync(fake);
   const pe = Buffer.alloc(512); pe.write("MZ", 0, "latin1"); pe.writeUInt32LE(0x40, 0x3c); pe.write("PE\0\0", 0x40, "latin1"); pe.writeUInt16LE(0x8664, 0x44);
   writeFileSync(join(fake, "PSO-Web-9.9.9-win-x64.exe"), pe);
-  const gateRun = spawnSync(process.execPath, [join(import.meta.dirname, "..", "..", "..", "scripts", "psd", "codesign.mjs"), "gate", "--dir", fake, "--publisher", "PSO Games"], { encoding: "utf8" });
+  const gateRun = spawnSync(process.execPath, [join(import.meta.dirname, "..", "..", "..", "support", "scripts", "psd", "codesign.mjs"), "gate", "--dir", fake, "--publisher", "PSO Games"], { encoding: "utf8" });
   assert.equal(gateRun.status, 1, gateRun.stdout + gateRun.stderr);
   assert.match(gateRun.stdout, /FAILED\s+Authenticode gate: 1 executable/); assert.match(gateRun.stdout, /REFUSED gate\/PSO-Web-9\.9\.9-win-x64\.exe/);
 });

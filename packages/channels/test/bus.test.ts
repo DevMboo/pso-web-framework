@@ -1,5 +1,5 @@
 import { test, after } from "node:test";
-import { sessionEnv } from "../../../scripts/dispatch-brokers.mjs";
+import { sessionEnv } from "../../../support/scripts/dispatch-brokers.mjs";
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { connect, createServer } from "node:net";
@@ -20,7 +20,7 @@ import {
  */
 const REDIS = (sessionEnv(undefined, ["redis"]) as Record<string, string | undefined>)["PSO_TEST_REDIS_URL"] ?? "redis://127.0.0.1:1";
 const reachable = await new Promise<boolean>((r) => { const u = new URL(REDIS); const s = connect(Number(u.port || 6379), u.hostname); s.once("connect", () => { s.destroy(); r(true); }); s.once("error", () => r(false)); });
-const needsRedis = { timeout: 60_000, skip: reachable ? false : "no local Redis (node scripts/dispatch-brokers.mjs up)" } as const;
+const needsRedis = { timeout: 60_000, skip: reachable ? false : "no local Redis (node support/scripts/dispatch-brokers.mjs up)" } as const;
 
 type Dec = (...a: never[]) => void;
 const method = (cls: Function, name: string, ds: Dec[], params: Array<[number, Dec]> = []): void => {

@@ -21,7 +21,7 @@ pso build
 
 `pso security:check` fails (`SEC005`, exit 1) until the production issuer, audience and a key source are set, in `pso.config.json` or in the environment of the shell that runs it; set them before this step. Without `pso build`, `pso deploy:plan --target native` stops with "No build artifacts found".
 
-Inspect `.pso/artifacts/manifest.json`: it lists artifacts and SHA-256 checksums. `pso test` runs service tests; a service without tests is reported as `no-tests`, not verified. Confirm production issuer, audience, key source, broker secrets and database settings before activation ([security checklist](/security/checklist)).
+Inspect `.pso/artifacts/manifest.json`: it lists artifacts and SHA-256 checksums. `pso test` runs every project's unit tests; a project without tests is reported as *no tests*, not verified. Confirm production issuer, audience, key source, broker secrets and database settings before activation ([security checklist](/security/checklist)).
 
 ## Plan and activate
 

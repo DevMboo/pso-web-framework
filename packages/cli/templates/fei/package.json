@@ -7,7 +7,7 @@
     "dev": "rspack serve",
     "build": "rspack build --mode production",
     "typecheck": "pso-frontend generate && tsc --noEmit",
-    "test": "node --test test/*.test.ts"
+    "test": "node --import @pso/testing/register --test --test-force-exit \"test/**/*.test.ts\""
   },
   "dependencies": {
     "@module-federation/enhanced": "{{mf}}",
@@ -20,18 +20,24 @@
     "react-router-dom": "{{router}}"
   },
   "devDependencies": {
+    "@pso/testing": "0.1.0",
     "@rspack/cli": "{{rspack}}",
     "@rspack/core": "{{rspack}}",
     "@rspack/dev-server": "{{devServer}}",
     "@tailwindcss/postcss": "{{tailwind}}",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
     "@types/node": "^24.0.0",
     "@types/react": "{{typesReact}}",
     "@types/react-dom": "{{typesReactDom}}",
     "css-loader": "{{cssLoader}}",
+    "jsdom": "31.0.1",
     "postcss": "{{postcss}}",
     "postcss-loader": "{{postcssLoader}}",
     "tailwindcss": "{{tailwind}}",
     "typescript": "{{typescript}}"
   },
-  "engines": { "node": ">=24" }
+  "engines": {
+    "node": ">=24"
+  }
 }

@@ -1,7 +1,7 @@
-// Not a test (no .test.ts suffix): produces the real Dispatch transcript quoted in the documentation. Needs the local brokers (node scripts/dispatch-brokers.mjs up).
+// Not a test (no .test.ts suffix): produces the real Dispatch transcript quoted in the documentation. Needs the local brokers (node support/scripts/dispatch-brokers.mjs up).
 // Run: node packages/cli/test/_demo-dispatch.ts
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { sessionEnv } from "../../../scripts/dispatch-brokers.mjs";
+import { sessionEnv } from "../../../support/scripts/dispatch-brokers.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";

@@ -97,7 +97,7 @@ function planFor(ctx: Ctx) {
   const allowSnapshot = ctx.flags["allow-snapshot"] === true;
   const production = (process.env["PSO_ENV"] ?? process.env["NODE_ENV"]) === "production";
   if (allowSnapshot && production) throw new CliError("--allow-snapshot is not accepted for the production environment (PSO_ENV=production)", "A production release is built from fixed versions: see the hint of the SNAPSHOT refusal");
-  if (snapshots.length && !allowSnapshot) throw new CliError(`Refusing to deploy a SNAPSHOT build:\n - ${snapshots.join("\n - ")}`, "A release uses fixed versions: build the PSO artifacts with a release version (node scripts/release-maven.mjs) and set <pso.version> and the service <version> to fixed versions. For a development deployment pass --allow-snapshot");
+  if (snapshots.length && !allowSnapshot) throw new CliError(`Refusing to deploy a SNAPSHOT build:\n - ${snapshots.join("\n - ")}`, "A release uses fixed versions: build the PSO artifacts with a release version (node support/scripts/release-maven.mjs) and set <pso.version> and the service <version> to fixed versions. For a development deployment pass --allow-snapshot");
   const id = releaseId(version, arts);
   const cur = existsSync(join(abs, "current.json")) ? (JSON.parse(readFileSync(join(abs, "current.json"), "utf8")) as { release: string }) : null;
   return { root, target, release: id, snapshots: allowSnapshot ? snapshots : [], steps: [`copy ${arts.length} artifact(s) to ${join(abs, "releases", id)}`, "verify checksums", "switch current.json atomically", ...(ctx.flags["health-url"] ? ["verify health, roll back automatically on failure"] : [])], files: arts, dir: abs, previous: cur?.release ?? null, config };
@@ -179,7 +179,7 @@ export const DEVOPS_COMMANDS: Record<string, Command> = {
         // a missing artifact is named now, with the fix, instead of surfacing as an npm error inside a container build
         ...notPortable.map((n) => `WARNING    ${n.service}: ${n.dependencies.join(", ")} resolve to a path on THIS machine; the image build (and any other checkout) cannot find them. Run \`pso docker:init --vendor --force\`, or install them from your npm registry`),
         ...vendoredMaven.flatMap((v) => [`${dry(ctx) ? "[dry-run] " : ""}vendored   ${v.service}: com.pso ${v.version} (${v.artifacts.length} artifacts, ${v.files} files) -> ${MAVEN_VENDOR_DIR}`,
-          ...(v.snapshot ? [`           NOTE: ${v.version} is a SNAPSHOT: right for development images. For a release, build fixed-version artifacts (node scripts/release-maven.mjs) and set <pso.version> to that version`] : [])]),
+          ...(v.snapshot ? [`           NOTE: ${v.version} is a SNAPSHOT: right for development images. For a release, build fixed-version artifacts (node support/scripts/release-maven.mjs) and set <pso.version> to that version`] : [])]),
         ...tlsNotes,
         ...(orch ? Object.entries(transports).filter(([, t]) => t === "plaintext").map(([n]) => `NOTE       ${orch.name} -> ${n}: plain HTTP on the private compose network, authorized for this upstream only (PSO_UPSTREAM_${n.toUpperCase().replace(/-/g, "_")}_ALLOW_PLAINTEXT). Not encrypted; the caller's bearer token is not forwarded over it. See the header of docker-compose.yml for TLS`) : []),
         ...(orch && existsSync(join(dir(root, orch), "src", "main.ts")) && /process\.exit\(1\),\s*10_000/.test(readFileSync(join(dir(root, orch), "src", "main.ts"), "utf8")) ? [`WARNING    ${orch.name}: src/main.ts ends the process 10 s after a signal, whatever http.shutdown.graceMs says. Run \`pso migrate\` to see the change and \`pso migrate --apply\` to make it (or replace its .then block with ".then((app) => { shutdownOnSignals(app); })", exported by @pso/http)`] : []),
@@ -253,38 +253,6 @@ export const DEVOPS_COMMANDS: Record<string, Command> = {
       writeFileSync(join(out, "manifest.json"), JSON.stringify(all, null, 2) + "\n");
       emit(ctx, { artifacts: built }, built.map((a) => `${a.service.padEnd(16)} ${a.file}  ${a.bytes} bytes  sha256:${a.sha256.slice(0, 12)}`).join("\n"));
       return 0;
-    },
-  },
-
-  "test": {
-    usage: "pso test [--service name] [--toolchain auto|native|docker] [--json]",
-    summary: "Run each service's own tests (npm test, mvnw test, dotnet test, php artisan test, pytest); fails if any fail",
-    run(ctx) {
-      const { root, config } = requireWorkspace(ctx);
-      const rows: Array<{ service: string; status: "passed" | "failed" | "no-tests"; detail: string }> = [];
-      for (const s of pick(ctx, config.services)) {
-        const d = dir(root, s);
-        if (s.runtime === "node") {
-          const pkg = JSON.parse(readFileSync(join(d, "package.json"), "utf8")) as { scripts?: Record<string, string> };
-          if (!pkg.scripts?.["test"]) { rows.push({ service: s.name, status: "no-tests", detail: "no \"test\" script in package.json" }); continue; }
-          const r = run("npm", ["test", "--silent"], d);
-          rows.push({ service: s.name, status: r.status === 0 ? "passed" : "failed", detail: r.status === 0 ? "npm test" : (r.stdout + r.stderr).split("\n").slice(-8).join("\n") });
-        } else if (isNativeRuntime(s.runtime)) {
-          const integ = integrationOf(s.runtime);
-          const tc = ensurePrepared(ctx, d, s.runtime);
-          let detail = integ.test.map((a) => a.join(" ")).join(" && ");
-          let ok = true;
-          try { runSteps(tc, d, [...integ.install, ...integ.test], `testing ${s.name}`); }
-          catch (e) { ok = false; detail = `${(e as CliError).message}\n${(e as CliError).hint ?? ""}`; }
-          rows.push({ service: s.name, status: ok ? "passed" : "failed", detail: ok ? `${detail}${tc.mode === "docker" ? ` (in ${tc.image})` : ""}` : detail });
-        } else {
-          const r = mvnw(d, ["test"]);
-          const n = [...(r.stdout ?? "").matchAll(/Tests run: (\d+), Failures: (\d+), Errors: (\d+)/g)].pop();
-          rows.push({ service: s.name, status: r.status === 0 ? "passed" : "failed", detail: n ? `${n[1]} tests, ${n[2]} failures, ${n[3]} errors` : (r.stdout + r.stderr).split("\n").filter((l) => /ERROR/.test(l)).slice(0, 8).join("\n") });
-        }
-      }
-      emit(ctx, rows, rows.map((r) => `${r.status.padEnd(9)} ${r.service.padEnd(16)} ${r.detail}`).join("\n"));
-      return rows.some((r) => r.status === "failed") ? 1 : 0;
     },
   },
 

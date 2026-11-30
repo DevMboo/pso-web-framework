@@ -16,7 +16,7 @@ Type-checks and **compiles** Node services (`npm run build`), packs them with `n
 
 ## Test and lint
 
-`pso test` runs each service's own tests (`npm test` / `mvnw test`); services without tests are reported as `no-tests`. `pso lint` runs workspace validation, the security check and the TypeScript check, and reports missing dependencies instead of skipping them.
+`pso test` runs the unit tests of every project with its native runner (Maven Surefire, `dotnet test`, PHPUnit, pytest, `node:test`) and prints one report; a project without tests is reported as *no tests* (exit code 4), never as passed ([Running tests](/testing/running)). `pso lint` runs workspace validation, the security check and the TypeScript check, and reports missing dependencies instead of skipping them.
 
 ## Plan, deploy, roll back (native target)
 
@@ -82,15 +82,15 @@ PSO places artifacts and switches the active release; **starting the processes f
 | Version | Where | Why it matters |
 |---|---|---|
 | the service's own | `<project><version>` | the artifact you deploy |
-| the PSO artifacts | `<pso.version>` | every `com.pso` dependency; `0.1.0-SNAPSHOT` is a local development build from `pso java:install` |
+| the PSO artifacts | `<pso.version>` | every `com.pso` dependency; `0.3.0-SNAPSHOT` is a local development build from `pso java:install` |
 
 The version of the Spring Boot parent is not part of the rule. (Earlier versions read exactly that one, so a service on PSO SNAPSHOT artifacts was accepted as a release.)
 
 ```text evidence="expected"
 $ pso deploy:plan --target native --dir /srv/shop --release 1.0.0
 error: Refusing to deploy a SNAPSHOT build:
- - orders: the PSO artifacts are 0.1.0-SNAPSHOT (<pso.version>): a local development build of com.pso:*
-hint: A release uses fixed versions: build the PSO artifacts with a release version (node scripts/release-maven.mjs) and set <pso.version> and the service <version> to fixed versions. For a development deployment pass --allow-snapshot
+ - orders: the PSO artifacts are 0.3.0-SNAPSHOT (<pso.version>): a local development build of com.pso:*
+hint: A release uses fixed versions: build the PSO artifacts with a release version (node support/scripts/release-maven.mjs) and set <pso.version> and the service <version> to fixed versions. For a development deployment pass --allow-snapshot
 ```
 
 | Policy | Command | Result |

@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { buildContract, diffContracts, parseResponseSpec, renderContractTs, type OrchestratorContract } from "../src/frontend-contracts.ts";
 import { typedOperations } from "@pso/frontend";
 
-const commerce = resolve(import.meta.dirname, "..", "..", "..", "fixtures", "pso-commerce");
+const commerce = resolve(import.meta.dirname, "..", "..", "..", "support", "fixtures", "pso-commerce");
 const config = JSON.parse(readFileSync(join(commerce, "pso.workspace.json"), "utf8"));
 
 test("response specifications: DTOs, collections, nullable bodies, void and problem; everything else is refused", () => {

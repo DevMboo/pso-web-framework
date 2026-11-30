@@ -29,6 +29,7 @@ import { INFRA_COMMANDS } from "./commands-infra.ts";
 import { DOCKER_COMMANDS } from "./commands-docker.ts";
 import { MIGRATE_WORKSPACE_COMMANDS } from "./commands-workspace-migrate.ts";
 import { HOST_COMMANDS } from "./commands-host.ts";
+import { TESTING_COMMANDS } from "./commands-testing.ts";
 
 /**
  * How many positional arguments each command takes after its name. A command that is missing here fails the CLI's own tests: an
@@ -46,7 +47,7 @@ export const MAX_ARGS: Readonly<Record<string, number>> = {
   "make:dispatch-event": 1, "make:dispatch-handler": 1, "make:app": 1,
   "migrate": 0, "repair": 0, "rollback": 0, "routes:inspect": 1, "routes:list": 0, "security:audit": 0, "security:check": 0, "security:keys": 0,
   "security:policy": 0, "security:rotate": 0, "security:validate": 0, "services:graph": 0, "services:health": 0, "services:inspect": 1, "services:list": 0,
-  "services:register": 1, "services:unregister": 1, "setup": 0, "storage:enable": 1, "storage:validate": 0, "studio": 0, "test": 0,
+  "services:register": 1, "services:unregister": 1, "setup": 0, "storage:enable": 1, "storage:validate": 0, "studio": 0, "test": 0, "test:report": 1, "test:history": 0, "testing:install": 0, "make:test": 1,
   "tls:check": 0, "tls:init": 0, "uninstall": 0, "types": 0, "update": 1, "validate": 0, "idp:dev": 1,
   "connection:add": 1, "connection:list": 0, "connection:test": 1, "connection:key": 1, "connection:rotate": 1, "connection:revoke": 1, "connection:remove": 1, "connection:tunnel": 1,
   "agent:install": 1, "agent:enroll": 1, "agent:status": 1, "agent:upgrade": 1, "agent:releases": 1, "agent:rollback": 1, "agent:uninstall": 1,
@@ -62,5 +63,5 @@ export const MAX_ARGS: Readonly<Record<string, number>> = {
 };
 
 /** Every implemented command. Add new command modules here. */
-export const ALL_COMMANDS: Record<string, Command> = { ...TLS_COMMANDS, ...MIGRATE_COMMANDS, ...COMMANDS, ...MAKE_COMMANDS, ...TYPES_COMMANDS, ...IDP_COMMANDS, ...SERVICE_COMMANDS, ...CONFIG_COMMANDS, ...SECURITY_COMMANDS, ...RESOURCE_COMMANDS, ...DEVOPS_COMMANDS, ...STUDIO_COMMANDS, ...DB_COMMANDS, ...HTTP_COMMANDS, ...AI_COMMANDS, ...DIST_COMMANDS, ...INSTALL_COMMANDS, ...DEPLOY_COMMANDS, ...JAVA_COMMANDS, ...DISPATCH_COMMANDS, ...STORAGE_COMMANDS, ...CHANNEL_COMMANDS, ...INTEGRATION_COMMANDS, ...CLOUD_COMMANDS, ...FRONTEND_COMMANDS, ...FRONTEND_RELEASE_COMMANDS, ...INFRA_COMMANDS, ...DOCKER_COMMANDS, ...MIGRATE_WORKSPACE_COMMANDS, ...HOST_COMMANDS, ...STRUCTURE_COMMANDS };
+export const ALL_COMMANDS: Record<string, Command> = { ...TLS_COMMANDS, ...MIGRATE_COMMANDS, ...COMMANDS, ...MAKE_COMMANDS, ...TYPES_COMMANDS, ...IDP_COMMANDS, ...SERVICE_COMMANDS, ...CONFIG_COMMANDS, ...SECURITY_COMMANDS, ...RESOURCE_COMMANDS, ...DEVOPS_COMMANDS, ...STUDIO_COMMANDS, ...DB_COMMANDS, ...HTTP_COMMANDS, ...AI_COMMANDS, ...DIST_COMMANDS, ...INSTALL_COMMANDS, ...DEPLOY_COMMANDS, ...JAVA_COMMANDS, ...DISPATCH_COMMANDS, ...STORAGE_COMMANDS, ...CHANNEL_COMMANDS, ...INTEGRATION_COMMANDS, ...CLOUD_COMMANDS, ...FRONTEND_COMMANDS, ...FRONTEND_RELEASE_COMMANDS, ...INFRA_COMMANDS, ...DOCKER_COMMANDS, ...MIGRATE_WORKSPACE_COMMANDS, ...HOST_COMMANDS, ...STRUCTURE_COMMANDS, ...TESTING_COMMANDS };
 for (const [name, cmd] of Object.entries(ALL_COMMANDS)) if (cmd.args === undefined && MAX_ARGS[name] !== undefined) cmd.args = MAX_ARGS[name]!;

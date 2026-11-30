@@ -4,30 +4,40 @@ target
 *.tsbuildinfo
 .pso/
 
-# fixtures/: validation workloads. Never commit generated artifacts, dependencies, credentials or local environment files.
-fixtures/**/node_modules/
-fixtures/**/target/
-fixtures/**/dist/
-fixtures/**/.pso/
-fixtures/**/.env
-fixtures/**/.env.*
-!fixtures/**/.env.example
-fixtures/**/*.private.pem
-fixtures/**/*.key
-fixtures/**/*.pem
-!fixtures/**/jwks.json
-fixtures/**/.tls/
-fixtures/**/tls/
-fixtures/**/idp/keys/
-fixtures/**/keys/
-fixtures/pso-cloud-validation/artifacts/
-fixtures/pso-cloud-validation/signed/
+# support/fixtures/: validation workloads. Never commit generated artifacts, dependencies, credentials or local environment files.
+support/fixtures/**/node_modules/
+support/fixtures/**/target/
+support/fixtures/**/dist/
+support/fixtures/**/.pso/
+support/fixtures/**/.env
+support/fixtures/**/.env.*
+!support/fixtures/**/.env.example
+support/fixtures/**/*.private.pem
+support/fixtures/**/*.key
+support/fixtures/**/*.pem
+!support/fixtures/**/jwks.json
+support/fixtures/**/.tls/
+support/fixtures/**/tls/
+support/fixtures/**/idp/keys/
+support/fixtures/**/keys/
+support/fixtures/pso-cloud-validation/artifacts/
+support/fixtures/pso-cloud-validation/signed/
 
-# Release staging and outputs, internal assessments and generated tools: built locally or in CI, never part of the source.
+# Every generated artifact of the framework repository lives in outputs/ (support/scripts/lib/outputs.mjs): distribution, publication, snapshots,
+# builds, evidence, reports, coverage, logs and temp. The former locations stay ignored so an older script run never adds them.
+/outputs/
 /publication-work/
 /release-out/
 /assessment-blind/
 /build/
+# dependency/: the organized bundled dependencies. Its README, inventory and runtime descriptors are source; the binaries are built or
+# copied in (support/scripts/build-sdks.mjs, a Node.js runtime for the installer) and never committed.
+/dependency/node/*
+!/dependency/node/runtime.json
+/dependency/dotnet/nuget/
+/dependency/php/composer/
+/dependency/python/wheels/
+/dependency/kit.json
 
 # Secrets and local state anywhere in the tree: private keys, certificate stores, environment files, generated infrastructure.
 .env
@@ -51,57 +61,61 @@ CLAUDE.md
 AGENTS.md
 
 # Internal implementation reports and run evidence stay private. Only what the documentation tests read is published.
-/docs/implementation/*
-!/docs/implementation/documentation-coverage.md
-!/docs/implementation/evidence/
-/docs/implementation/evidence/*
-!/docs/implementation/evidence/registry.json
-!/docs/implementation/evidence/crud-401-gateway.log
-!/docs/implementation/evidence/crud-catalog-startup.log
-!/docs/implementation/evidence/crud-extensions-gateway-transcript.txt
-!/docs/implementation/evidence/crud-extensions-maven-transcript.txt
-!/docs/implementation/evidence/crud-outage-maven-transcript.txt
-!/docs/implementation/evidence/crud-transcript.txt
-!/docs/implementation/evidence/demo-*.txt
-!/docs/implementation/evidence/diagnostics-lab.txt
-!/docs/implementation/evidence/dispatch-lab.txt
-!/docs/implementation/evidence/event-driven-transcript.txt
-!/docs/implementation/evidence/v020/
-/docs/implementation/evidence/v020/*
-!/docs/implementation/evidence/v020/crud-http-examples.json
-!/docs/implementation/evidence/v020/deploy-rollback.json
-!/docs/implementation/evidence/v020/process-mode.json
+/support/docs/implementation/*
+!/support/docs/implementation/documentation-coverage.md
+!/support/docs/implementation/evidence/
+/support/docs/implementation/evidence/*
+!/support/docs/implementation/evidence/registry.json
+!/support/docs/implementation/evidence/crud-401-gateway.log
+!/support/docs/implementation/evidence/crud-catalog-startup.log
+!/support/docs/implementation/evidence/crud-extensions-gateway-transcript.txt
+!/support/docs/implementation/evidence/crud-extensions-maven-transcript.txt
+!/support/docs/implementation/evidence/crud-outage-maven-transcript.txt
+!/support/docs/implementation/evidence/crud-transcript.txt
+!/support/docs/implementation/evidence/demo-*.txt
+!/support/docs/implementation/evidence/diagnostics-lab.txt
+!/support/docs/implementation/evidence/dispatch-lab.txt
+!/support/docs/implementation/evidence/event-driven-transcript.txt
+!/support/docs/implementation/evidence/v020/
+/support/docs/implementation/evidence/v020/*
+!/support/docs/implementation/evidence/v020/crud-http-examples.json
+!/support/docs/implementation/evidence/v020/deploy-rollback.json
+!/support/docs/implementation/evidence/v020/process-mode.json
 
-# fixtures/pso-cloud-validation: scenarios and administrator scripts written for one private validation server stay local; the workload,
+# support/fixtures/pso-cloud-validation: scenarios and administrator scripts written for one private validation server stay local; the workload,
 # the declarations and the generic scenarios (configured through ECV_* variables) are public.
-/fixtures/pso-cloud-validation/scenarios/server-setup/
-/fixtures/pso-cloud-validation/scenarios/tunnel.mjs
-/fixtures/pso-cloud-validation/scenarios/studio-ecv.mjs
-/fixtures/pso-cloud-validation/scenarios/studio-ohv-final.mjs
-/fixtures/pso-cloud-validation/scenarios/studio-termination.mjs
-/fixtures/pso-cloud-validation/scenarios/ohv-studio.mjs
-/fixtures/pso-cloud-validation/scenarios/ohv-nginx.mjs
-/fixtures/pso-cloud-validation/scenarios/playground-browser.mjs
-/fixtures/pso-cloud-validation/scenarios/playground-reconnect.mjs
-/fixtures/pso-cloud-validation/scenarios/package-gateway.mjs
+/support/fixtures/pso-cloud-validation/scenarios/server-setup/
+/support/fixtures/pso-cloud-validation/scenarios/tunnel.mjs
+/support/fixtures/pso-cloud-validation/scenarios/studio-ecv.mjs
+/support/fixtures/pso-cloud-validation/scenarios/studio-ohv-final.mjs
+/support/fixtures/pso-cloud-validation/scenarios/studio-termination.mjs
+/support/fixtures/pso-cloud-validation/scenarios/ohv-studio.mjs
+/support/fixtures/pso-cloud-validation/scenarios/ohv-nginx.mjs
+/support/fixtures/pso-cloud-validation/scenarios/playground-browser.mjs
+/support/fixtures/pso-cloud-validation/scenarios/playground-reconnect.mjs
+/support/fixtures/pso-cloud-validation/scenarios/package-gateway.mjs
 
 # Vendored framework artifacts (`pso docker:init --vendor` writes vendor/pso/*.tgz and vendor/maven/** for container image builds):
 # generated from the current source on demand, never committed. Fixtures reference the framework source (file:../../packages/<pkg>).
-fixtures/**/vendor/
+support/fixtures/**/vendor/
 
 # 0.3.0 native development kits: build outputs, never committed. The kit shipped with the CLI (packages/cli/sdk/<version>/) is built
-# from pso-dotnet/, pso-php/ and pso-python/ by `node scripts/build-sdks.mjs` as a release build step.
-packages/cli/sdk/*/
-pso-dotnet/**/bin/
-pso-dotnet/**/obj/
-scripts/interop/agents/dotnet/bin/
-scripts/interop/agents/dotnet/obj/
-pso-php/pso-laravel/vendor/
-pso-php/pso-laravel/composer.lock
+# from dependency/dotnet/, dependency/php/ and dependency/python/ by `node support/scripts/build-sdks.mjs` as a release build step.
+packages/cli/sdk/
+dependency/dotnet/**/bin/
+dependency/dotnet/**/obj/
+dependency/dotnet/TestResults/
+support/scripts/interop/agents/dotnet/bin/
+support/scripts/interop/agents/dotnet/obj/
+dependency/php/*/vendor/
+dependency/php/*/composer.lock
 .phpunit.result.cache
 __pycache__/
 *.egg-info/
 .pytest_cache/
-pso-python/.venv/
-# the last run of the Dispatch interoperability matrix (evidence is copied to docs/implementation/evidence/)
-scripts/interop/last-dispatch-matrix.json
+dependency/python/.venv/
+# the last run of the Dispatch interoperability matrix (evidence is copied to support/docs/implementation/evidence/)
+support/scripts/interop/last-dispatch-matrix.json
+
+# Hallmark design records (before/after screenshots, lint records): local only
+/.hallmark/

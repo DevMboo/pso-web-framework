@@ -66,7 +66,7 @@ npm link
 pso doctor
 ```
 
-Alternatively run `node path/to/pso-web-framework/packages/cli/bin/pso.js` without linking. A checkout also has `pso-java/`; there `pso java:install` builds and installs its `0.1.0-SNAPSHOT` artifacts, which are distinct from the installed rc.7 artifacts. Rebuild the checkout after source changes, and remove the global link with `npm unlink -g @pso/cli` when finished. [Installed versus development CLI](/devops/installed-and-development-cli) explains how to identify which `pso` is running.
+Alternatively run `node path/to/pso-web-framework/packages/cli/bin/pso.js` without linking. A checkout also has `dependency/java/`; there `pso java:install` builds and installs its `0.3.0-SNAPSHOT` artifacts, which are distinct from the installed release artifacts. Rebuild the checkout after source changes, and remove the global link with `npm unlink -g @pso/cli` when finished. [Installed versus development CLI](/devops/installed-and-development-cli) explains how to identify which `pso` is running.
 
 ## Start a workspace
 

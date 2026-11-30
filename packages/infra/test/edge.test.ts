@@ -125,7 +125,7 @@ test("distribution: the edge resources are in the npm package, the installer all
   for (const r of EDGE_RESOURCES) assert.ok(existsSync(join(EDGE_DIR, r)), r);
   const dist = JSON.parse(readFileSync(join(repo, "dist.config.json"), "utf8")) as { components: Array<{ include: Array<{ from: string; to: string }> }> };
   assert.ok(dist.components[0]!.include.some((i) => i.from === "packages/infra/edge" && i.to === "node_modules/@pso/infra/edge"), "dist.config.json copies packages/infra/edge");
-  const { classify } = await import(new URL("../../../scripts/psd/policy.mjs", import.meta.url).href) as { classify: (p: string) => { cls: string; id: string } | null };
+  const { classify } = await import(new URL("../../../support/scripts/psd/policy.mjs", import.meta.url).href) as { classify: (p: string) => { cls: string; id: string } | null };
   for (const r of EDGE_RESOURCES) { const c = classify(`node_modules/@pso/infra/edge/${r}`); assert.equal(c?.cls, "A", `${r}: ${JSON.stringify(c)}`); }
   const npm = spawnSync(process.platform === "win32" ? "npm.cmd" : "npm", ["pack", "--dry-run", "--json"], { cwd: join(EDGE_DIR, ".."), encoding: "utf8", shell: process.platform === "win32" });
   assert.equal(npm.status, 0, npm.stderr);

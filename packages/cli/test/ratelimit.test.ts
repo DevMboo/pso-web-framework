@@ -5,7 +5,7 @@ import type { IncomingMessage } from "node:http";
 import { LocalRateLimiter, RedisRateLimiter, loadRateLimitConfig, clientAddress, RateLimitConfigError } from "@pso/http";
 import { buildGateway, expectProblem, type Gw } from "./gw-fixture.ts";
 // @ts-expect-error plain ESM script shared with the other dispatch tests
-import { up, dockerAvailable } from "../../../scripts/dispatch-brokers.mjs";
+import { up, dockerAvailable } from "../../../support/scripts/dispatch-brokers.mjs";
 
 let redisUrl: string | undefined;
 let blocked: string | false = false;
@@ -166,11 +166,11 @@ test("an invalid rate limit configuration stops start-up before anything listens
 });
 
 // ------------------------------------------------------------------ cross-runtime conformance
-test("conformance: the shared contract (fixtures/contracts/ratelimit/contract.json) holds for the TypeScript implementation", async () => {
+test("conformance: the shared contract (support/fixtures/contracts/ratelimit/contract.json) holds for the TypeScript implementation", async () => {
   const { readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const { trustedList } = await import("../../http/src/ratelimit.ts");
-  const c = JSON.parse(readFileSync(join(import.meta.dirname, "../../../fixtures/contracts/ratelimit/contract.json"), "utf8")) as {
+  const c = JSON.parse(readFileSync(join(import.meta.dirname, "../../../support/fixtures/contracts/ratelimit/contract.json"), "utf8")) as {
     bucket: Array<{ name: string; policy: { limit: number; windowSeconds: number; burst: number }; steps: Array<{ t: number; key: string; allowed: boolean; remaining?: number; retryAfter?: number }> }>;
     clientAddress: { trustedProxies: string[]; cases: Array<{ name: string; trusted?: boolean; peer: string; xff: string[]; expect: string }> };
   };
