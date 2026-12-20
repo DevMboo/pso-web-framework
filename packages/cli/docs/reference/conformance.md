@@ -9,7 +9,7 @@ related: [reference/error-standard, security/rate-limiting, dispatch/contracts, 
 > [!STATUS]
 > **Not validated:** the behaviors listed under [Not covered](#not-covered-so-not-claimed) are tested in each runtime separately, without a shared fixture, so no cross-runtime claim is made for them.
 
-A claim of "the same behavior in both runtimes" is only made where a language-neutral fixture is executed by **both**. Each fixture is a plain JSON file under `support/fixtures/contracts/`; each runtime has a test that fails when it disagrees with the file. Where a runtime does not implement something, the fixture does not pretend it does.
+A claim of "the same behavior in both runtimes" is only made where a language-neutral fixture is executed by **both**. Each fixture is a plain JSON file in the framework's source repository; each runtime has a test that fails when it disagrees with the file. Where a runtime does not implement something, the fixture does not pretend it does.
 
 | Contract | Fixture | TypeScript test | Java test | What is proven |
 |---|---|---|---|---|

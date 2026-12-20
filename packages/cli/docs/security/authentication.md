@@ -176,7 +176,7 @@ The list is a JSON file that you control. It is checked again for changes every 
 
 Several orchestrator instances can share one list held in Redis: `revocation.redisUrl` (`PSO_JWT_REVOCATION_REDIS_URL`) and `revocation.redisKey` (default `pso:revoked:jti`). Every request runs `SISMEMBER <key> <jti>`, so an id you add with `SADD` takes effect at once. This uses the `ioredis` package that the shared rate limit uses. A non-local Redis must use `rediss://` in production. If Redis cannot be read, the token is refused unless `revocation.onFailure` is `open`. The file and the Redis set can be used together.
 
-The file format is a cross-runtime contract (`support/fixtures/contracts/revocation/cases.json`): the orchestrator, the Spring starter and the .NET, PHP and Python SDKs reach the same verdict for every case.
+The file format is a cross-runtime contract, checked by one shared set of cases: the orchestrator, the Spring starter and the .NET, PHP and Python SDKs reach the same verdict for every case.
 
 ### Token introspection (RFC 7662)
 
