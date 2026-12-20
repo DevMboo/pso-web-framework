@@ -2,12 +2,14 @@
 title: Delivery guarantees, retries, dead letters and idempotency
 description: What at-least-once means in PSO Dispatch and exactly what the runtime does on success, failure and poison messages.
 order: 6
-status: partial
+status: implemented
 keywords: [at least once, retry, backoff, dead letter, dlq, poison, idempotency, acknowledgement]
 related: [dispatch/overview, dispatch/contracts, dispatch/outbox, dispatch/providers]
 ---
 > [!STATUS]
-> **Not implemented:** delayed redelivery. Retries run in-process with exponential backoff while the message stays unacknowledged; there is no broker-side delay queue.
+> Broker-side **delayed redelivery** (`retry.mode: delayed`, opt-in; the default stays the in-process retry) is implemented and verified against real Redis Streams, RabbitMQ and Kafka in the TypeScript, Spring, .NET, Laravel and Python runtimes: redelivery after the configured delay while other messages keep flowing, a scheduled retry surviving a consumer restart, attempts counted, and dead-lettering after the last attempt.
+>
+> **Not validated:** a retry scheduled by one runtime and consumed by another (the names and headers agree through a shared fixture only), and Kafka retry consumers across rebalances or several partitions.
 >
 > **By design:** exactly-once delivery. A broker and a database cannot be committed atomically, so delivery is at least once and handlers are idempotent.
 
@@ -18,9 +20,46 @@ related: [dispatch/overview, dispatch/contracts, dispatch/outbox, dispatch/provi
 1. Parse and validate the envelope, the version (`version` or `accepts`) and the payload schema.
 2. If the event id was already processed by this group, acknowledge and skip (duplicate).
 3. Run the handler. On success: record the id in the idempotency store, then **acknowledge** (acknowledgement is always after the handler).
-4. On failure: retry in-process with exponential backoff (`retry.max-attempts`, `initial-delay`, `max-delay`, `multiplier`). The message stays unacknowledged during retries.
+4. On failure: retry with exponential backoff (`retry.max-attempts`, `initial-delay`, `max-delay`, `multiplier`). By default (`retry.mode: inline`) the retries run in-process and the message stays unacknowledged during them. With `retry.mode: delayed` the message is handed to the broker for the next attempt and the consumer moves on (see [Delayed redelivery](#delayed-redelivery)).
 5. When attempts are exhausted: publish the original bytes to `<channel>.dlq` with headers `x-pso-reason`, `x-pso-attempts`, `x-pso-group`, `x-pso-original-channel`, `x-pso-dead-letter-id`, and only then acknowledge.
 6. If publishing to the dead-letter channel fails, the message is **not** acknowledged and the transport redelivers it. With `dead-letter.enabled=false` an exhausted message is dropped and counted.
+
+## Delayed redelivery
+
+Opt-in. The default, `inline`, is the behaviour every earlier version had. With `delayed`, a failing message waits in the broker instead of in the consumer: other messages keep flowing, and a scheduled retry survives a consumer restart.
+
+```json
+{ "dispatch": { "retry": { "mode": "delayed", "maxAttempts": 4, "delays": ["10s", "1m", "10m"] } } }
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `dispatch.retry.mode` | `inline` | `inline`: in-process backoff while the message stays unacknowledged. `delayed`: broker-side delayed redelivery |
+| `dispatch.retry.delays` | none | delays after attempt 1, 2, ... (the last one repeats). Without it, the backoff numbers: `initialDelay * multiplier^(n-1)`, capped by `maxDelay`. Used by the delayed mode only |
+| `dispatch.retry.maxAttempts` | `3` | attempts in total, the first one included, in both modes |
+
+A consumer can declare its own policy: `@DispatchConsumer("orders.placed", { retry: { mode: "delayed", delays: ["30s"] } })` (or the `retry` option of `registerFunction`). The consumers of one channel and group share deliveries, so they must declare the same policy; start-up fails otherwise. Spring uses `pso.dispatch.retry.mode` and `pso.dispatch.retry.delays` ([Spring Dispatch](/spring/dispatch)); the native runtimes use `PSO_DISPATCH_RETRY_MODE` and `PSO_DISPATCH_RETRY_DELAYS` ([native runtimes](/dispatch/native-runtimes)).
+
+What happens in the delayed mode:
+
+1. Each delivery runs the handler once. On failure, while attempts remain, the claim on the event id is released, the message is handed to the broker's retry topology of **this consumer group** (other groups are not affected), and only after the broker accepted it is the original acknowledged.
+2. The copy is the same bytes: the same event id, idempotency key, envelope trace context and publisher signature. Headers `x-pso-attempt` (the attempt it will run) and `x-pso-retry-due` (epoch milliseconds) are added; the handler sees the attempt in its context, and each attempt is its own consumer span with `pso.dispatch.attempt`.
+3. If the broker does not accept the copy, the original is **not** acknowledged and the transport redelivers it. A crash between the two steps means one extra attempt, never a lost message.
+4. After the last attempt the message is dead-lettered exactly as in the inline mode (`x-pso-attempts` is the real attempt count).
+
+| Provider | Where the message waits |
+|---|---|
+| Redis Streams | sorted set `<channel>:retry:<group>:delayed` (score = due time). Every consumer moves due entries every 250 ms, in one Lua step, into the stream `<channel>:retry:<group>`, which the group reads beside the channel. Scheduling is one Lua step too (`ZADD` + `XACK`) |
+| RabbitMQ | per delay a durable queue `<prefix><channel>.<group>.retry.<ms>` with `x-message-ttl` whose expired messages are dead-lettered back into the group's queue. No plugin |
+| Kafka | per delay a topic `<channel>.<group>.retry-<ms>ms`, read by the consumer group `<group>.retry`. A message that is not due yet pauses its partition until it is (no polling loop); offsets are committed after the message was handled or scheduled |
+
+Each distinct delay is one queue or topic, so a policy may have at most 10 distinct delays; every delay must be between `100ms` and `168h` (7 days). Problems are reported at start-up as `PSO_DISPATCH_RETRY`, and a transport without delayed redelivery (the in-memory test adapter) refuses the mode with `PSO_DISPATCH_RETRY_MODE` instead of faking it. The names are the same in every runtime, so a consumer group can move between runtimes.
+
+Things to know:
+
+- The due time comes from the clock of the consumer that scheduled the retry (Redis, Kafka) or from the queue TTL (RabbitMQ). Keep instance clocks in sync; a skew only moves when a retry runs.
+- A retry leaves the partition (Kafka) or stream order: messages with the same key are no longer handled strictly in order once one of them is being retried. Use the inline mode where per-key order matters more than throughput.
+- Switching a group back to `inline` stops reading its retry topology. Let pending retries drain first, or they wait until the group uses `delayed` again. Retry queues and topics of delays you no longer use are not deleted.
 
 **Poison messages** (invalid envelope, unsupported version, schema violation) skip retries and go straight to the dead-letter channel. Publishing validates the same rules, so poison only comes from other producers or older contracts.
 
@@ -46,7 +85,7 @@ An event id is **claimed atomically before the handler runs** (one Lua step in R
 
 ## Limits you should know
 
-- Retries are in-process: a failing message blocks its consumer slot (and, per partition or stream, the messages behind it) for the duration of the backoff. There is no delayed redelivery.
+- Inline retries (the default) are in-process: a failing message blocks its consumer slot (and, per partition or stream, the messages behind it) for the duration of the backoff. `retry.mode: delayed` moves the wait to the broker.
 - If a consumer crashes, the transport redelivers (Redis `XAUTOCLAIM`, RabbitMQ requeue, Kafka uncommitted offset). Duplicates are expected after crashes.
 - A delivery that finds another consumer working on the same event id occupies its consumer slot while it waits (at most one lease period).
 - Ordering is only per key within a partition or queue (see [Providers](/dispatch/providers)).
@@ -60,14 +99,15 @@ A consumer whose handler always fails, with `max-attempts 3`: three `WARN consum
 
 - Assuming dead letters are replayed: they are not.
 - A handler that cannot tolerate a repeat.
-- Large `retry.max-attempts` with long delays on an ordered channel: the retried message blocks the ones behind it.
+- Large `retry.max-attempts` with long inline delays on an ordered channel: the retried message blocks the ones behind it. Long waits belong in the delayed mode.
+- Expecting per-key order to survive a delayed retry: the retried message is handled after the ones behind it.
 
 ## Troubleshooting
 
 | Symptom | Cause | Check | Fix |
 |---|---|---|---|
 | duplicates | all providers are at-least-once | the handler | make it idempotent; deduplicate on the event `id` |
-| messages in `<channel>.dlq` | the retry budget ended | the consumer logs under the message's correlation id | fix the cause, then replay deliberately |
+| messages in `<channel>.dlq` (the `pso.dispatch.dead_letter_depth` gauge, Studio's Dispatch backlog panel) | the retry budget ended | the consumer logs under the message's correlation id | fix the cause, then replay deliberately |
 | events lost when a service crashes between saving and publishing | publishing after the database commit is not atomic | the code path | use the transactional outbox ([tutorial](/tutorials/transactional-outbox)) |
 | Redis loses entries | trimming (`MAXLEN`) is approximate and persistence is the server's | the server's AOF setting and the stream length | size retention above the slowest consumer; enable AOF or replication |
 

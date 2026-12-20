@@ -33,12 +33,23 @@ public sealed record DispatchSettings(bool Enabled, string Provider, string Redi
     string IdempotencyStore, string IdempotencyRedisUrl, long IdempotencyTtlMs, int IdempotencyLeaseMs, int ShutdownTimeoutMs,
     bool OutboxEnabled, int OutboxBatchSize, int OutboxMaxAttempts, int OutboxPollMs, DispatchTrust Trust)
 {
+    /// <summary>"inline" (default: in-process back-off, today's behaviour) or "delayed" (broker-side redelivery): PSO_DISPATCH_RETRY_MODE.</summary>
+    public string RetryMode { get; init; } = DispatchRetry.Inline;
+    /// <summary>Explicit delays after attempt 1, 2, ... (the last one repeats); empty = the back-off numbers: PSO_DISPATCH_RETRY_DELAYS=5s,30s,5m.</summary>
+    public IReadOnlyList<TimeSpan> RetryDelays { get; init; } = [];
+    public DispatchRetryPolicy RetryPolicy => new(RetryMode, Math.Max(1, MaxAttempts), [.. RetryDelays.Select(d => (int)d.TotalMilliseconds)], InitialDelayMs, MaxDelayMs, Multiplier);
+    /// <summary>Background sampling of consumer lag and dead-letter depth (PSO_DISPATCH_BACKLOG_INTERVAL, PSO_DISPATCH_BACKLOG_TIMEOUT); interval 0 = off.</summary>
+    public BacklogSettings Backlog { get; init; } = BacklogSettings.Default;
     public override string ToString() => $"DispatchSettings {{ Enabled = {Enabled}, Provider = {Provider} }}";
 }
 
 public sealed record Upstream(string Name, string Host, int Port, bool Tls, string? CaFile, string? CertFile, string? KeyFile, string Prefix)
 {
     public Uri BaseAddress => new($"{(Tls ? "https" : "http")}://{Host}:{Port}{Prefix}/");
+    /// <summary>The service-credential policy of the calls to this upstream (PSO_UPSTREAM_&lt;NAME&gt;_AUTH); null = none (the calls are unchanged).</summary>
+    public Pso.Http.UpstreamAuth? Auth { get; init; }
+    /// <summary>Retries and circuit breaker of the calls to this upstream (PSO_UPSTREAM_&lt;NAME&gt;_RETRY_*, _CIRCUIT_*).</summary>
+    public Pso.Http.UpstreamResilience Resilience { get; init; } = Pso.Http.UpstreamResilience.Default;
 }
 
 public sealed record RateLimitSettings(bool Enabled, int Limit, int WindowSeconds, int Burst, string[] TrustedProxies);
@@ -63,6 +74,8 @@ public sealed record PsoSettings(string Service, string Environment, string Host
     public Pso.Observability.TracingSettings Tracing { get; init; } = new("pso", null, "http/protobuf", new Dictionary<string, string>(), true);
     /// <summary>The opt-in revocation list and RFC 7662 introspection that run after the local JWT validation (PSO_JWT_REVOCATION_*, PSO_JWT_INTROSPECTION_*).</summary>
     public Pso.Security.TokenCheckSettings TokenChecks { get; init; } = Pso.Security.TokenCheckSettings.None;
+    /// <summary>The service's own OAuth client for outbound service credentials (PSO_OAUTH_*); null when no upstream uses them.</summary>
+    public Pso.Http.ServiceCredentialSettings? ServiceCredentials { get; init; }
 
     private static string[] List(string? v) => (v ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     private static bool Bool(string? v, bool d) => string.IsNullOrEmpty(v) ? d : v.Trim().ToLowerInvariant() is "1" or "true" or "yes" or "on";
@@ -152,6 +165,16 @@ public sealed record PsoSettings(string Service, string Environment, string Host
             Bool(Get("PSO_DISPATCH_KAFKA_SSL"), false), "pso.", Int(Get("PSO_DISPATCH_CONCURRENCY"), 1), 10, Int(Get("PSO_DISPATCH_RETRY_MAX_ATTEMPTS"), 3), Int(Get("PSO_DISPATCH_RETRY_INITIAL_DELAY_MS"), 1000), 30_000, 2.0,
             true, 1_048_576, Get("PSO_DISPATCH_IDEMPOTENCY_STORE", provider == "redis" ? "redis" : "memory").ToLowerInvariant(), Get("PSO_DISPATCH_IDEMPOTENCY_REDIS_URL", redisUrl),
             24L * 3600_000, 30_000, 10_000, Bool(Get("PSO_DISPATCH_OUTBOX_ENABLED"), false), 50, 20, 1000, trust);
+        var retryMode = Get("PSO_DISPATCH_RETRY_MODE", DispatchRetry.Inline).Trim().ToLowerInvariant();
+        var retryDelays = List(Get("PSO_DISPATCH_RETRY_DELAYS"));
+        var retryProblems = DispatchRetry.Validate(retryMode, retryDelays, Math.Max(1, dispatch.MaxAttempts), dispatch.InitialDelayMs, dispatch.MaxDelayMs, dispatch.Multiplier,
+            "PSO_DISPATCH_RETRY_MODE", "PSO_DISPATCH_RETRY_DELAYS");
+        if (dispatch.Enabled) p.AddRange(retryProblems);
+        if (retryProblems.Count == 0)
+            dispatch = dispatch with { RetryMode = retryMode, RetryDelays = [.. retryDelays.Select(d => TimeSpan.FromMilliseconds(DispatchRetry.ParseDuration(d)!.Value))] };
+        var backlogProblems = new List<string>();
+        dispatch = dispatch with { Backlog = BacklogSettings.Load(k => Get(k), backlogProblems) };
+        if (dispatch.Enabled) p.AddRange(backlogProblems);
         if (dispatch.Enabled)
         {
             // the rule of the Node and Spring runtimes: in production an unauthenticated Dispatch is refused unless it is declared
@@ -173,14 +196,17 @@ public sealed record PsoSettings(string Service, string Environment, string Host
             if (!m.Success || string.IsNullOrEmpty(v)) continue;
             var key = m.Groups[1].Value;
             if (key.EndsWith("_TLS", StringComparison.Ordinal) || key.EndsWith("_PREFIX", StringComparison.Ordinal) || key.EndsWith("_TLS_CA_FILE", StringComparison.Ordinal)
-                || key.EndsWith("_TLS_CERT_FILE", StringComparison.Ordinal) || key.EndsWith("_TLS_KEY_FILE", StringComparison.Ordinal)) continue;
+                || key.EndsWith("_TLS_CERT_FILE", StringComparison.Ordinal) || key.EndsWith("_TLS_KEY_FILE", StringComparison.Ordinal)
+                || Pso.Http.ServiceCredentialSettings.UpstreamSuffixes.Any(s => key.EndsWith(s, StringComparison.Ordinal))
+                || Pso.Http.UpstreamResilience.UpstreamSuffixes.Any(s => key.EndsWith(s, StringComparison.Ordinal))) continue;
             var hp = Regex.Match(v.Trim(), "^([A-Za-z0-9.-]+):(\\d{1,5})\\z");
             if (!hp.Success) { p.Add($"{k} must be host:port"); continue; }
             var tlsOn = Bool(Get($"PSO_UPSTREAM_{key}_TLS"), true);
             if (!tlsOn && production) p.Add($"PSO_UPSTREAM_{key}_TLS=false is refused in production (service traffic is always TLS)");
             var name = key.ToLowerInvariant().Replace('_', '-');
             upstreams[name] = new Upstream(name, hp.Groups[1].Value, int.Parse(hp.Groups[2].Value), tlsOn, NullIfEmpty(Get($"PSO_UPSTREAM_{key}_TLS_CA_FILE")),
-                NullIfEmpty(Get($"PSO_UPSTREAM_{key}_TLS_CERT_FILE")), NullIfEmpty(Get($"PSO_UPSTREAM_{key}_TLS_KEY_FILE")), NormalizePrefix(Get($"PSO_UPSTREAM_{key}_PREFIX"), p, $"PSO_UPSTREAM_{key}_PREFIX"));
+                NullIfEmpty(Get($"PSO_UPSTREAM_{key}_TLS_CERT_FILE")), NullIfEmpty(Get($"PSO_UPSTREAM_{key}_TLS_KEY_FILE")), NormalizePrefix(Get($"PSO_UPSTREAM_{key}_PREFIX"), p, $"PSO_UPSTREAM_{key}_PREFIX"))
+                { Resilience = Pso.Http.UpstreamResilience.Load(key, x => Get(x), p) };
         }
         var rl = new RateLimitSettings(Bool(Get("PSO_RATE_LIMIT_ENABLED"), true), Int(Get("PSO_RATE_LIMIT_LIMIT"), 600), Int(Get("PSO_RATE_LIMIT_WINDOW_SECONDS"), 60), Int(Get("PSO_RATE_LIMIT_BURST"), 100), List(Get("PSO_RATE_LIMIT_TRUSTED_PROXIES")));
         var logFormat = Get("PSO_LOG_FORMAT", "json").ToLowerInvariant();
@@ -189,9 +215,10 @@ public sealed record PsoSettings(string Service, string Environment, string Host
         if (cors.Contains("*")) p.Add("PSO_CORS_ALLOWED_ORIGINS: a wildcard is not accepted; list the origins");
         var tracing = Pso.Observability.TracingSettings.Load(e, service, production, p);
         var tokenChecks = Pso.Security.TokenCheckSettings.Load(k => Get(k), production, jwt.Configured, HostPort, p);
-        if (p.Count > 0) throw new PsoConfigurationException(p);
+        var serviceCredentials = Pso.Http.ServiceCredentialSettings.Load(k => Get(k), e.Keys, upstreams, production, HostPort, p);
+        if (p.Count > 0) throw new PsoConfigurationException(p, dispatch.Enabled && retryProblems.Count == p.Count ? "PSO_DISPATCH_RETRY" : "PSO_CONFIG_INVALID");
         return new PsoSettings(service, environmentName, Get("HOST", "0.0.0.0"), port, prefix, tls, jwt, db, dispatch, upstreams, rl, Get("PSO_LOG_LEVEL", "info").ToLowerInvariant(), logFormat,
-            Get("PSO_CORRELATION_HEADER", "X-Correlation-ID"), long.TryParse(Get("PSO_HTTP_MAX_BODY_BYTES"), out var mb) ? mb : 1_048_576, cors) { Tracing = tracing, TokenChecks = tokenChecks };
+            Get("PSO_CORRELATION_HEADER", "X-Correlation-ID"), long.TryParse(Get("PSO_HTTP_MAX_BODY_BYTES"), out var mb) ? mb : 1_048_576, cors) { Tracing = tracing, TokenChecks = tokenChecks, ServiceCredentials = serviceCredentials };
     }
 
     private static string? NullIfEmpty(string v) => v.Length == 0 ? null : v;

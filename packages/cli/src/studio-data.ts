@@ -324,8 +324,8 @@ export function logsOf(root: string, q: URLSearchParams) {
 
 /**
  * Declared dispatch topology read statically (event contracts, handlers, provider configuration) plus, only on request, a REAL
- * connection test per service. Live consumer state (lag, retries, dead letters) needs runtime telemetry that PSO services do not
- * export yet, so it is reported as unavailable rather than invented.
+ * connection test per service. Live consumer state (lag, dead-letter depth, retries) is runtime telemetry: it is read from each
+ * service's diagnostics endpoint by telemetryOf (the Observability page and the backlog panel of the Dispatch page), never invented here.
  */
 export async function dispatchOf(root: string, ws: WorkspaceConfig, probeBrokers = false) {
   const all = discoverDispatch(root, ws);
@@ -353,7 +353,7 @@ export async function dispatchOf(root: string, ws: WorkspaceConfig, probeBrokers
     anyInstalled: all.some((d) => d.installed), anyEnabled: all.some((d) => d.enabled),
     services, channels, edges, live,
     liveNote: "Declared topology comes from the source files. Connection status appears only after you run the check, and it is a real connection attempt.",
-    telemetry: { available: false, reason: "PSO services do not export dispatch runtime metrics yet, so processing state, retry counts, dead-letter counts and consumer lag cannot be shown here. This is not the same as zero events. Use the service logs and your broker's tools." },
+    telemetry: { available: false, reason: "This topology is declared, not measured. Consumer lag and dead-letter depth come from the running Node services (their diagnostics endpoint, sampled from the broker): see the backlog panel below. Spring and native services export them as metrics to your collector, not to Studio. A service that is not measured shows no number, never a zero." },
   };
 }
 
@@ -407,8 +407,32 @@ export interface TelemetryRow {
     requests: number; serverErrors: number; clientErrors: number; unauthorized: number; forbidden: number; rateLimited: number; inFlight: number; avgLatencyMs: number | null; uptimeSeconds: number;
     upstream: Array<{ service: string; calls: number; failures: number; avgLatencyMs: number | null }>;
     rateLimit: null | { provider: string; allowed: number; denied: number; backendFailures: number };
-    dispatch: null | { health: string; published: number | null; consumed: number | null; retried: number | null; deadLettered: number | null };
+    dispatch: null | { health: string; published: number | null; consumed: number | null; retried: number | null; deadLettered: number | null; backlog: DispatchBacklog };
     shutdown: null | { inFlightAtStart: number; finishedAt: string | null };
+  };
+}
+
+/**
+ * Consumer lag and dead-letter depth as the service sampled them from its broker. "pending": no sample finished yet; "not-measured":
+ * the service does not sample (observability off, interval 0s, a provider without a probe, or an older runtime) - never zeros.
+ */
+export type DispatchBacklog =
+  | { state: "sampled"; sampledAt: string; provider: string; consumers: Array<{ channel: string; group: string; lag: number | null; pending: number | null; error: string | null }>; deadLetters: Array<{ channel: string; depth: number | null; error: string | null }> }
+  | { state: "pending" | "not-measured"; reason: string };
+
+/** The backlog part of a diagnostics snapshot, validated field by field (a malformed answer is "not-measured", never invented values). */
+export function backlogOf(d: Record<string, any> | null | undefined): DispatchBacklog {
+  const n = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
+  const s = (v: unknown): string | null => (typeof v === "string" ? v.slice(0, 120) : null);
+  if (!d || !("backlog" in d)) return { state: "not-measured", reason: "the service does not report consumer lag (a runtime older than this Studio)" };
+  const b = d["backlog"];
+  if (b === null) return { state: "not-measured", reason: "not sampled: dispatch.observability is off, backlogInterval is 0s, or the provider cannot be asked" };
+  if (typeof b !== "object" || b.sampledAt === null) return { state: "pending", reason: "the first sample has not finished yet" };
+  if (typeof b.sampledAt !== "string" || !Array.isArray(b.consumers) || !Array.isArray(b.deadLetters)) return { state: "not-measured", reason: "the backlog sample was not understood" };
+  return {
+    state: "sampled", sampledAt: b.sampledAt, provider: s(b.provider) ?? "unknown",
+    consumers: b.consumers.slice(0, 200).map((c: any) => ({ channel: s(c?.channel) ?? "?", group: s(c?.group) ?? "?", lag: n(c?.lag), pending: n(c?.pending), error: s(c?.error) })),
+    deadLetters: b.deadLetters.slice(0, 200).map((x: any) => ({ channel: s(x?.deadLetterChannel) ?? `${s(x?.channel) ?? "?"}.dlq`, depth: n(x?.depth), error: s(x?.error) })),
   };
 }
 
@@ -474,14 +498,14 @@ export async function telemetryOf(ws: WorkspaceConfig, env: NodeJS.ProcessEnv = 
         avgLatencyMs: avgMs(all.reduce((n, x) => n + x.sumSeconds, 0), all.reduce((n, x) => n + x.count, 0)),
         upstream,
         rateLimit: b.rateLimit ? { provider: b.rateLimit.provider, allowed: b.rateLimit.allowed, denied: b.rateLimit.denied, backendFailures: b.rateLimit.backendFailures } : null,
-        dispatch: b.dispatch ? { health: b.dispatch.health?.status ?? "unknown", published: b.dispatch.metrics?.published ?? null, consumed: b.dispatch.metrics?.consumed ?? null, retried: b.dispatch.metrics?.retried ?? null, deadLettered: b.dispatch.metrics?.deadLettered ?? null } : null,
+        dispatch: b.dispatch ? { health: b.dispatch.health?.status ?? "unknown", published: b.dispatch.metrics?.published ?? null, consumed: b.dispatch.metrics?.consumed ?? null, retried: b.dispatch.metrics?.retried ?? null, deadLettered: b.dispatch.metrics?.deadLettered ?? null, backlog: backlogOf(b.dispatch) } : null,
         shutdown: b.shutdown ? { inFlightAtStart: b.shutdown.inFlightAtStart, finishedAt: b.shutdown.finishedAt ? new Date(b.shutdown.finishedAt).toISOString() : null } : null,
       },
     };
   }));
   return {
     checkedAt: now, studioHasToken: !!token, services,
-    note: "Every number comes from the service's own diagnostics endpoint. A service that cannot be measured has no numbers: it is shown with the reason, never as zero. Consumer lag and dead-letter depth are NOT shown: the runtime does not export them.",
+    note: "Every number comes from the service's own diagnostics endpoint. A service that cannot be measured has no numbers: it is shown with the reason, never as zero. Consumer lag and dead-letter depth are read from the broker by the service itself, every dispatch.observability.backlogInterval (15 s by default): they are as old as that sample.",
   };
 }
 

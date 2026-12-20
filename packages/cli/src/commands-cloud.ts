@@ -9,6 +9,7 @@ import {
 import { CliError } from "./fsx.ts";
 import { str } from "./args.ts";
 import { emit, json, type Command, type Ctx } from "./commands.ts";
+import { KUBE_ROUTED, kubeCommand } from "./commands-kubernetes.ts";
 
 /**
  * Cloud Lifecycle & Operations commands. They are thin: every operation is a call to `Cloud` from @pso/deploy, the same facade Studio
@@ -39,6 +40,7 @@ export const defaultInput: Input = {
   },
   async confirm(q) { const rl = createInterface({ input: process.stdin, output: process.stderr }); return new Promise((res) => rl.question(`${q} [y/N] `, (a) => { rl.close(); res(/^y(es)?$/i.test(a.trim())); })); },
 };
+
 let input: Input = defaultInput;
 export const setInput = (i: Input): void => { input = i; };
 let cloudFactory = (): Cloud => new Cloud();
@@ -119,8 +121,8 @@ void spec;
 // ------------------------------------------------------------------ commands
 export const CLOUD_COMMANDS: Record<string, Command> = {
   "connection:add": {
-    usage: "pso connection:add <name> --host <host> --user <user> [--port 22] [--auth key|agent|password] [--key <private-key-file>] [--jump <user@host:port>] [--timeout 15] [--accept-host-key <SHA256:fingerprint>] [--passphrase-stdin] [--password-stdin] [--json]",
-    summary: "Register an SSH connection to a Linux server: pins its SSH host key after you approve the fingerprint, stores a key passphrase or password only in the protected credential store",
+    usage: "pso connection:add <name> --host <host> --user <user> [--port 22] [--auth key|agent|password] [--key <private-key-file>] [--jump <user@host:port>] [--timeout 15] [--accept-host-key <SHA256:fingerprint>] [--passphrase-stdin] [--password-stdin] [--json] | pso connection:add <name> --provider kubernetes --context <kubeconfig-context> --namespace <namespace> [--kubeconfig <file>] [--json]",
+    summary: "Register an SSH connection to a Linux server (pins its SSH host key after you approve the fingerprint, stores a key passphrase or password only in the protected credential store), or with --provider kubernetes a namespace of an existing cluster reached through a kubeconfig context (no secret is stored)",
     next: "`pso agent:install <name> --mode development --environment <env> --yes` installs and enrolls the runtime agent",
     run: (ctx) => wrap(async () => {
       const name = need(ctx, 0, "connection name"); const host = str(ctx.flags["host"]); const user = str(ctx.flags["user"]);
@@ -248,11 +250,11 @@ export const CLOUD_COMMANDS: Record<string, Command> = {
   },
 
   "environment:add": {
-    usage: "pso environment:add <environment> --connection <name> --repo <git-url> [--branch <branch>] [--tag <tag>] [--commit <sha>] [--runtime node|java] [--service <name>] [--start \"node dist/main.js\"] [--build \"npm ci\"] [--domain <host>] [--http-port 80] [--strategy blue-green|rolling|recreate] [--force] [--dry-run] [--json]",
+    usage: "pso environment:add <environment> --connection <name> --repo <git-url> [--branch <branch>] [--tag <tag>] [--commit <sha>] [--runtime node|java] [--service <name>] [--start \"node dist/main.js\"] [--build \"npm ci\"] [--domain <host>] [--http-port 80] [--strategy blue-green|rolling|recreate] [--port <container-port>] [--force] [--dry-run] [--json]",
     summary: "Write deploy/<environment>.deployment.pso.ts and a pipeline declaration for it (no credentials; references only). Never overwrites an existing file without --force",
     run(ctx) {
       const envName = need(ctx, 0, "environment name"); const conn = str(ctx.flags["connection"]); const repo = str(ctx.flags["repo"]);
-      if (!conn || !repo) throw new CliError("--connection and --repo are required");
+      if (!conn || !repo) throw new CliError("--connection and --repo are required", "For a Kubernetes connection no --repo is needed: the release is a file of image digests");
       const runtime = (str(ctx.flags["runtime"]) ?? "node") as "node" | "java"; if (!["node", "java"].includes(runtime)) throw new CliError("--runtime is node or java");
       const strategy = (str(ctx.flags["strategy"]) ?? "blue-green") as DeploymentDecl["strategy"]["type"];
       const split = (s: string | undefined, d: string[]): string[] => (s ? s.trim().split(/\s+/) : d);
@@ -604,3 +606,12 @@ export const CLOUD_COMMANDS: Record<string, Command> = {
     }),
   },
 };
+
+// the Kubernetes connection provider: the same commands, routed by the provider of the connection (see commands-kubernetes.ts)
+for (const name of KUBE_ROUTED) {
+  const cmd = CLOUD_COMMANDS[name]; if (!cmd) continue; const ssh = cmd.run;
+  cmd.run = (ctx) => wrap(async () => (await kubeCommand(name, ctx, {
+    env: (c, env) => { const e = envContext(c, env); return { cloud: e.cloud, root: e.root, decl: e.decl, conn: e.conn, pipeline: e.pipeline ? { name: e.pipeline.name } : undefined, overrides: e.overrides }; },
+    root: roots, cloud: cloudFactory, secret: (prompt) => input.secret(prompt), yes,
+  })) ?? (await ssh(ctx)));
+}

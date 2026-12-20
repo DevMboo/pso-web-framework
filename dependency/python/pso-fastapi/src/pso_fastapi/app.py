@@ -22,6 +22,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from pso.dispatch.backlog import render_prometheus
 from pso.dispatch.runtime import Dispatch, Handler
 from pso.errors import ConfigurationError
 from pso.http import ServiceClient
@@ -109,7 +110,9 @@ class Pso:
             if self._relay is not None:
                 extra["pso_outbox_relayed_total"] = self._relay.relayed
                 extra["pso_outbox_gave_up_total"] = self._relay.gave_up
-            return PlainTextResponse(self.service.metrics.render(extra), media_type="text/plain; version=0.0.4")
+            # consumer lag / dead-letter depth: the last broker sample (no series for a value that could not be read)
+            backlog = render_prometheus(d.backlog()) if d is not None else ""
+            return PlainTextResponse(self.service.metrics.render(extra) + backlog, media_type="text/plain; version=0.0.4")
 
         for path, fn in (("/health/live", live), ("/health/ready", ready), ("/metrics", metrics)):
             app.add_api_route(path, fn, methods=["GET"], include_in_schema=False, dependencies=[Depends(public)])

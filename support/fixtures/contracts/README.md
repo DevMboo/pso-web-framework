@@ -9,6 +9,7 @@ Language-neutral contract data. The TypeScript implementation and the Java start
 | `ratelimit/` | token-bucket decisions | `packages/cli/test/ratelimit.test.ts` | `RateLimitContractTests` |
 | `conformance/` | authorization, correlation id, liveness | `packages/cli/test/conformance-http.test.ts` | `AuthorizationConformanceTests`, `ConformanceHttpTests` |
 | `dispatch/` | event envelopes, schemas, signatures | `packages/dispatch/test/core.test.ts`, `trust.test.ts` | `pso-dispatch-test` |
+| `dispatch/delayed-retry.json` | delayed redelivery: retry topology names, delays and tiers, attempt headers, configuration | `packages/dispatch/test/delayed-retry.test.ts` | `DelayedRetryTests` (also the .NET, PHP and Python SDK tests) |
 | `revocation/` | token revocation list (file format, verdicts, invalid files) | `packages/security/test/token-checks.test.ts` | `TokenChecksTests` (also the .NET, PHP and Python SDK tests) |
 | `channels/` | channel envelope | `packages/channels/test/fixture.test.ts` | `ChannelsPublishingTests` |
 

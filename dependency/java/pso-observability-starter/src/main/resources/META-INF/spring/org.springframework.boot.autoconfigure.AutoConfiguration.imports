@@ -1,1 +1,2 @@
 com.pso.spring.observability.PsoDispatchTracingAutoConfiguration
+com.pso.spring.observability.PsoOtelLogsAutoConfiguration

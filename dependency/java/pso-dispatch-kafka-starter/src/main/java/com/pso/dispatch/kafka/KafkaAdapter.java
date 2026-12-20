@@ -1,5 +1,6 @@
 package com.pso.dispatch.kafka;
 
+import com.pso.dispatch.DelayedRetry;
 import com.pso.dispatch.DispatchAdapter;
 import com.pso.dispatch.DispatchException;
 import com.pso.dispatch.Envelope;
@@ -44,7 +45,7 @@ import org.apache.kafka.common.serialization.StringSerializer;
  * acks=all with idempotence, consumer groups, offsets committed only AFTER the handler succeeded. A message that is being retried
  * blocks later messages of its partition, so retries are bounded.
  */
-public final class KafkaAdapter implements DispatchAdapter {
+public final class KafkaAdapter implements DispatchAdapter, com.pso.dispatch.BacklogProbe {
 
     public record Config(List<String> bootstrapServers, String clientId, boolean createTopics, int partitions, int replicationFactor, boolean ssl,
                          String saslMechanism, String saslUsername, String saslPassword) {
@@ -175,7 +176,136 @@ public final class KafkaAdapter implements DispatchAdapter {
     }
 
     @Override
+    public boolean delayedRetry() {
+        return true;
+    }
+
+    /** A record handed to the runtime; ack / nack mark the slot, the loop commits. retryLater produces to the tier topic first. */
+    private Delivery delivery(Subscription s, Slot slot) {
+        Map<String, String> headers = new HashMap<>();
+        for (Header h : slot.record.headers()) {
+            headers.put(h.key(), h.value() == null ? "" : new String(h.value(), StandardCharsets.UTF_8));
+        }
+        return new Delivery() {
+            @Override public String channel() { return s.channel(); }
+            @Override public byte[] body() { return slot.record.value(); }
+            @Override public Map<String, String> headers() { return headers; }
+            @Override public void ack() { slot.acked = true; }
+            @Override public void nack() { slot.acked = false; }
+
+            @Override
+            public void retryLater(long delayMillis, Map<String, String> retryHeaders) {
+                send(DelayedRetry.kafkaRetryTopic(s.channel(), s.group(), delayMillis), slot.record.value(), new PublishOptions(slot.record.key(), 30_000, retryHeaders), null);
+                slot.acked = true; // the scheduled copy is acknowledged by all in-sync replicas: the original offset may be committed
+            }
+        };
+    }
+
+    /**
+     * Delayed retry mode: a consumer of group {@code <group>.retry} on the tier topics. A record not yet due pauses its partition, which is
+     * sought back to it and resumed at the due time (the poll timeout is the timer; heartbeats continue). A due record is handed to the
+     * runtime on the original channel; ack commits offset + 1, nack leaves it uncommitted (read again after a short pause).
+     */
+    private SubscriptionHandle retryConsumer(Subscription s) {
+        List<String> tierTopics = new ArrayList<>();
+        for (long ms : s.retryTiers()) {
+            String topic = DelayedRetry.kafkaRetryTopic(s.channel(), s.group(), ms);
+            ensureTopic(topic);
+            tierTopics.add(topic);
+        }
+        Properties p = base();
+        p.put(ConsumerConfig.GROUP_ID_CONFIG, DelayedRetry.kafkaRetryGroup(s.group()));
+        p.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
+        p.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class.getName());
+        p.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false");
+        p.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        p.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, String.valueOf(s.batchSize()));
+        p.put(ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG, "15000");
+        p.put(ConsumerConfig.MAX_POLL_INTERVAL_MS_CONFIG, "300000");
+        KafkaConsumer<String, byte[]> consumer = new KafkaConsumer<>(p);
+        consumer.subscribe(tierTopics);
+        boolean[] running = {true};
+        Thread loop = Thread.ofPlatform().name("pso-kafka-retry-" + s.channel()).start(() -> {
+            Map<TopicPartition, Long> resumeAt = new HashMap<>();
+            try {
+                while (running[0]) {
+                    long now = System.currentTimeMillis();
+                    long wait = 300;
+                    for (var it = resumeAt.entrySet().iterator(); it.hasNext(); ) {
+                        var e = it.next();
+                        if (e.getValue() <= now) {
+                            if (consumer.assignment().contains(e.getKey())) {
+                                consumer.resume(List.of(e.getKey()));
+                            }
+                            it.remove();
+                        } else {
+                            wait = Math.min(wait, e.getValue() - now);
+                        }
+                    }
+                    ConsumerRecords<String, byte[]> records = consumer.poll(Duration.ofMillis(Math.max(5, wait)));
+                    for (TopicPartition tp : records.partitions()) {
+                        for (ConsumerRecord<String, byte[]> r : records.records(tp)) {
+                            if (!running[0]) {
+                                consumer.seek(tp, r.offset());
+                                break;
+                            }
+                            Slot slot = new Slot(r);
+                            Delivery d = delivery(s, slot);
+                            long due = DelayedRetry.due(d.headers());
+                            if (due > System.currentTimeMillis()) {
+                                consumer.pause(List.of(tp));
+                                consumer.seek(tp, r.offset());
+                                resumeAt.put(tp, due);
+                                break;
+                            }
+                            try {
+                                s.handler().onMessage(d);
+                            } catch (Exception ex) {
+                                slot.acked = false;
+                            }
+                            if (slot.acked) {
+                                consumer.commitSync(Map.of(tp, new OffsetAndMetadata(r.offset() + 1)));
+                            } else {
+                                consumer.pause(List.of(tp)); // read again shortly, never a hot loop
+                                consumer.seek(tp, r.offset());
+                                resumeAt.put(tp, System.currentTimeMillis() + 1000);
+                                break;
+                            }
+                        }
+                    }
+                }
+            } catch (org.apache.kafka.common.errors.WakeupException ignored) {
+                // stop requested
+            } finally {
+                try {
+                    consumer.close(Duration.ofSeconds(5));
+                } catch (RuntimeException ignored) {
+                    // already closed
+                }
+            }
+        });
+        return timeout -> {
+            running[0] = false;
+            consumer.wakeup();
+            try {
+                loop.join(timeout + 5000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+    }
+
+    @Override
     public SubscriptionHandle subscribe(Subscription s) {
+        SubscriptionHandle retries = s.retryTiers().isEmpty() ? null : retryConsumer(s);
+        SubscriptionHandle main = subscribeMain(s);
+        return retries == null ? main : timeout -> {
+            main.stop(timeout);
+            retries.stop(timeout);
+        };
+    }
+
+    private SubscriptionHandle subscribeMain(Subscription s) {
         ensureTopic(s.channel());
         Properties p = base();
         p.put(ConsumerConfig.GROUP_ID_CONFIG, s.group());
@@ -215,17 +345,7 @@ public final class KafkaAdapter implements DispatchAdapter {
                                 for (Slot slot : e.getValue()) {
                                     inFlight.incrementAndGet();
                                     try {
-                                        Map<String, String> headers = new HashMap<>();
-                                        for (Header h : slot.record.headers()) {
-                                            headers.put(h.key(), new String(h.value(), StandardCharsets.UTF_8));
-                                        }
-                                        Delivery d = new Delivery() {
-                                            @Override public String channel() { return s.channel(); }
-                                            @Override public byte[] body() { return slot.record.value(); }
-                                            @Override public Map<String, String> headers() { return headers; }
-                                            @Override public void ack() { slot.acked = true; }
-                                            @Override public void nack() { slot.acked = false; }
-                                        };
+                                        Delivery d = delivery(s, slot);
                                         try {
                                             s.handler().onMessage(d);
                                         } catch (Exception ex) {
@@ -328,5 +448,73 @@ public final class KafkaAdapter implements DispatchAdapter {
             admin.close(Duration.ofSeconds(5));
             admin = null;
         }
+    }
+
+    // ------------------------------------------------------------------ BacklogProbe (backlog sampling, never on the message path)
+
+    private Admin probeAdmin() {
+        Admin a = admin;
+        if (a == null) {
+            throw new DispatchException("PSO_DISPATCH_NOT_CONNECTED", "Kafka adapter is not connected");
+        }
+        return a;
+    }
+
+    private static <T> T await(org.apache.kafka.common.KafkaFuture<T> f) throws Exception {
+        try {
+            return f.get(15, TimeUnit.SECONDS);
+        } catch (ExecutionException e) {
+            throw e.getCause() instanceof Exception c ? c : e;
+        }
+    }
+
+    /** latest and earliest offsets of every partition of a topic: [0] = end (high), [1] = start (low) */
+    private static List<Map<TopicPartition, Long>> offsets(Admin a, String topic) throws Exception {
+        Map<TopicPartition, org.apache.kafka.clients.admin.OffsetSpec> latest = new HashMap<>(), earliest = new HashMap<>();
+        for (var pi : await(a.describeTopics(List.of(topic)).allTopicNames()).get(topic).partitions()) {
+            latest.put(new TopicPartition(topic, pi.partition()), org.apache.kafka.clients.admin.OffsetSpec.latest());
+            earliest.put(new TopicPartition(topic, pi.partition()), org.apache.kafka.clients.admin.OffsetSpec.earliest());
+        }
+        Map<TopicPartition, Long> high = new HashMap<>(), low = new HashMap<>();
+        await(a.listOffsets(latest).all()).forEach((tp, r) -> high.put(tp, r.offset()));
+        await(a.listOffsets(earliest).all()).forEach((tp, r) -> low.put(tp, r.offset()));
+        return List.of(high, low);
+    }
+
+    /**
+     * BacklogProbe: end offset minus committed offset summed over the partitions of the channel; a partition without a commit counts from
+     * its first retained offset. Kafka has no pending notion here.
+     */
+    @Override
+    public com.pso.dispatch.BacklogProbe.Backlog consumerBacklog(String channel, String group) throws Exception {
+        Admin a = probeAdmin();
+        List<Map<TopicPartition, Long>> o = offsets(a, channel);
+        Map<TopicPartition, OffsetAndMetadata> committed = await(a.listConsumerGroupOffsets(group).partitionsToOffsetAndMetadata());
+        long lag = 0;
+        for (Map.Entry<TopicPartition, Long> e : o.get(0).entrySet()) {
+            OffsetAndMetadata c = committed == null ? null : committed.get(e.getKey());
+            long from = c != null && c.offset() >= 0 ? c.offset() : o.get(1).getOrDefault(e.getKey(), 0L);
+            lag += Math.max(0, e.getValue() - from);
+        }
+        return new com.pso.dispatch.BacklogProbe.Backlog(lag, null);
+    }
+
+    /** BacklogProbe: records retained in the dead-letter topic (0 when it does not exist yet: nothing was dead-lettered). */
+    @Override
+    public long deadLetterDepth(String deadLetterChannel) throws Exception {
+        Admin a = probeAdmin();
+        boolean known;
+        synchronized (topics) {
+            known = topics.contains(deadLetterChannel);
+        }
+        if (!known && !await(a.listTopics().names()).contains(deadLetterChannel)) {
+            return 0;
+        }
+        List<Map<TopicPartition, Long>> o = offsets(a, deadLetterChannel);
+        long depth = 0;
+        for (Map.Entry<TopicPartition, Long> e : o.get(0).entrySet()) {
+            depth += Math.max(0, e.getValue() - o.get(1).getOrDefault(e.getKey(), 0L));
+        }
+        return depth;
     }
 }

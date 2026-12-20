@@ -11,6 +11,7 @@ import { emptyPlan, modulePaths, reader, type Plan } from "./http-gen.ts";
 import { addNamedImport, addToArrayProperty } from "./ts-edit.ts";
 import { runPlan } from "./commands-http.ts";
 import { requireConsistent, springStructure } from "./project-structure.ts";
+import { makeClientCommand } from "./client-gen.ts";
 
 /**
  * Generators for the artifacts whose role used to be ambiguous. Each one states what it generates and how the framework uses it:
@@ -458,6 +459,7 @@ export class ${cls} {
 
 export const MAKE_COMMANDS: Record<string, Command> = {
   "make:provider": moduleArtifact("provider", "providers", providerSource),
+  "make:client": makeClientCommand(),
   "make:hook": moduleArtifact("hook", "hooks", hookSource),
   "make:event": localEvent(),
   "make:listener": localListener(),

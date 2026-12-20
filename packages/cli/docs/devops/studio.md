@@ -50,7 +50,7 @@ Only routes declared in a valid `ROUTES.pso.ts` appear as active; a controller d
 
 The log viewer reads structured JSON lines (and classifies plain text lines by keyword). It supports severity, service, correlation id, free text and time range filters, and shows tables in pages of 50 entries; the server returns at most 1000 entries per request. Time ranges only match lines that carry a timestamp. There are no charts other than counts taken from the real log lines and the latest health probe latency.
 
-Runtime telemetry of the orchestrator (requests, errors, latency, rate limiting and, in the API payload, dispatch counters) is shown on the Observability page when the service exposes its authenticated diagnostics endpoint ([Runtime telemetry](/devops/observability)); every other service is shown as Not instrumented, Not configured, Unavailable or Unknown with the reason, and without numbers. Consumer lag and dead-letter depth are **not available**: the runtime does not export them, and Studio never shows a zero in their place.
+Runtime telemetry of the orchestrator (requests, errors, latency, rate limiting and, in the API payload, dispatch counters) is shown on the Observability page when the service exposes its authenticated diagnostics endpoint ([Runtime telemetry](/devops/observability)); every other service is shown as Not instrumented, Not configured, Unavailable or Unknown with the reason, and without numbers. Consumer lag and dead-letter depth of each orchestrator come from the same endpoint: the service samples them from its broker (every 15 s by default) and Studio shows them in the telemetry table and in the **Dispatch backlog** panel (Observability and Dispatch pages), per channel and consumer group, with the time of the sample. A value the broker did not give is `n/a` with the reason, and a service that does not sample says why; Studio never shows a zero in their place. Spring and native services export them to your collector or their `/metrics`, not to Studio.
 
 ## Security of Studio itself
 
@@ -71,7 +71,7 @@ Dark and light themes (follows the system preference and remembers your choice),
 
 ## Not implemented
 
-Remote access with authentication, configuration editing, lifecycle actions (start, stop, restart), notifications and consumer lag / dead-letter depth (not exported by the runtime).
+Remote access with authentication, configuration editing, lifecycle actions (start, stop, restart), notifications, and consumer lag / dead-letter depth of Spring and native services (Studio reads only the orchestrators' diagnostics endpoint).
 
 ## Troubleshooting
 
@@ -80,7 +80,7 @@ Remote access with authentication, configuration editing, lifecycle actions (sta
 | the browser shows "access denied" | the URL carries a one-time token: use the URL printed by the current `pso studio` run (a previous token is invalid) |
 | a service shows as unavailable | Studio probes real endpoints: start the service (`pso services:health` says the same) |
 | the observability screen is empty | it reads `.infra/work/logs/*.log`, written by `pso dev`; a service started elsewhere has no log there |
-| consumer lag or dead-letter depth is missing | they are not exported; Studio shows "unavailable", not zero |
+| consumer lag or dead-letter depth is missing | the service is not an orchestrator, has no diagnostics token, samples nothing (`dispatch.observability.backlogInterval` `0s`) or its first sample is pending; the panel says which, never zero |
 
 ## Common mistakes
 

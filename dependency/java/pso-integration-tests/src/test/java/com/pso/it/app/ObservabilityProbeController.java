@@ -21,4 +21,18 @@ public class ObservabilityProbeController {
     public Map<String, String> call() {
         return Map.of("remote", http.get("up", "/ping", String.class));
     }
+
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ObservabilityProbeController.class);
+
+    /** Prints one WARN line carrying secrets, inside the request's span (OTLP logs export: redaction, severity, trace id). */
+    @GetMapping("/log")
+    public Map<String, String> log() {
+        org.slf4j.MDC.put("probe", "otel-log-mdc");
+        try {
+            LOG.warn("otel-log-probe Authorization: Bearer abcdefghijklmnopqrstuvwxyz password=hunter2secret");
+        } finally {
+            org.slf4j.MDC.remove("probe");
+        }
+        return Map.of("logged", "true");
+    }
 }

@@ -13,3 +13,4 @@ export * from "./layout.ts";
 export * from "./config.ts";
 export * from "./http-model.ts";
 export { createDevCertificate, describeCertificate, type DevCertificate, type DevCertificateOptions, type CertificateFacts } from "./devcert.ts";
+export * from "./file-memo.ts";

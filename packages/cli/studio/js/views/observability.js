@@ -1,6 +1,7 @@
 import { api } from "../api.js";
 import { el, icon, Badge, CopyButton, DataTable, EmptyState, KeyValues, Panel, SearchField, SelectFilter, fmtTime, openDrawer, setVar, plural } from "../ui.js";
 import { Page, DOCS, StackedBar, CommandHint } from "./common.js";
+import { BacklogPanel, backlogSummary } from "./backlog.js";
 
 const state = { service: "", levels: new Set(), q: "", correlationId: "", minutes: "" };
 const tone = (l) => (l === "error" ? "bad" : l === "warn" ? "warn" : l === "debug" ? "idle" : "neutral");
@@ -29,7 +30,7 @@ function dispatchCell(r) {
   const d = r.metrics.dispatch;
   if (!d) return el("span", { class: "muted" }, "not installed");
   const n = (v) => (v === null || v === undefined ? "n/a" : String(v));
-  return el("span", {}, `pub ${n(d.published)} / cons ${n(d.consumed)} / retry ${n(d.retried)} / DLQ ${n(d.deadLettered)} `, Badge(`broker ${d.health}`, d.health === "up" ? "ok" : d.health === "down" ? "bad" : "neutral"));
+  return el("span", {}, `pub ${n(d.published)} / cons ${n(d.consumed)} / retry ${n(d.retried)} / DLQ ${n(d.deadLettered)} `, Badge(`broker ${d.health}`, d.health === "up" ? "ok" : d.health === "down" ? "bad" : "neutral"), d.backlog ? el("br") : null, backlogSummary(d));
 }
 
 const num = (r, pick) => (r.metrics ? String(pick(r.metrics)) : el("span", { class: "muted" }, "no data"));
@@ -71,6 +72,7 @@ export async function observabilityView(ctx) {
   return Page({ title: "Observability", question: "What did my services log, and can I follow one request across them?", docs: { path: DOCS.logs, text: "Auditing docs" },
     actions: CopyButton(() => rows.slice(0, 200).map(asText).join("\n"), "Copy visible") },
     telemetryPanel(tel),
+    BacklogPanel(tel),
     all.services.length === 0
       ? EmptyState({ title: "No log files yet", text: "Service output is written to .pso/logs while pso dev runs. Nothing is simulated here.", iconName: "scroll-text", action: CommandHint("pso dev") })
       : el("div", { class: "stack" },

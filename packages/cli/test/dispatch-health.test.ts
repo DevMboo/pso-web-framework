@@ -74,7 +74,7 @@ test("a stopped service is unreachable, a disabled one is not probed, Laravel sa
   assert.equal(l.state, "not-exposed"); assert.match(l.detail, /dispatch worker/);
   const text = formatDispatchHealth([r, l]);
   assert.match(text, /^UNREACHABLE\s+orders/m);
-  assert.match(text, /Consumer lag and dead-letter depth are not reported/);
+  assert.match(text, /Consumer lag and dead-letter depth are what the service last read from its broker/);
 });
 
 test("Prometheus parsing reads only the PSO dispatch series", () => {

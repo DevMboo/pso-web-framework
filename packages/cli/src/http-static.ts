@@ -1,9 +1,9 @@
 import ts from "typescript";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   validateModules, normalizePath, joinPaths, nodeLayout, type ActionModel, type ControllerModel, type Diagnostic, type ModuleModel, type ProviderModel,
-  type RouteDecl, type ModelContext, type WorkspaceConfig, type NodeLayout,
+  type RouteDecl, type ModelContext, type WorkspaceConfig, type NodeLayout, memoFile,
 } from "@pso/core";
 import { orchestratorStructure } from "./project-structure.ts";
 import { crudModules } from "./crud-binding.ts";
@@ -13,7 +13,7 @@ import { crudModules } from "./crud-binding.ts";
  * and the resulting neutral model goes through the same validator the runtime uses (@pso/core validateModules).
  */
 
-const parse = (file: string): ts.SourceFile => ts.createSourceFile(file, readFileSync(file, "utf8").replace(/^﻿/, ""), ts.ScriptTarget.ES2023, true, ts.ScriptKind.TS);
+const parseText = (file: string, text: string): ts.SourceFile => ts.createSourceFile(file, text.replace(/^﻿/, ""), ts.ScriptTarget.ES2023, true, ts.ScriptKind.TS);
 const str = (n: ts.Node | undefined): string | undefined => (n && ts.isStringLiteralLike(n) ? n.text : undefined);
 const bool = (n: ts.Node | undefined): boolean | undefined => (n?.kind === ts.SyntaxKind.TrueKeyword ? true : n?.kind === ts.SyntaxKind.FalseKeyword ? false : undefined);
 const arr = <T>(n: ts.Node | undefined, f: (e: ts.Expression) => T | undefined): T[] | undefined => {
@@ -67,9 +67,13 @@ const HTTP = new Set(["Get", "Post", "Put", "Patch", "Delete"]);
 
 interface ClassInfo { name: string; file: string; controller: ControllerModel; provider: ProviderModel }
 
-function classesOf(file: string): ClassInfo[] {
-  const sf = parse(file);
-  const out: ClassInfo[] = [];
+/** the classes of a source file; a pure function of its text, memoized per file (incremental discovery) */
+const classesOf = (file: string): ClassInfo[] => memoFile("http.classes@2", file, (text) => extractClasses(file, text)).map((c) => ({ ...c, file }));
+
+/** the cached part holds no path: a workspace that moves keeps its cache */
+function extractClasses(file: string, text: string): Array<Omit<ClassInfo, "file">> {
+  const sf = parseText(file, text);
+  const out: Array<Omit<ClassInfo, "file">> = [];
   for (const st of sf.statements) {
     if (!ts.isClassDeclaration(st) || !st.name) continue;
     let decorated = false, hasController = false, prefix: string | undefined, isPublic = false;
@@ -104,7 +108,7 @@ function classesOf(file: string): ClassInfo[] {
       actions.push(a);
     }
     const controller: ControllerModel = { name: st.name.text, decorated, ...(prefix !== undefined ? { prefix } : {}), ...(isPublic ? { public: true } : {}), ...(guards.length ? { guards } : {}), ...(scopes.length ? { scopes } : {}), actions, deps };
-    out.push({ name: st.name.text, file, controller, provider: { name: st.name.text, deps } });
+    out.push({ name: st.name.text, controller, provider: { name: st.name.text, deps } });
   }
   return out;
 }
@@ -139,27 +143,12 @@ function moduleModel(modulesRoot: string, dir: string, layout: NodeLayout = node
   m.providerModels = classes.map((c) => c.provider);
 
   if (hasModule) {
-    const sf = parse(join(d, "MODULE.pso.ts"));
-    const imports = importMap(sf);
-    const lit = defaultCall(sf, "defineModule");
-    if (!lit) shapeErrors.push("MODULE.pso.ts must `export default defineModule({ ... })` with an object literal");
-    else {
-      const p = props(lit, shapeErrors, "MODULE.pso.ts");
-      m.name = str(p.get("name"));
-      if (m.name === undefined) shapeErrors.push('"name" must be a string literal');
-      const list = (k: string): string[] => {
-        const v = p.get(k);
-        if (v === undefined) return [];
-        const r = arr(v, ident);
-        if (!r) { shapeErrors.push(`"${k}" must be an array of identifiers`); return []; }
-        return r;
-      };
-      m.controllers = list("controllers"); m.providers = list("providers"); m.exports = list("exports");
-      m.imports = list("imports").map((id) => specToDir(imports.get(id) ?? "") ?? id);
-      const r = p.get("routes");
-      const rid = r && ident(r);
-      const ownRoutes = new RegExp(`^\\./${layout.routesFile.replace(/\./g, "\\.")}(\\.[jt]s)?$`);
-      m.routesFromOwnRegistry = !!rid && ownRoutes.test(imports.get(rid) ?? "");
+    const r = memoFile(`http.module@1:${layout.routesFile}`, join(d, "MODULE.pso.ts"), (text) => parseModuleDecl(join(d, "MODULE.pso.ts"), text, layout.routesFile));
+    shapeErrors.push(...r.errors);
+    if (r.found) {
+      m.name = r.name;
+      m.controllers = r.controllers; m.providers = r.providers; m.exports = r.exports; m.imports = r.imports;
+      m.routesFromOwnRegistry = r.routesFromOwnRegistry;
       m.undeclaredControllers = classes.filter((c) => c.file.endsWith(".controller.ts") && !m.controllers.includes(c.name)).map((c) => c.name);
       // controllers named in the module must exist as classes
       for (const c of m.controllers) if (!classes.some((x) => x.name === c)) shapeErrors.push(`controller ${c} is declared but no such class exists in ${layout.modulesDir}/${dir}/`);
@@ -167,44 +156,82 @@ function moduleModel(modulesRoot: string, dir: string, layout: NodeLayout = node
   }
 
   if (hasRoutes) {
-    const sf = parse(join(d, ...routesRel.split("/")));
-    const lit = defaultCall(sf, "defineRoutes");
-    if (!lit) shapeErrors.push("ROUTES.pso.ts must `export default defineRoutes({ routes: [ ... ] })` with an object literal");
-    else {
-      const p = props(lit, shapeErrors, "ROUTES.pso.ts");
-      const list = p.get("routes");
-      if (!list || !ts.isArrayLiteralExpression(list)) shapeErrors.push('"routes" must be an array literal');
-      else for (const el of list.elements) {
-        if (!ts.isObjectLiteralExpression(el)) { shapeErrors.push("every route must be an object literal"); continue; }
-        const rp = props(el, shapeErrors, "ROUTES.pso.ts route");
-        const ctl = rp.get("controller");
-        const sec = rp.get("security");
-        const sp = sec && ts.isObjectLiteralExpression(sec) ? props(sec, shapeErrors, "security") : new Map<string, ts.Expression>();
-        const meta = rp.get("metadata");
-        const mp = meta && ts.isObjectLiteralExpression(meta) ? props(meta, shapeErrors, "metadata") : new Map<string, ts.Expression>();
-        const guard = str(sp.get("guard"));
-        const guards = [...(guard ? [guard] : []), ...(arr(rp.get("guards"), str) ?? [])];
-        const scopes = arr(sp.get("scopes"), str);
-        const decl: RouteDecl = {
-          method: str(rp.get("method")) ?? "?", path: str(rp.get("path")) ?? "?", controller: (ctl && ident(ctl)) ?? "?", action: str(rp.get("action")) ?? "?",
-          ...(bool(sp.get("public")) ? { public: true } : {}), guards, ...(scopes ? { scopes } : {}),
-          ...(arr(rp.get("middleware"), str) ? { middleware: arr(rp.get("middleware"), str)! } : {}), ...(arr(rp.get("filters"), str) ? { filters: arr(rp.get("filters"), str)! } : {}),
-          ...(arr(rp.get("interceptors"), str) ? { interceptors: arr(rp.get("interceptors"), str)! } : {}),
-          ...(str(rp.get("version")) ? { version: str(rp.get("version"))! } : {}), ...(str(mp.get("service")) ? { service: str(mp.get("service"))! } : {}),
-          ...(arr(mp.get("services"), str) ? { services: arr(mp.get("services"), str)! } : {}),
-          ...(() => {
-            const rs = rp.get("responses"); if (!rs) return {};
-            if (!ts.isObjectLiteralExpression(rs)) { shapeErrors.push(`${str(rp.get("method")) ?? "?"} ${str(rp.get("path")) ?? "?"}: "responses" must be an object literal of status: "DtoName" strings`); return {}; }
-            const out: Record<string, string> = {};
-            for (const [code, v] of props(rs, shapeErrors, "responses")) { const t = str(v); if (!/^[1-5]\d\d$/.test(code) || t === undefined) shapeErrors.push(`${str(rp.get("method")) ?? "?"} ${str(rp.get("path")) ?? "?"}: response "${code}" must be an HTTP status code with a string literal value`); else out[code] = t; }
-            return { responses: out };
-          })(),
-        };
-        m.routes.push(decl);
-      }
-    }
+    const r = memoFile("http.routes@1", join(d, ...routesRel.split("/")), (text) => parseRoutesDecl(join(d, ...routesRel.split("/")), text));
+    shapeErrors.push(...r.errors);
+    m.routes.push(...r.routes);
   }
   return m;
+}
+
+/** ROUTES.pso.ts: the declared routes and the shape errors; a pure function of the file's text */
+function parseRoutesDecl(file: string, text: string): { routes: RouteDecl[]; errors: string[] } {
+  const sf = parseText(file, text);
+  const shapeErrors: string[] = [];
+  const routes: RouteDecl[] = [];
+  const lit = defaultCall(sf, "defineRoutes");
+  if (!lit) shapeErrors.push("ROUTES.pso.ts must `export default defineRoutes({ routes: [ ... ] })` with an object literal");
+  else {
+    const p = props(lit, shapeErrors, "ROUTES.pso.ts");
+    const list = p.get("routes");
+    if (!list || !ts.isArrayLiteralExpression(list)) shapeErrors.push('"routes" must be an array literal');
+    else for (const el of list.elements) {
+      if (!ts.isObjectLiteralExpression(el)) { shapeErrors.push("every route must be an object literal"); continue; }
+      const rp = props(el, shapeErrors, "ROUTES.pso.ts route");
+      const ctl = rp.get("controller");
+      const sec = rp.get("security");
+      const sp = sec && ts.isObjectLiteralExpression(sec) ? props(sec, shapeErrors, "security") : new Map<string, ts.Expression>();
+      const meta = rp.get("metadata");
+      const mp = meta && ts.isObjectLiteralExpression(meta) ? props(meta, shapeErrors, "metadata") : new Map<string, ts.Expression>();
+      const guard = str(sp.get("guard"));
+      const guards = [...(guard ? [guard] : []), ...(arr(rp.get("guards"), str) ?? [])];
+      const scopes = arr(sp.get("scopes"), str);
+      const decl: RouteDecl = {
+        method: str(rp.get("method")) ?? "?", path: str(rp.get("path")) ?? "?", controller: (ctl && ident(ctl)) ?? "?", action: str(rp.get("action")) ?? "?",
+        ...(bool(sp.get("public")) ? { public: true } : {}), guards, ...(scopes ? { scopes } : {}),
+        ...(arr(rp.get("middleware"), str) ? { middleware: arr(rp.get("middleware"), str)! } : {}), ...(arr(rp.get("filters"), str) ? { filters: arr(rp.get("filters"), str)! } : {}),
+        ...(arr(rp.get("interceptors"), str) ? { interceptors: arr(rp.get("interceptors"), str)! } : {}),
+        ...(str(rp.get("version")) ? { version: str(rp.get("version"))! } : {}), ...(str(mp.get("service")) ? { service: str(mp.get("service"))! } : {}),
+        ...(arr(mp.get("services"), str) ? { services: arr(mp.get("services"), str)! } : {}),
+        ...(() => {
+          const rs = rp.get("responses"); if (!rs) return {};
+          if (!ts.isObjectLiteralExpression(rs)) { shapeErrors.push(`${str(rp.get("method")) ?? "?"} ${str(rp.get("path")) ?? "?"}: "responses" must be an object literal of status: "DtoName" strings`); return {}; }
+          const out: Record<string, string> = {};
+          for (const [code, v] of props(rs, shapeErrors, "responses")) { const t = str(v); if (!/^[1-5]\d\d$/.test(code) || t === undefined) shapeErrors.push(`${str(rp.get("method")) ?? "?"} ${str(rp.get("path")) ?? "?"}: response "${code}" must be an HTTP status code with a string literal value`); else out[code] = t; }
+          return { responses: out };
+        })(),
+      };
+      routes.push(decl);
+    }
+  }
+  return { routes, errors: shapeErrors };
+}
+
+/** MODULE.pso.ts: the declared lists, with import specifiers resolved to module directories; a pure function of the file's text */
+function parseModuleDecl(file: string, text: string, routesFile: string): { found: boolean; name?: string; controllers: string[]; providers: string[]; exports: string[]; imports: string[]; routesFromOwnRegistry: boolean; errors: string[] } {
+  const sf = parseText(file, text);
+  const shapeErrors: string[] = [];
+  const out = { found: false, controllers: [] as string[], providers: [] as string[], exports: [] as string[], imports: [] as string[], routesFromOwnRegistry: false, errors: shapeErrors } as { found: boolean; name?: string; controllers: string[]; providers: string[]; exports: string[]; imports: string[]; routesFromOwnRegistry: boolean; errors: string[] };
+  const imports = importMap(sf);
+  const lit = defaultCall(sf, "defineModule");
+  if (!lit) { shapeErrors.push("MODULE.pso.ts must `export default defineModule({ ... })` with an object literal"); return out; }
+  out.found = true;
+  const p = props(lit, shapeErrors, "MODULE.pso.ts");
+  const name = str(p.get("name"));
+  if (name === undefined) shapeErrors.push('"name" must be a string literal'); else out.name = name;
+  const list = (k: string): string[] => {
+    const v = p.get(k);
+    if (v === undefined) return [];
+    const r = arr(v, ident);
+    if (!r) { shapeErrors.push(`"${k}" must be an array of identifiers`); return []; }
+    return r;
+  };
+  out.controllers = list("controllers"); out.providers = list("providers"); out.exports = list("exports");
+  out.imports = list("imports").map((id) => specToDir(imports.get(id) ?? "") ?? id);
+  const r = p.get("routes");
+  const rid = r && ident(r);
+  const ownRoutes = new RegExp(`^\\./${routesFile.replace(/\./g, "\\.")}(\\.[jt]s)?$`);
+  out.routesFromOwnRegistry = !!rid && ownRoutes.test(imports.get(rid) ?? "");
+  return out;
 }
 
 const names = (dir: string, suffix: string): string[] => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(suffix)).map((f) => f.slice(0, -suffix.length)) : []);

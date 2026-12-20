@@ -67,6 +67,9 @@ public class DefaultPsoHttpClient implements PsoHttpClient, DisposableBean {
         private volatile RestClient client;
         private volatile String stamp;
         private volatile long checkedAt = System.currentTimeMillis();
+        /** null unless circuit-breaker.enabled */
+        private volatile PsoCircuitBreaker breaker;
+        private final java.util.concurrent.atomic.AtomicLong retries = new java.util.concurrent.atomic.AtomicLong();
 
         Remote(String name, PsoProperties.Retry retry, Supplier<RestClient> factory, List<String> tlsFiles) {
             this.name = name;
@@ -122,9 +125,30 @@ public class DefaultPsoHttpClient implements PsoHttpClient, DisposableBean {
 
     /** @param observations when present, every call is observed (client span, http.client.requests, traceparent propagation) */
     public DefaultPsoHttpClient(PsoProperties props, io.micrometer.observation.ObservationRegistry observations) {
+        this(props, observations, false, false);
+    }
+
+    /** Service credentials for remote services configured with {@code auth.mode}; null when none is. */
+    private final ServiceTokens tokens;
+
+    /**
+     * @param production the prod profile is active (plain http to a loopback token endpoint is then refused)
+     * @param literalClientSecret {@code pso.http.client.oauth.client-secret} is a literal in a configuration file (refused)
+     */
+    public DefaultPsoHttpClient(PsoProperties props, io.micrometer.observation.ObservationRegistry observations, boolean production, boolean literalClientSecret) {
         this.observations = observations;
         this.correlationHeader = props.getObservability().getCorrelation().getHeader();
         List<String> problems = new ArrayList<>();
+        ServiceTokens.Settings oauth = ServiceTokens.settings(props.getHttp().getClient(), production, literalClientSecret, problems);
+        ServiceTokens built = null;
+        if (oauth != null) {
+            try {
+                built = new ServiceTokens(oauth, java.time.Clock.systemUTC());
+            } catch (IllegalStateException ex) {
+                problems.add(ex.getMessage());
+            }
+        }
+        this.tokens = built;
         for (Map.Entry<String, PsoProperties.Remote> e : props.getHttp().getClient().getServices().entrySet()) {
             try {
                 remotes.put(e.getKey(), build(e.getKey(), e.getValue()));
@@ -154,6 +178,11 @@ public class DefaultPsoHttpClient implements PsoHttpClient, DisposableBean {
         boolean https = "https".equals(base.getScheme());
         boolean secureTransport = https || isLoopback(base.getHost());
         String audience = blank(cfg.getAudience()) ? null : cfg.getAudience();
+        List<String> authProblems = ServiceTokens.remoteProblems(cfg, secureTransport);
+        if (!authProblems.isEmpty()) {
+            throw new IllegalArgumentException(String.join("; ", authProblems));
+        }
+        PsoProperties.RemoteAuth auth = "none".equals(ServiceTokens.mode(cfg)) ? null : cfg.getAuth();
         Supplier<RestClient> factory = () -> {
             HttpClient.Builder hb = HttpClient.newBuilder().connectTimeout(cfg.getConnectTimeout()).followRedirects(HttpClient.Redirect.NEVER);
             if (https) {
@@ -172,10 +201,36 @@ public class DefaultPsoHttpClient implements PsoHttpClient, DisposableBean {
                 .baseUrl(base.toString())
                 .requestFactory(requestFactory)
                 .requestInterceptor(responseLimit(name, max))
-                .requestInterceptor(propagation(name, cfg.isForwardBearer(), audience, secureTransport))
+                .requestInterceptor(propagation(name, cfg.isForwardBearer(), audience, secureTransport, auth))
                 .build();
         };
-        return new Remote(name, cfg.getRetry(), factory, https ? tlsFiles(cfg.getTls()) : List.of());
+        resilience(cfg);
+        Remote remote = new Remote(name, cfg.getRetry(), factory, https ? tlsFiles(cfg.getTls()) : List.of());
+        if (cfg.getCircuitBreaker().isEnabled()) {
+            remote.breaker = new PsoCircuitBreaker(name, cfg.getCircuitBreaker());
+        }
+        return remote;
+    }
+
+    /** Retry and circuit-breaker settings that bean validation cannot express. */
+    private static void resilience(PsoProperties.Remote cfg) {
+        PsoProperties.Retry r = cfg.getRetry();
+        if (r.getBackoff() == null || r.getBackoff().isNegative() || r.getBackoff().isZero() || r.getMaxBackoff() == null || r.getDeadline() == null || r.getDeadline().isNegative() || r.getDeadline().isZero()) {
+            throw new IllegalArgumentException("retry.backoff and retry.deadline must be positive and retry.max-backoff set");
+        }
+        if (r.getMaxBackoff().compareTo(r.getBackoff()) < 0) {
+            throw new IllegalArgumentException("retry.max-backoff must not be lower than retry.backoff");
+        }
+        if (r.getMaxBackoff().compareTo(Duration.ofMinutes(1)) > 0) {
+            throw new IllegalArgumentException("retry.max-backoff must be at most 1m");
+        }
+        PsoProperties.CircuitBreaker cb = cfg.getCircuitBreaker();
+        if (cb.getOpenDuration() == null || cb.getOpenDuration().toMillis() < 100 || cb.getOpenDuration().compareTo(Duration.ofHours(1)) > 0) {
+            throw new IllegalArgumentException("circuit-breaker.open-duration must be between 100ms and 1h");
+        }
+        if (cb.getFailureThreshold() < 1 || cb.getFailureThreshold() > 1000 || cb.getHalfOpenProbes() < 1 || cb.getHalfOpenProbes() > 100) {
+            throw new IllegalArgumentException("circuit-breaker.failure-threshold must be 1..1000 and circuit-breaker.half-open-probes 1..100");
+        }
     }
 
     private static boolean isLoopback(String host) {
@@ -329,14 +384,17 @@ public class DefaultPsoHttpClient implements PsoHttpClient, DisposableBean {
     }
 
     /** Correlation id from the current request, and the caller's bearer token ONLY for services configured to receive it. */
-    private ClientHttpRequestInterceptor propagation(String service, boolean forwardBearer, String audience, boolean secureTransport) {
+    private ClientHttpRequestInterceptor propagation(String service, boolean forwardBearer, String audience, boolean secureTransport, PsoProperties.RemoteAuth auth) {
         return (request, body, execution) -> {
             HttpRequestWrapper wrapped = new HttpRequestWrapper(request);
             String correlation = MDC.get("correlationId");
             if (correlation != null && !wrapped.getHeaders().containsKey(correlationHeader)) {
                 wrapped.getHeaders().set(correlationHeader, correlation);
             }
-            if (forwardBearer) {
+            if (auth != null) {
+                // service credentials: the token obtained for this service replaces whatever the request carried; nothing is sent without it
+                wrapped.getHeaders().setBearerAuth(serviceToken(service, auth));
+            } else if (forwardBearer) {
                 String token = BearerSource.currentToken();
                 if (token != null) {
                     String refused = BearerPolicy.refusal(secureTransport, audience, BearerSource.currentAudiences());
@@ -349,6 +407,26 @@ public class DefaultPsoHttpClient implements PsoHttpClient, DisposableBean {
             }
             return execution.execute(wrapped, body);
         };
+    }
+
+    /** The token a service configured with {@code auth.mode} receives (client credentials or the caller's token exchanged). */
+    private String serviceToken(String service, PsoProperties.RemoteAuth auth) {
+        if (tokens == null) {
+            throw new PsoHttpException(service, PsoHttpException.Kind.CREDENTIALS, null, "no OAuth client is configured for \"" + service + "\"", null);
+        }
+        try {
+            if ("client-credentials".equals(auth.getMode())) {
+                return tokens.clientCredentials(auth.getScope(), auth.getAudience(), auth.getResource());
+            }
+            String caller = BearerSource.currentToken();
+            if (caller == null) {
+                throw new PsoHttpException(service, PsoHttpException.Kind.POLICY, null, "\"" + service + "\" uses token exchange, which needs the verified bearer token of the current request", null);
+            }
+            return tokens.exchange(caller, auth.getScope(), auth.getAudience(), auth.getResource());
+        } catch (ServiceTokens.TokenException e) {
+            log.warn("service token could not be obtained: \"{}\" was not called (auth={} reason={}{})", service, auth.getMode(), e.code(), e.oauthError() == null ? "" : " oauthError=" + e.oauthError());
+            throw new PsoHttpException(service, PsoHttpException.Kind.CREDENTIALS, null, "no token could be obtained for \"" + service + "\" from the identity provider (" + e.code() + ")", null);
+        }
     }
 
     // ------------------------------------------------------------------ API
@@ -387,21 +465,98 @@ public class DefaultPsoHttpClient implements PsoHttpClient, DisposableBean {
         if (problem != null) {
             throw new PsoHttpException(remote.name(), PsoHttpException.Kind.POLICY, null, "refused path for \"" + remote.name() + "\": " + problem, null);
         }
-        int attempts = retryable(remote.retry(), req) ? remote.retry().getMaxAttempts() : 1;
+        PsoProperties.Retry retry = remote.retry();
+        int attempts = retryable(retry, req) ? retry.getMaxAttempts() : 1;
+        long deadline = System.nanoTime() + retry.getDeadline().toNanos();
+        PsoCircuitBreaker breaker = remote.breaker;
         PsoHttpException last = null;
-        for (int attempt = 1; attempt <= attempts; attempt++) {
+        for (int attempt = 1; ; attempt++) {
+            PsoCircuitBreaker.Permit permit = null;
+            if (breaker != null) {
+                permit = breaker.acquire();
+                if (permit == null) {
+                    if (last != null) {
+                        throw last; // the circuit opened during this call: the last real failure is the answer
+                    }
+                    long seconds = Math.max(1, (breaker.millisUntilProbe() + 999) / 1000);
+                    throw new PsoHttpException(remote.name(), PsoHttpException.Kind.CIRCUIT_OPEN, null,
+                        "the circuit of \"" + remote.name() + "\" is open: the call was not sent", null).retryAfter(seconds * 1000);
+                }
+            }
             try {
-                return once(remote, req, type);
+                T result = once(remote, req, type);
+                if (permit != null) {
+                    breaker.record(permit, false);
+                }
+                return result;
             } catch (PsoHttpException e) {
+                if (permit != null) {
+                    switch (e.kind()) {
+                        case CONNECT, TIMEOUT, TLS -> breaker.record(permit, true);
+                        case REMOTE_SERVER_ERROR -> breaker.record(permit, true);
+                        case REMOTE_CLIENT_ERROR, INVALID_RESPONSE, RESPONSE_TOO_LARGE -> breaker.record(permit, false);
+                        default -> breaker.release(permit); // nothing was sent, or the call was cancelled
+                    }
+                }
                 last = e;
-                if (attempt == attempts || !transientFailure(e)) {
+                if (attempt >= attempts || !transientFailure(e)) {
                     throw e;
                 }
-                log.debug("retrying {} {} (attempt {} of {}) after {}", req.method(), remote.name(), attempt + 1, attempts, e.kind());
-                pause(remote, remote.retry().getBackoff().multipliedBy(attempt));
+                long waitMillis = e.retryAfterMillis() != null ? e.retryAfterMillis() : backoff(retry, attempt);
+                if (System.nanoTime() + waitMillis * 1_000_000L >= deadline) {
+                    throw e; // the wait would end after the deadline of the call
+                }
+                remote.retries.incrementAndGet();
+                log.debug("retrying {} {} (attempt {} of {}) in {} ms after {}", req.method(), remote.name(), attempt + 1, attempts, waitMillis, e.kind());
+                pause(remote, waitMillis);
+            } catch (RuntimeException e) {
+                if (permit != null) {
+                    breaker.release(permit);
+                }
+                throw e;
             }
         }
-        throw last;
+    }
+
+    /** Full-jitter exponential backoff before attempt {@code made + 1}: random(0, min(max-backoff, backoff * 2^(made-1))). */
+    static long backoff(PsoProperties.Retry retry, int made) {
+        long cap = Math.min(retry.getMaxBackoff().toMillis(), retry.getBackoff().toMillis() * (1L << Math.min(30, Math.max(0, made - 1))));
+        return cap <= 0 ? 0 : ThreadLocalRandom.current().nextLong(cap + 1);
+    }
+
+    /** Retry-After (delta-seconds or an HTTP-date) in milliseconds, or null when absent or unreadable. */
+    static Long retryAfterMillis(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String v = value.trim();
+        if (v.matches("\\d{1,9}")) {
+            return Long.parseLong(v) * 1000;
+        }
+        try {
+            long at = java.time.ZonedDateTime.parse(v, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli();
+            return Math.max(0, at - System.currentTimeMillis());
+        } catch (java.time.format.DateTimeParseException ex) {
+            return null;
+        }
+    }
+
+    /** Circuit-breaker state of every service that has one enabled (for metrics and diagnostics). */
+    public Map<String, PsoCircuitBreaker.Snapshot> circuits() {
+        Map<String, PsoCircuitBreaker.Snapshot> out = new LinkedHashMap<>();
+        remotes.forEach((name, r) -> {
+            if (r.breaker != null) {
+                out.put(name, r.breaker.snapshot());
+            }
+        });
+        return out;
+    }
+
+    /** Retries made so far per declared service. */
+    public Map<String, Long> retries() {
+        Map<String, Long> out = new LinkedHashMap<>();
+        remotes.forEach((name, r) -> out.put(name, r.retries.get()));
+        return out;
     }
 
     private <T> T once(Remote remote, PsoRequest req, Class<T> type) {
@@ -418,7 +573,9 @@ public class DefaultPsoHttpClient implements PsoHttpClient, DisposableBean {
         } catch (RestClientResponseException e) {
             int status = e.getStatusCode().value();
             PsoHttpException.Kind kind = status >= 500 ? PsoHttpException.Kind.REMOTE_SERVER_ERROR : PsoHttpException.Kind.REMOTE_CLIENT_ERROR;
-            throw new PsoHttpException(remote.name(), kind, status, "\"" + remote.name() + "\" answered HTTP " + status, null);
+            PsoHttpException failure = new PsoHttpException(remote.name(), kind, status, "\"" + remote.name() + "\" answered HTTP " + status, null);
+            Long after = status >= 500 && e.getResponseHeaders() != null ? retryAfterMillis(e.getResponseHeaders().getFirst("Retry-After")) : null;
+            throw after == null ? failure : failure.retryAfter(after);
         } catch (ResourceAccessException e) {
             throw map(remote.name(), e);
         } catch (org.springframework.web.client.RestClientException e) {
@@ -475,6 +632,9 @@ public class DefaultPsoHttpClient implements PsoHttpClient, DisposableBean {
         if (retry.getMaxAttempts() <= 1) {
             return false;
         }
+        if (req.body() instanceof InputStream || req.body() instanceof org.springframework.core.io.InputStreamResource) {
+            return false; // a stream is read once: it cannot be sent again
+        }
         if (IDEMPOTENT.contains(req.method())) {
             return true;
         }
@@ -489,10 +649,9 @@ public class DefaultPsoHttpClient implements PsoHttpClient, DisposableBean {
         };
     }
 
-    private void pause(Remote remote, Duration base) {
-        long jitter = ThreadLocalRandom.current().nextLong(Math.max(1, base.toMillis() / 2));
+    private void pause(Remote remote, long millis) {
         try {
-            Thread.sleep(base.toMillis() + jitter);
+            Thread.sleep(millis);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new PsoHttpException(remote.name(), PsoHttpException.Kind.CANCELLED, null, "call to \"" + remote.name() + "\" was cancelled", e);

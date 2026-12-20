@@ -1,4 +1,5 @@
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
+import { memoFile } from "./file-memo.ts";
 import { dirname, join, relative, sep, basename } from "node:path";
 import { cmp, diag, type Diagnostic } from "./diagnostics.ts";
 import { CONVENTIONS, type KindSpec, type Runtime } from "./conventions.ts";
@@ -39,8 +40,10 @@ const matchKind = (file: string, kinds: KindSpec[]): KindSpec | undefined =>
 /** The package directory of the @SpringBootApplication class (the base package), or undefined. */
 export function springBasePackageDir(javaRoot: string, files?: readonly string[]): string | undefined {
   const list = files ?? walkFiles(javaRoot, { ignore: IGNORED }).files;
-  for (const f of list) if (f.endsWith(".java") && /Application\.java$/.test(f)) { try { if (readFileSync(f, "utf8").includes("@SpringBootApplication")) return dirname(f); } catch { /* unreadable: skipped */ } }
-  for (const f of list) if (f.endsWith(".java")) { try { if (readFileSync(f, "utf8").includes("@SpringBootApplication")) return dirname(f); } catch { /* unreadable: skipped */ } }
+  // whether a file declares the application class is memoized per file (incremental discovery, see file-memo.ts)
+  const isApp = (f: string): boolean => memoFile("core.spring-app@1", f, (t) => t.includes("@SpringBootApplication"));
+  for (const f of list) if (f.endsWith(".java") && /Application\.java$/.test(f)) { try { if (isApp(f)) return dirname(f); } catch { /* unreadable: skipped */ } }
+  for (const f of list) if (f.endsWith(".java")) { try { if (isApp(f)) return dirname(f); } catch { /* unreadable: skipped */ } }
   // no application class (yet): the base package is the parent of the first structural package found (application/, routes/, ...)
   const MARKERS = new Set(["application", "infrastructure", "shared", "routes", "contracts", "ports", "adapters", "persistence", "events", "configs", "security"]);
   for (const f of list) {

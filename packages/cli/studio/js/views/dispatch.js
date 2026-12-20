@@ -2,6 +2,7 @@ import { api } from "../api.js";
 import { LayeredGraph } from "../graph.js";
 import { el, icon, Badge, Button, CopyButton, DataTable, EmptyState, KeyValues, Panel, StatusIndicator, openDrawer, toast } from "../ui.js";
 import { Page, DOCS, CommandHint, code } from "./common.js";
+import { BacklogPanel } from "./backlog.js";
 
 let selected = null;
 let live = null;
@@ -34,7 +35,7 @@ function Topology(d) {
 }
 
 export async function dispatchView(ctx) {
-  const d = await api.dispatch(live ? { probe: 1 } : {});
+  const [d, tel] = await Promise.all([api.dispatch(live ? { probe: 1 } : {}), api.telemetry().catch(() => null)]);
   const probeButton = Button({ label: live ? "Re-check broker connections" : "Check broker connections", iconName: "plug-zap", onclick: async () => { live = true; toast("Connecting to the configured brokers..."); ctx.rerender(); } });
   if (!d.services.length || (!d.anyInstalled && !d.channels.length)) {
     return Page({ title: "Dispatch", question: "Which events, producers and consumers exist, and which provider carries them?", docs: { path: DOCS.dispatch } },
@@ -43,7 +44,8 @@ export async function dispatchView(ctx) {
   const findings = d.services.flatMap((s) => s.findings.map((f) => ({ ...f, service: s.service })));
   return Page({ title: "Dispatch", question: "Which events, producers and consumers are declared, and is the provider reachable?", docs: { path: DOCS.dispatch }, actions: probeButton },
     el("p", { class: "callout info" }, icon("info"), d.liveNote),
-    el("p", { class: "callout warn" }, icon("triangle-alert"), d.telemetry.reason),
+    el("p", { class: "callout info" }, icon("info"), d.telemetry.reason),
+    BacklogPanel(tel),
     Panel({ title: "Event topology", iconName: "network", help: "Services publish to channels and consume from them. Select a channel for its events, consumers and dead-letter destination." }, Topology(d)),
     el("div", { class: "cols" },
       Panel({ title: "Providers", iconName: "plug" }, DataTable({

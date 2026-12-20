@@ -18,6 +18,9 @@ class Delivery:
     ack: Callable[[], Awaitable[None]]
     nack: Callable[[], Awaitable[None]]
     delivery_count: int | None = None
+    #: delayed redelivery (subscriptions with ``retry_tiers``): ``retry_later(headers, delay_ms)`` hands the message to the broker's delay
+    #: topology with these headers and, only once the broker accepted it, acknowledges this delivery; it raises when scheduling failed
+    retry_later: Callable[[dict[str, str], int], Awaitable[None]] | None = None
 
 
 @dataclass(frozen=True)
@@ -27,6 +30,8 @@ class Subscription:
     concurrency: int
     batch_size: int
     on_message: Callable[[Delivery], Awaitable[None]]
+    #: the delays (ms) of the delayed-redelivery tiers to declare; empty = inline retries (nothing scheduled in the broker)
+    retry_tiers: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -51,6 +56,7 @@ class SubscriptionHandle(Protocol):
 class DispatchAdapter(Protocol):
     provider: str
     publish_ack: str
+    #: an adapter that implements ``Delivery.retry_later`` sets ``delayed_retry = True`` (read with getattr: optional)
 
     async def connect(self) -> None: ...
     async def publish_raw(self, channel: str, body: bytes, *, key: str | None = None, headers: dict[str, str] | None = None,

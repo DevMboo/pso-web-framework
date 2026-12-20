@@ -85,6 +85,10 @@ class JsonFormatter(logging.Formatter):
         self.service = service
 
     def format(self, record: logging.LogRecord) -> str:
+        return json.dumps(self.fields(record), ensure_ascii=False, default=str)
+
+    def fields(self, record: logging.LogRecord) -> dict[str, Any]:
+        """The redacted object of one line (also what the OTLP log export sends: pso.log_export)."""
         o: dict[str, Any] = {
             "ts": datetime.fromtimestamp(record.created, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{int(record.msecs):03d}Z",
             "level": record.levelname.lower(), "logger": record.name, "message": redact(record.getMessage()), "service": self.service,
@@ -103,7 +107,7 @@ class JsonFormatter(logging.Formatter):
         if record.exc_info:
             o["error"] = record.exc_info[0].__name__ if record.exc_info[0] else "error"
             o["stack"] = redact(self.formatException(record.exc_info))
-        return json.dumps(o, ensure_ascii=False, default=str)
+        return o
 
 
 class RedactingTextFormatter(logging.Formatter):

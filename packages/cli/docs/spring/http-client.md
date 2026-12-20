@@ -34,7 +34,8 @@ pso:
           max-response-size: 2MB
           forward-bearer: false
           audience: users-api                       # with forward-bearer: only forward tokens whose audience includes this
-          retry: { max-attempts: 2, backoff: 100ms, retry-non-idempotent: false }
+          retry: { max-attempts: 2, backoff: 100ms, max-backoff: 2s, deadline: 10s, retry-non-idempotent: false }
+          circuit-breaker: { enabled: true, failure-threshold: 5, open-duration: 30s, half-open-probes: 1 }   # off by default
           tls:
             trust-store: /etc/pso/trust.p12
             trust-store-password: ${TRUST_STORE_PASSWORD}
@@ -61,13 +62,58 @@ The client is built on Spring's `RestClient` and the JDK `HttpClient`; there is 
 
 The caller's bearer token is forwarded only to services configured with `forward-bearer: true`, and it is taken from the **verified** authentication of the current request (never from a raw header). Without an authenticated caller nothing is forwarded. The correlation id of the current request is propagated, also through async calls.
 
+## Service credentials: client credentials and token exchange
+
+A service can call another one **with a token of its own** instead of the caller's: set `auth.mode` on that service and give the application its OAuth client once, under `pso.http.client.oauth`.
+
+```yaml
+pso:
+  http:
+    client:
+      oauth:
+        token-uri: https://idp.example.com/oauth2/token
+        client-id: orders-service
+        client-secret: ${PSO_OAUTH_CLIENT_SECRET}      # a placeholder or client-secret-file; a literal here stops start-up
+        # auth-method: client_secret_basic (default) | client_secret_post
+        # timeout: 3s   refresh-skew: 30s   cache-max-entries: 1000   ca-file: /etc/pso/idp-ca.pem   private-hosts: [idp.internal:443]
+      services:
+        users:
+          base-url: https://users.internal:8443
+          auth:
+            mode: client-credentials                # or token-exchange
+            scope: users:read
+            audience: users-api
+            # resource: https://users.internal/
+```
+
+| `auth.mode` | What `users` receives |
+|---|---|
+| `none` (default) | the caller's token only with `forward-bearer: true`, as above |
+| `client-credentials` | `Authorization: Bearer <token of this service>` (RFC 6749 §4.4: `grant_type=client_credentials` with the scope, audience and resource) |
+| `token-exchange` | the caller's **verified** token exchanged at the identity provider for one meant for `users` (RFC 8693: `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`, `subject_token`, `subject_token_type=urn:ietf:params:oauth:token-type:access_token`, audience, resource, scope). Without an authenticated caller the call is refused (`POLICY`) before anything is sent |
+
+- The service authenticates itself with `client_secret_basic` (each part form-encoded, RFC 6749 §2.3.1) or `client_secret_post`.
+- Tokens are cached by a SHA-256 of the request (an exchanged token per caller token) and renewed `refresh-skew` before `expires_in` (60 s is assumed when the provider sends none); an exchanged token is never kept past the caller token's own `exp`. Concurrent calls share one token request; a failure is not cached; an expired token is never used.
+- The token endpoint is reached without redirects, within `timeout`, reading at most 64 KiB; a response without `token_type: Bearer` is refused.
+- When no token can be obtained the call fails with kind `CREDENTIALS` before anything is sent (unhandled: 503 `upstream_unavailable`), and one warning names the service and the reason (`status_401`, `timeout`, `token_type`, ...), never a token or the secret.
+- Start-up refuses: a `token-uri` with credentials in it, plain `http` (except to loopback outside the `prod` profile), a private or metadata address not listed in `private-hosts`, a literal `client-secret` in `application.yml`, a missing secret, `auth.mode` on a plain-`http` service to another host, and `auth.mode` together with `forward-bearer`.
+
 ## Retries
 
 | Request | Retried on connection failure, timeout, 502/503/504 |
 |---|---|
 | GET, HEAD, PUT, DELETE, OPTIONS | yes, up to `max-attempts` with backoff and jitter |
 | POST, PATCH | only with `retry-non-idempotent: true` **and** an `Idempotency-Key` header |
-| any 4xx, TLS failures, policy and size errors | never |
+| a body that is an `InputStream` or `InputStreamResource` | never: a stream cannot be sent twice |
+| any 4xx, 500, TLS failures, policy and size errors | never |
+
+The wait before attempt *n*+1 is random between 0 and `min(max-backoff, backoff × 2^(n-1))` (exponential backoff with full jitter); a `Retry-After` on the retried 502/503/504 answer replaces it. `retry.deadline` (default 10s) bounds the whole call: a retry whose wait would end after it is not started and the last failure is thrown. `max-attempts` is 1 to 5; `max-backoff` must not be lower than `backoff` (at most 1m): an invalid value stops start-up. These are the rules of the orchestrator and of the .NET, Laravel and Python service clients too ([upstream clients](/orchestrator/upstream-clients#retries-and-circuit-breaker)).
+
+## Circuit breaker
+
+Opt-in per service (`circuit-breaker.enabled: true`). Every attempt is recorded: a connection failure, timeout, TLS failure or `5xx` answer is a failure, any other answer (a `4xx` included) a success. `failure-threshold` consecutive failures (default 5) open the circuit: for `open-duration` (default 30s, 100ms to 1h) every call fails at once, without network I/O, with a `PsoHttpException` of kind `CIRCUIT_OPEN` (`retryAfterSeconds()` says when the next probe is allowed). Left unhandled it is answered `503 upstream_unavailable` with a `Retry-After` header. After `open-duration` at most `half-open-probes` calls (default 1) go through as probes: that many successes close the circuit, a failure opens it again. When the circuit opens during a call, its retries stop and the last real failure is thrown. The state belongs to the JVM; it is not shared between instances.
+
+Micrometer meters, tag `service`: `pso.http.client.retries` (retried attempts), `pso.http.client.circuit.state` (0 closed, 1 half-open, 2 open) and `pso.http.client.circuit.opens`; `DefaultPsoHttpClient.circuits()` and `retries()` return the same values.
 
 ## TLS
 
@@ -75,7 +121,7 @@ Certificate and host name validation are never disabled. A `trust-store` adds pr
 
 ## Errors
 
-`PsoHttpException` carries the service name, a kind (`POLICY`, `CONNECT`, `TIMEOUT`, `TLS`, `RESPONSE_TOO_LARGE`, `REMOTE_CLIENT_ERROR`, `REMOTE_SERVER_ERROR`, `CANCELLED`, `INVALID_RESPONSE`) and the remote status. Messages never contain the URL, query string, headers or the remote body. Responses over `max-response-size` fail while being read, with or without a `Content-Length`.
+`PsoHttpException` carries the service name, a kind (`POLICY`, `CONNECT`, `TIMEOUT`, `TLS`, `RESPONSE_TOO_LARGE`, `REMOTE_CLIENT_ERROR`, `REMOTE_SERVER_ERROR`, `CANCELLED`, `INVALID_RESPONSE`, `CIRCUIT_OPEN`: the circuit breaker of the service is open, nothing was sent; answered as 503 `upstream_unavailable` with `Retry-After`; `CREDENTIALS`: the identity provider issued no token for a service with `auth.mode`, nothing was sent; answered as 503 `upstream_unavailable`) and the remote status. Messages never contain the URL, query string, headers or the remote body. Responses over `max-response-size` fail while being read, with or without a `Content-Length`.
 
 ## Rotation, identity and audience
 
@@ -83,9 +129,13 @@ Certificate and host name validation are never disabled. A `trust-store` adds pr
 - **`tls.server-name`.** The normal host name check always runs. When this is set the server certificate must **also** carry that name as a DNS or IP subject alternative name. It can only make verification stricter. (The Node orchestrator's `serverName` replaces the name used for verification instead; see [Service identity](/security/service-identity).)
 - **`audience`.** With `forward-bearer: true` the caller's token is forwarded only if its `aud` claim includes the value; a token without audience is not forwarded. Whatever the settings, a token is never sent over plain `http` to a non-loopback host.
 
+## Generated clients
+
+`pso make:client <service> --service <this-service>` writes a typed client from the other service's contract: one record per schema in `infrastructure/client/<service>/` and a `@Component` with one method per operation in `infrastructure/client/<Service>Client.java`, built on `PsoHttpClient` ([generated clients](/microservices/service-to-service#generated-clients)). The base URL of that service, including its endpoint prefix, comes from `pso.http.client.services.<service>.base-url` as for any call.
+
 ## Not implemented
 
-Circuit breakers ([service-to-service communication](/microservices/service-to-service)) and client-credentials token acquisition ([service identity](/security/service-identity)). Service discovery beyond the declared services is not offered by design: an environment-specific `base-url` is the supported way.
+Service discovery beyond the declared services is not offered by design: an environment-specific `base-url` is the supported way.
 
 ## What the failures look like
 
@@ -97,6 +147,7 @@ Circuit breakers ([service-to-service communication](/microservices/service-to-s
 | plain `http` to a non-loopback host | refused unless `allow-insecure-http: true` |
 | the remote's certificate does not verify | the call fails; verification cannot be disabled |
 | a non-idempotent call (POST) that fails | not retried unless `retry-non-idempotent: true` |
+| the service keeps failing and its circuit breaker is enabled | after `failure-threshold` failures: `CIRCUIT_OPEN` at once, `503 upstream_unavailable` with `Retry-After` |
 
 ## Troubleshooting
 

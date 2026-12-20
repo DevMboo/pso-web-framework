@@ -6,12 +6,14 @@ import { CONSUMER_META, type ConsumeContext, type ConsumerClass, type ConsumerMe
 import { validate } from "./schema.ts";
 import { NO_TRUST, SIGNATURE_HEADER, signMessage, verifyMessage, type DispatchTrust } from "./trust.ts";
 import { consumerSpan, producerSpan, type DispatchTracer, type OpenSpan } from "./tracing.ts";
+import { attemptOf, delayFor, effectivePolicy, maxAttemptsOf, retryHeaders, retryProblems, retryTiers, type ConsumerRetry, type RetryPolicy } from "./retry.ts";
 
 export interface DispatchSettings {
   /** the service name: becomes the envelope source and the default consumer group */
   source: string;
   consumer: { concurrency: number; batchSize: number };
-  retry: { enabled: boolean; maxAttempts: number; initialDelayMs: number; maxDelayMs: number; multiplier: number };
+  /** mode "inline" (default) or "delayed" (broker-side delayed redelivery), see retry.ts */
+  retry: RetryPolicy;
   deadLetter: { enabled: boolean };
   maxMessageBytes: number;
   idempotencyTtlMs: number;
@@ -70,7 +72,7 @@ const emptyMetrics = (): DispatchMetrics => ({ published: 0, publishFailed: 0, c
 interface Claim { owner: string; lost: boolean; stop(): void }
 const DEFAULT_LEASE_MS = 30_000;
 
-interface HandlerReg { type: string; group: string; concurrency: number; requireVerified?: boolean; name?: string; invoke: (payload: unknown, ctx: ConsumeContext) => Promise<unknown> }
+interface HandlerReg { type: string; group: string; concurrency: number; requireVerified?: boolean; retry?: ConsumerRetry; name?: string; invoke: (payload: unknown, ctx: ConsumeContext) => Promise<unknown> }
 
 export interface RuntimeOptions {
   settings: DispatchSettings; adapter: DispatchAdapter; registry: EventRegistry; idempotency?: IdempotencyStore;
@@ -112,12 +114,19 @@ export class DispatchRuntime extends Dispatch {
     const meta = Reflect.getOwnMetadata(CONSUMER_META, instance.constructor) as ConsumerMeta | undefined;
     if (!meta) throw new DispatchError("PSO_DISPATCH_CONSUMER", `${instance.constructor.name} is not decorated with @DispatchConsumer`);
     if (!this.registry.get(meta.event)) throw new DispatchError("PSO_DISPATCH_CONSUMER", `${instance.constructor.name} handles "${meta.event}", which is not declared in any EVENTS.pso`);
-    this.handlers.push({ type: meta.event, group: meta.group ?? this.settings.source, concurrency: meta.concurrency ?? this.settings.consumer.concurrency, ...(meta.requireVerified ? { requireVerified: true } : {}), name: instance.constructor.name, invoke: async (p, c) => instance.handle(p as never, c) });
+    this.handlers.push({ type: meta.event, group: meta.group ?? this.settings.source, concurrency: meta.concurrency ?? this.settings.consumer.concurrency, ...(meta.requireVerified ? { requireVerified: true } : {}), ...(meta.retry ? { retry: meta.retry } : {}), name: instance.constructor.name, invoke: async (p, c) => instance.handle(p as never, c) });
   }
 
-  registerFunction(type: string, handler: (payload: unknown, ctx: ConsumeContext) => unknown, o: { group?: string; concurrency?: number; requireVerified?: boolean } = {}): void {
+  registerFunction(type: string, handler: (payload: unknown, ctx: ConsumeContext) => unknown, o: { group?: string; concurrency?: number; requireVerified?: boolean; retry?: ConsumerRetry } = {}): void {
     if (!this.registry.get(type)) throw new DispatchError("PSO_DISPATCH_CONSUMER", `"${type}" is not a declared event`);
-    this.handlers.push({ type, group: o.group ?? this.settings.source, concurrency: o.concurrency ?? this.settings.consumer.concurrency, ...(o.requireVerified ? { requireVerified: true } : {}), name: `function consumer of "${type}"`, invoke: async (p, c) => handler(p, c) });
+    this.handlers.push({ type, group: o.group ?? this.settings.source, concurrency: o.concurrency ?? this.settings.consumer.concurrency, ...(o.requireVerified ? { requireVerified: true } : {}), ...(o.retry ? { retry: o.retry } : {}), name: `function consumer of "${type}"`, invoke: async (p, c) => handler(p, c) });
+  }
+
+  /** The (channel, consumer group) pairs this runtime consumes: what the backlog sampler asks the broker about. */
+  consumerTargets(): Array<{ channel: string; group: string }> {
+    const seen = new Map<string, { channel: string; group: string }>();
+    for (const h of this.handlers) { const channel = this.registry.get(h.type)!.channel; seen.set(`${channel}\u0000${h.group}`, { channel, group: h.group }); }
+    return [...seen.values()];
   }
 
   async start(): Promise<void> {
@@ -125,18 +134,32 @@ export class DispatchRuntime extends Dispatch {
     // a consumer that requires a verified publisher cannot work without any verification key: refuse to start instead of dead-lettering everything
     const privileged = this.handlers.filter((h) => h.requireVerified);
     if (privileged.length && this.trust.keys.size === 0) throw new DispatchError("PSO_DISPATCH_TRUST_KEYS", `${privileged.map((h) => h.name).join(", ")} require${privileged.length === 1 ? "s" : ""} a verified publisher (requireVerified) but no verification key is configured: set PSO_DISPATCH_TRUST_KEY_<SERVICE> for each publishing service (and PSO_DISPATCH_SIGNING_KEY on the publishers)`);
-    await this.adapter.connect();
     const groups = new Map<string, HandlerReg[]>();
     for (const h of this.handlers) {
       const channel = this.registry.get(h.type)!.channel;
       const k = `${channel}\u0000${h.group}`;
       groups.set(k, [...(groups.get(k) ?? []), h]);
     }
+    // the retry policy is one per (channel, group): it decides the broker topology the group's messages wait in
+    const policies = new Map<string, RetryPolicy>();
+    for (const [k, hs] of groups) {
+      const where = `consumer group "${k.split("\u0000")[1]}" of channel "${k.split("\u0000")[0]}"`;
+      const all = hs.map((h) => effectivePolicy(this.settings.retry, h.retry));
+      if (new Set(all.map((p) => JSON.stringify(p))).size > 1) throw new DispatchError("PSO_DISPATCH_RETRY", `the consumers of ${where} declare different retry policies (${hs.map((h) => h.name).join(", ")}): they share one delivery, so they must share one policy`);
+      const p = all[0]!, bad = retryProblems(p);
+      if (bad.length) throw new DispatchError("PSO_DISPATCH_RETRY", `${where}: ${bad.join("; ")}`);
+      if (p.mode === "delayed" && !this.adapter.capabilities.delayedRetry) throw new DispatchError("PSO_DISPATCH_RETRY_MODE", `${where} uses dispatch.retry.mode "delayed" but the ${this.adapter.capabilities.provider} transport has no delayed redelivery: use mode "inline" with this transport`);
+      policies.set(k, p);
+    }
+    await this.adapter.connect();
     for (const [k, hs] of groups) {
       const [channel, group] = k.split("\u0000") as [string, string];
+      const policy = policies.get(k)!;
+      const tiers = policy.mode === "delayed" ? retryTiers(policy) : [];
       this.handles.push(await this.adapter.subscribe({
         channel, group, concurrency: Math.max(...hs.map((h) => h.concurrency)), batchSize: this.settings.consumer.batchSize,
-        onMessage: (d) => this.process(d, group, hs),
+        ...(tiers.length ? { retryTiers: tiers } : {}),
+        onMessage: (d) => this.process(d, group, hs, policy),
       }));
     }
     this.state = "started";
@@ -183,7 +206,7 @@ export class DispatchRuntime extends Dispatch {
     }
   }
 
-  private async process(d: Delivery, group: string, handlers: HandlerReg[]): Promise<void> {
+  private async process(d: Delivery, group: string, handlers: HandlerReg[], policy: RetryPolicy = this.settings.retry): Promise<void> {
     let env: DispatchEnvelope;
     try { env = parseEnvelope(d.body, this.settings.maxMessageBytes); }
     catch (e) { this.m.poison++; await this.deadLetter(d, group, 0, e instanceof DispatchError ? e.code : "PSO_DISPATCH_ENVELOPE_INVALID"); return; }
@@ -219,8 +242,12 @@ export class DispatchRuntime extends Dispatch {
     }
     if (claim === "done") { this.m.duplicates++; await d.ack(); return; }
     if (claim === "busy") { this.m.contended = (this.m.contended ?? 0) + 1; await d.nack(); return; } // the other consumer is still running: redelivered later, then a duplicate or claimable
-    const max = this.settings.retry.enabled ? this.settings.retry.maxAttempts : 1;
-    let attempt = 0, delay = this.settings.retry.initialDelayMs, last = "error";
+    const max = maxAttemptsOf(policy);
+    // a delayed retry carries the attempt it runs (x-pso-attempt); every other delivery starts at 1
+    const first = attemptOf(d.headers, group, max);
+    // mode "delayed": one attempt per delivery; a failure goes to the broker's retry topology and the consumer moves on
+    const delayed = policy.mode === "delayed" && typeof d.retryLater === "function";
+    let attempt = first - 1, delay = first === 1 ? policy.initialDelayMs : delayFor(policy, first), last = "error";
     const started = Date.now();
     let lastSpan: OpenSpan | undefined; // the span of the last failed attempt stays open until the message's fate is known
     try {
@@ -240,9 +267,23 @@ export class DispatchRuntime extends Dispatch {
           this.m.failed++; t.failed++;
           this.log("warn", "consumer failed", { event: env.type, id: env.id, attempt, error: last });
           span?.fail(e);
+          if (attempt < max && delayed) {
+            const wait = delayFor(policy, attempt);
+            if (span) { span.attributes["pso.dispatch.outcome"] = "retry"; span.attributes["pso.dispatch.retry.delay_ms"] = wait; span.end(); }
+            this.m.retried++;
+            await this.giveBack(claim, idemKey); // the scheduled copy must be claimable when it comes back
+            try {
+              await d.retryLater!(wait, retryHeaders(d.headers, d.channel, group, attempt + 1, Date.now(), wait)); // acknowledges this delivery once the broker holds the copy
+              this.log("info", "retry scheduled", { event: env.type, id: env.id, nextAttempt: attempt + 1, delayMs: wait });
+            } catch (e) {
+              this.log("error", "the retry could not be scheduled; the message stays unacknowledged and the transport redelivers it", { event: env.type, id: env.id, error: e instanceof Error ? e.name : "error" });
+              await d.nack();
+            }
+            return;
+          }
           if (attempt < max) {
             if (span) { span.attributes["pso.dispatch.outcome"] = "retry"; span.end(); }
-            this.m.retried++; await this.sleep(delay); delay = Math.min(this.settings.retry.maxDelayMs, Math.round(delay * this.settings.retry.multiplier));
+            this.m.retried++; await this.sleep(delay); // inline: the backoff of every earlier version (retry.delays is for the delayed mode) delay = Math.min(policy.maxDelayMs, Math.round(delay * policy.multiplier));
           } else lastSpan = span;
         }
         if (ok) {

@@ -2,18 +2,16 @@
 title: PSO Web as a Cloud Ecosystem Framework
 description: How PSO Web covers development, integration, security, infrastructure, deployment and operations, what Cloud Lifecycle and Operations adds, and what is and is not implemented yet.
 order: 1
-status: partial
+status: implemented
 keywords: [cloud, ecosystem, deployment, operations, ssh, agent, blue-green, studio, cloud lifecycle]
 related: [cloud/systemd-runtime, cloud/release-signing, cloud/deploy-to-a-vps, cloud/workloads-and-rollback-safety, cloud/external-validation, cloud/connect-a-server, cloud/deploy-a-release, cloud/credentials-and-security, devops/build-and-deploy, devops/studio]
 ---
 > [!STATUS]
-> Cloud Lifecycle and Operations (CLO) is implemented and exercised against disposable Linux servers (containers with systemd, reached over real SSH) by the test suites.
+> Cloud Lifecycle and Operations (CLO) is implemented with two connection providers: **SSH to a Linux server**, exercised against disposable Linux servers (containers with systemd, reached over real SSH), and **[Kubernetes](/cloud/kubernetes)**, exercised against a real kind cluster (Kubernetes 1.36) with an RBAC-limited namespace identity.
 >
-> **Not implemented:** connection providers other than **SSH to a Linux server** (AWS, Azure, Google Cloud, Kubernetes). The provider interface is where they would attach; no other provider exists.
+> **Not validated:** beyond [one external cloud virtual machine](/cloud/external-validation) (Ubuntu 24.04, 2026-11-15), where public HTTPS through the provider's network filtering was not reachable from the owner's network; the Kubernetes provider on a managed cluster (EKS, AKS, GKE). The macOS Keychain provider is written but has not been run on macOS.
 >
-> **Not validated:** beyond [one external cloud virtual machine](/cloud/external-validation) (Ubuntu 24.04, 2026-11-15), where public HTTPS through the provider's network filtering was not reachable from the owner's network. The macOS Keychain provider is written but has not been run on macOS.
->
-> **By design:** PSO provisions no cloud resources and spends no money; DNS, public TLS certificates and the firewall stay with your provider.
+> **By design:** PSO deploys to infrastructure you operate (a Linux server or a Kubernetes cluster, managed ones included) and calls no proprietary cloud API such as ECS, Container Apps or Cloud Run. It provisions no cloud resources (no cluster, namespace, registry or load balancer) and spends no money; DNS, public TLS certificates and the firewall stay with your provider.
 
 **PSO Web is a declarative, cloud-oriented ecosystem framework** designed to simplify the entire lifecycle of distributed web applications. It provides one structural foundation for development, integration, security, infrastructure, deployment and operations, so independent teams can work autonomously while the architecture stays consistent. *Build independently. Integrate seamlessly. Operate securely.*
 
@@ -41,12 +39,17 @@ Four responsibilities, deliberately not four separate products:
 
 The CLI and Studio are thin clients of the same calls (`Cloud` in `@pso/deploy`), so they enforce identical policy. There are not two deployment implementations.
 
+A **Kubernetes connection** is the other connection provider: there is no agent in a cluster. PSO deploys into a namespace you already have, through your kubeconfig context and `kubectl` (server-side apply with the field manager `pso`), with a namespace Role instead of cluster-admin; the cluster's own controllers run and roll out the pods. See [Deploy to Kubernetes](/cloud/kubernetes).
+
 ```bash
 pso connection:add prod --host 203.0.113.10 --user deploy --auth key --key ~/.ssh/id_ed25519
 pso agent:install prod --mode protected --environment production --yes
 pso environment:add production --connection prod --repo https://git.example.com/shop.git --domain shop.example.com
 pso release:plan production
 pso release:deploy production --yes
+
+# or a namespace of an existing Kubernetes cluster
+pso connection:add prod-k8s --provider kubernetes --context my-cluster --namespace shop
 ```
 
 ## What is implemented
@@ -55,9 +58,12 @@ SSH connections with strict host-key and agent-identity pinning; protected crede
 
 Also implemented since: the **systemd** runtime ([systemd runtime](/cloud/systemd-runtime)), **signed releases and trusted signers** ([release signing](/cloud/release-signing)), workload and rollback-safety rules ([workloads](/cloud/workloads-and-rollback-safety)), optional Java dependency scanning, distinct `disabled`/`skipped`/`unavailable`/`failed` check outcomes, and host-administrator recovery ([agent and enrollment](/cloud/agent-and-enrollment)). A practical guide: [deploy a real application to a VPS](/cloud/deploy-to-a-vps).
 
+The **Kubernetes connection provider** ([Deploy to Kubernetes](/cloud/kubernetes)): signed releases of image digests applied to a namespace with server-side apply, a field-level plan from a server-side dry run, refusal of objects PSO did not create, rollout waiting with early failure detection, automatic and manual rollback to the previous known-good ReplicaSet, Kubernetes Secrets, and the minimal namespace Role verified with `kubectl auth can-i`. It is exercised against a real kind cluster by the test suite.
+
 ## What is not implemented (read this before relying on it)
 
-- Only **SSH to Linux** is a connection provider. AWS, Azure, Google Cloud and Kubernetes providers do not exist; the provider interface is where they would attach, and PSO provisions no cloud resources and spends no money.
+- The connection providers are **SSH to Linux** and **Kubernetes** (a namespace of a cluster you already have). AWS, Azure and Google Cloud providers do not exist; PSO provisions no cloud resources (no cluster, namespace, registry, load balancer or certificate) and spends no money.
+- On Kubernetes there is no blue-green strategy, no pipeline stages, no approvals and no server-side signature enforcement: PSO verifies the signature before it applies, and the namespace's RBAC decides who may deploy. Managed clusters (EKS, AKS, GKE) were not exercised.
 - No **system-scope** systemd units (only the deploy user's own manager: see [systemd runtime](/cloud/systemd-runtime)), no automatic TLS certificates or DNS or hosts-file changes, and no resource limits on services.
 - The macOS Keychain provider is written but has **not been run** on macOS. The Windows Credential Manager, the Linux Secret Service (a real gnome-keyring in a container) and the encrypted file were exercised.
 - The Java dependency scan needs OSV-Scanner on the server or build host and network access to the OSV database; it was exercised with the real OSV-Scanner 2.2.4 against the live database (a known-vulnerable Log4j is blocked, a patched one passes). Without the tool or the network the result is `unavailable`, never a pass.

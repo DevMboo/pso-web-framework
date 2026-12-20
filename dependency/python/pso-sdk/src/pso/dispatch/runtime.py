@@ -27,6 +27,8 @@ from ..schema import validate
 from ..settings import DispatchSettings
 from ..trust import NO_TRUST, SIGNATURE_HEADER, DispatchTrust, sign_message, verify_message
 from .adapter import Delivery, DispatchAdapter, IdempotencyStore, MemoryIdempotencyStore, PublishResult, Subscription, SubscriptionHandle
+from .backlog import BacklogSampler, BacklogSnapshot, has_backlog_probe
+from .retry import RetryPolicy, attempt_of, policy_of, retry_headers
 
 log = logging.getLogger("pso.dispatch")
 
@@ -107,6 +109,15 @@ class Dispatch:
         self._handles: list[SubscriptionHandle] = []
         self._state: Literal["new", "started", "stopped"] = "new"
         self.metrics = Metrics()
+        self._policy: RetryPolicy | None = None
+        self._backlog: BacklogSampler | None = None
+
+    @property
+    def retry_policy(self) -> RetryPolicy:
+        """``retry_mode`` / ``retry_delays`` beside the back-off settings; an invalid one raises PSO_DISPATCH_RETRY."""
+        if self._policy is None:
+            self._policy = policy_of(self.settings)
+        return self._policy
 
     # ------------------------------------------------------------------ registration
     def handler(self, event: str, *, group: str | None = None, concurrency: int | None = None, require_verified: bool = False) -> Callable[[Handler], Handler]:
@@ -141,6 +152,10 @@ class Dispatch:
         privileged = [h for h in self._handlers if h.require_verified]
         if consume and privileged and not self.trust.keys:
             raise DispatchError("PSO_DISPATCH_TRUST_KEYS", f"{', '.join(h.name for h in privileged)} require a verified publisher but no verification key is configured: set PSO_DISPATCH_TRUST_KEY_<SERVICE>")
+        retry = self.retry_policy
+        if consume and self._handlers and retry.delayed and not getattr(self.adapter, "delayed_retry", False):
+            raise DispatchError("PSO_DISPATCH_RETRY_MODE", f'the {self.adapter.provider} transport cannot schedule delayed retries: use retry mode "inline"')
+        tiers = retry.tiers() if retry.delayed else ()
         await self.adapter.connect()
         if consume:
             groups: dict[tuple[str, str], list[_Reg]] = {}
@@ -150,13 +165,17 @@ class Dispatch:
             for (channel, group), hs in groups.items():
                 async def on_message(d: Delivery, _g: str = group, _hs: list[_Reg] = hs) -> None:
                     await self._process(d, _g, _hs)
-                self._handles.append(await self.adapter.subscribe(Subscription(channel, group, max(h.concurrency for h in hs), self.settings.batch_size, on_message)))
+                self._handles.append(await self.adapter.subscribe(Subscription(channel, group, max(h.concurrency for h in hs), self.settings.batch_size, on_message, tiers)))
         self._state = "started"
+        if consume:
+            self.start_backlog()
 
     async def stop(self) -> None:
         if self._state == "stopped":
             return
         self._state = "stopped"
+        if self._backlog is not None:
+            self._backlog.stop()
         try:
             await asyncio.gather(*(h.stop(self.settings.shutdown_timeout_ms) for h in self._handles), return_exceptions=True)
         finally:
@@ -280,7 +299,15 @@ class Dispatch:
             await d.nack()
             return
         max_attempts = self.settings.max_attempts if self.settings.max_attempts > 0 else 1
-        attempt, delay, last = 0, self.settings.initial_delay_ms, "error"
+        retry = self.retry_policy
+        first = attempt_of(d.headers, group, max_attempts)  # a scheduled redelivery carries its attempt number
+        if retry.delayed:
+            try:
+                await self._process_once(d, group, mine, env, t, claim, key, verified, first, max_attempts, retry)
+            finally:
+                claim.stop()
+            return
+        attempt, delay, last = first - 1, self.settings.initial_delay_ms, "error"
         try:
             while attempt < max_attempts and self._state != "stopped":
                 attempt += 1
@@ -310,6 +337,41 @@ class Dispatch:
             await self._dead_letter(d, group, attempt, f"handler-failed:{last}")
         finally:
             claim.stop()
+
+    async def _process_once(self, d: Delivery, group: str, mine: list[_Reg], env: Envelope, t: dict[str, int], claim: _Claim, key: str,
+                            verified: str | None, attempt: int, max_attempts: int, retry: RetryPolicy) -> None:
+        """retry_mode "delayed": the handler runs once; a failure is handed to the broker's delay topology (or dead-lettered after the last attempt)."""
+        try:
+            with consumer_span(env.type, d.channel, group, env.id, env.trace):
+                for h in mine:
+                    await h.invoke(env.payload, ConsumeContext(env, attempt, group, verified))
+        except Exception as ex:  # noqa: BLE001 - every handler failure is retried, then dead-lettered
+            last = type_name(ex)
+            self.metrics.failed += 1
+            t["failed"] += 1
+            log.warning("consumer failed", extra={"pso": {"event": env.type, "id": env.id, "attempt": attempt, "error": last}})
+            await self._give_back(claim, key)
+            if attempt < max_attempts and retry.enabled:
+                if self._state == "stopped":
+                    await d.nack()
+                    return
+                self.metrics.retried += 1
+                delay = retry.delay_for(attempt)
+                headers = retry_headers(d.headers, d.channel, group, attempt + 1, int(time.time() * 1000), delay)
+                try:
+                    if d.retry_later is None:
+                        raise DispatchError("PSO_DISPATCH_RETRY_MODE", "the delivery cannot be scheduled for a delayed retry")
+                    await d.retry_later(headers, delay)
+                except Exception as ex2:  # noqa: BLE001 - never lose the message: the transport redelivers it (same attempt)
+                    log.error("scheduling the delayed retry failed; the message stays unacknowledged", extra={"pso": {"event": env.type, "id": env.id, "attempt": attempt, "error": type_name(ex2)}})
+                    await d.nack()
+                return
+            await self._dead_letter(d, group, attempt, f"handler-failed:{last}")
+            return
+        self.metrics.consumed += 1
+        t["consumed"] += 1
+        await self._finish(claim, key, env)
+        await d.ack()
 
     async def _acquire(self, key: str) -> _Claim | Literal["done", "busy"]:
         owner = str(uuid.uuid4())
@@ -376,6 +438,36 @@ class Dispatch:
             return
         self.metrics.dead_lettered += 1
         await d.ack()
+
+    # ------------------------------------------------------------------ backlog (consumer lag, dead-letter depth)
+    @property
+    def consumer_targets(self) -> list[tuple[str, str]]:
+        """The (channel, consumer group) pairs this runtime consumes: what the backlog sampler asks the broker about."""
+        out: list[tuple[str, str]] = []
+        for h in self._handlers:
+            decl = self.registry.get(h.type)
+            if decl is not None and (decl.channel, h.group) not in out:
+                out.append((decl.channel, h.group))
+        return out
+
+    def start_backlog(self, targets: list[tuple[str, str]] | None = None) -> bool:
+        """Starts the background sampler (on the running loop) unless it is off (``backlog_interval_ms`` 0) or the transport has no
+        probe. ``targets`` defaults to the consumers registered here (a process that only publishes passes the groups it reports on)."""
+        if self._backlog is not None or self.settings.backlog_interval_ms <= 0 or not has_backlog_probe(self.adapter):
+            return self._backlog is not None
+        self._backlog = BacklogSampler(self.adapter, self.adapter.provider, self.consumer_targets if targets is None else targets,
+                                       interval_ms=self.settings.backlog_interval_ms, timeout_ms=self.settings.backlog_timeout_ms,
+                                       dead_letter=self.settings.dead_letter)
+        self._backlog.start()
+        return True
+
+    @property
+    def backlog_sampler(self) -> BacklogSampler | None:
+        return self._backlog
+
+    def backlog(self) -> BacklogSnapshot | None:
+        """The last broker sample; None when it is not measured or before the first sample finished."""
+        return self._backlog.snapshot() if self._backlog is not None else None
 
 
 def type_name(ex: BaseException) -> str:

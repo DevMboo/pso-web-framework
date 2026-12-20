@@ -1,6 +1,7 @@
 import type { Capabilities, Delivery, DispatchAdapter, DispatchHealth, PublishOptions, PublishResult, Subscription, SubscriptionHandle } from "./adapter.ts";
 import type { DispatchConfig } from "./config.ts";
 import { DispatchError, serializeEnvelope, type DispatchEnvelope } from "./envelope.ts";
+import { retryNames } from "./retry.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -12,7 +13,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  * declaration and the error is surfaced; PSO never deletes or redeclares existing topology.
  */
 export class RabbitMqAdapter implements DispatchAdapter {
-  readonly capabilities: Capabilities = { provider: "rabbitmq", publishAck: "publisher confirm for a persistent message routed to a durable queue", ordering: "none", consumerGroups: true, redelivery: true, delayedRetry: false, deadLetter: true, lag: false };
+  readonly capabilities: Capabilities = { provider: "rabbitmq", publishAck: "publisher confirm for a persistent message routed to a durable queue", ordering: "none", consumerGroups: true, redelivery: true, delayedRetry: true, deadLetter: true, lag: true };
   private readonly cfg: DispatchConfig["rabbitmq"];
   private conn: any;
   private pub: any;
@@ -113,6 +114,13 @@ export class RabbitMqAdapter implements DispatchAdapter {
     await ch.assertQueue(queue, { durable: true });
     await ch.bindQueue(queue, this.ex(s.channel), "#");
     await this.declareDlq(`${s.channel}.dlq`);
+    // delayed redelivery without a plugin: one queue per delay whose messages expire (queue TTL) back into THIS group's queue only
+    const retryQueues = new Map<number, string>();
+    for (const ms of s.retryTiers ?? []) {
+      const q = retryNames.rabbitQueue(queue, ms);
+      await ch.assertQueue(q, { durable: true, arguments: { "x-message-ttl": ms, "x-dead-letter-exchange": "", "x-dead-letter-routing-key": queue } });
+      retryQueues.set(ms, q);
+    }
     await ch.prefetch(s.concurrency);
     const { consumerTag } = await ch.consume(queue, (msg: any) => {
       if (!msg) return;
@@ -123,10 +131,40 @@ export class RabbitMqAdapter implements DispatchAdapter {
         // never an immediate requeue loop: the message goes back after a pause
         nack: async () => { sub.inFlight--; await sleep(1000); try { ch.nack(msg, false, true); } catch { /* channel closed: the broker requeues unacked messages itself */ } },
       };
+      if (retryQueues.size) d.retryLater = async (delayMs, headers) => {
+        const q = retryQueues.get(delayMs);
+        if (!q) throw new DispatchError("PSO_DISPATCH_RETRY", `no retry queue for a delay of ${delayMs}ms`);
+        // the copy is confirmed by the broker before the original is acknowledged (a crash in between means one extra attempt, never a loss)
+        const messageId = msg.properties.messageId ?? `retry-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        await new Promise<void>((resolve, reject) => {
+          this.pub.publish("", q, msg.content, { persistent: true, mandatory: true, contentType: msg.properties.contentType ?? "application/json", messageId, headers }, (err: Error | null) => (err ? reject(err) : resolve()));
+        });
+        if (this.returned.delete(messageId)) throw new DispatchError("PSO_DISPATCH_UNROUTABLE", `the retry queue ${q} does not exist`);
+        try { ch.ack(msg); } finally { sub.inFlight--; }
+      };
       void s.onMessage(d).catch(async () => { await d.nack(); });
     }, { noAck: false });
     sub.tag = consumerTag;
   }
+
+  /** a channel used only by the backlog sampler: a failed passive check closes its channel, never the publisher's or a consumer's */
+  private probeCh: any;
+  private async queueDepth(queue: string): Promise<number> {
+    if (!this.conn || !this.connected || this.closing) throw new DispatchError("PSO_DISPATCH_NOT_CONNECTED", "RabbitMQ adapter is not connected");
+    if (!this.probeCh) {
+      const ch = await this.conn.createChannel();
+      ch.on("error", () => undefined);
+      ch.on("close", () => { if (this.probeCh === ch) this.probeCh = undefined; });
+      this.probeCh = ch;
+    }
+    return Number((await this.probeCh.checkQueue(queue)).messageCount);
+  }
+  /** BacklogProbe (backlog.ts): the ready messages of the group's queue (delivered but unacknowledged ones are not counted by AMQP). */
+  async consumerBacklog(channel: string, group: string): Promise<{ lag: number | null; pending: number | null }> {
+    return { lag: await this.queueDepth(`${this.ex(channel)}.${group}`), pending: null };
+  }
+  /** BacklogProbe: the ready messages of the dead-letter queue (declared by every consumer of the channel). */
+  async deadLetterDepth(deadLetterChannel: string): Promise<number> { return this.queueDepth(this.ex(deadLetterChannel)); }
 
   async health(): Promise<DispatchHealth> {
     return this.conn && this.pub && this.connected && !this.closing ? { status: "up", detail: "connection open" } : { status: "down", detail: this.closing ? "closing" : this.conn ? "connection lost; reconnecting" : "not connected" };

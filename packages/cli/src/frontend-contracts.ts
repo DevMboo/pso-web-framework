@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import type { WorkspaceConfig } from "@pso/core";
+import { memoFile, type WorkspaceConfig } from "@pso/core";
 import { analyzeOrchestrator, routeRows } from "./http-static.ts";
 import { extractContracts } from "./integrations/contracts.ts";
 
@@ -40,6 +40,34 @@ export function parseResponseSpec(text: string): ResponseSpec | undefined {
 }
 const typeNames = (type: string): string[] => type.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
 
+type ContractFact = { kind: "dto"; name: string; fields: DtoField[] } | { kind: "optional"; dto: string; field: string } | { kind: "body"; key: string; dto: string };
+
+/** the DTO classes, @Optional() fields and @Body() parameters a file declares, in source order (a pure function of the file's text) */
+function contractFacts(file: string, text: string): ContractFact[] {
+  const out: ContractFact[] = [];
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.ES2023, true, ts.ScriptKind.TS);
+  const visit = (n: ts.Node): void => {
+    if (ts.isClassDeclaration(n) && n.name) {
+      if (decoratorNames(n).includes("Dto")) {
+        const fields: DtoField[] = [];
+        for (const m of n.members) {
+          if (!ts.isPropertyDeclaration(m) || !ts.isIdentifier(m.name) || !m.type) continue;
+          fields.push({ name: m.name.text, type: m.type.getText(), required: decoratorNames(m).includes("Required"), ...(m.questionToken ? { optional: true } : {}) });
+          if (decoratorNames(m).includes("Optional")) out.push({ kind: "optional", dto: n.name.text, field: m.name.text });
+        }
+        out.push({ kind: "dto", name: n.name.text, fields });
+      }
+      for (const m of n.members) if (ts.isMethodDeclaration(m) && ts.isIdentifier(m.name)) for (const p of m.parameters) for (const d of ts.canHaveDecorators(p) ? (ts.getDecorators(p) ?? []) : []) {
+        const e = d.expression;
+        if (ts.isCallExpression(e) && e.expression.getText() === "Body" && e.arguments[0] && ts.isIdentifier(e.arguments[0])) out.push({ kind: "body", key: `${n.name.text}.${m.name.text}`, dto: e.arguments[0].text });
+      }
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return out;
+}
+
 export function buildContract(root: string, config: WorkspaceConfig): OrchestratorContract {
   const orch = config.services.find((s) => s.role === "orchestrator");
   if (!orch) throw new Error("this workspace has no orchestrator");
@@ -53,26 +81,13 @@ export function buildContract(root: string, config: WorkspaceConfig): Orchestrat
   const optionalDecorated = new Map<string, Set<string>>(); // DTO -> fields marked @Optional() (the validator accepts them absent)
   const src = join(dir, "src");
   for (const file of existsSync(src) ? walk(src) : []) {
-    const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.ES2023, true, ts.ScriptKind.TS);
-    const visit = (n: ts.Node): void => {
-      if (ts.isClassDeclaration(n) && n.name) {
-        if (decoratorNames(n).includes("Dto")) {
-          const fields: DtoField[] = [];
-          for (const m of n.members) {
-            if (!ts.isPropertyDeclaration(m) || !ts.isIdentifier(m.name) || !m.type) continue;
-            fields.push({ name: m.name.text, type: m.type.getText(), required: decoratorNames(m).includes("Required"), ...(m.questionToken ? { optional: true } : {}) });
-            if (decoratorNames(m).includes("Optional")) { const set = optionalDecorated.get(n.name.text) ?? new Set<string>(); set.add(m.name.text); optionalDecorated.set(n.name.text, set); }
-          }
-          dtos[n.name.text] = fields;
-        }
-        for (const m of n.members) if (ts.isMethodDeclaration(m) && ts.isIdentifier(m.name)) for (const p of m.parameters) for (const d of ts.canHaveDecorators(p) ? (ts.getDecorators(p) ?? []) : []) {
-          const e = d.expression;
-          if (ts.isCallExpression(e) && e.expression.getText() === "Body" && e.arguments[0] && ts.isIdentifier(e.arguments[0])) bodyOf.set(`${n.name.text}.${m.name.text}`, e.arguments[0].text);
-        }
-      }
-      ts.forEachChild(n, visit);
-    };
-    visit(sf);
+    // what a file declares is a pure function of its text: memoized per file (incremental discovery), applied in the same order as before
+    const facts = memoFile("frontend.contract-classes@1", file, (text) => contractFacts(file, text));
+    for (const step of facts) {
+      if (step.kind === "dto") dtos[step.name] = step.fields;
+      else if (step.kind === "optional") { const set = optionalDecorated.get(step.dto) ?? new Set<string>(); set.add(step.field); optionalDecorated.set(step.dto, set); }
+      else bodyOf.set(step.key, step.dto);
+    }
   }
   const problems: string[] = [];
   const operations: Operation[] = rows.filter((r) => r.active).map((r) => {

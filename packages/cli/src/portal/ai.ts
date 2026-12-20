@@ -9,6 +9,7 @@ import { discoverDispatch } from "../dispatch-static.ts";
 import { type DocPage, CLI_VERSION } from "./content.ts";
 import { isOrchestratorDir } from "../project-structure.ts";
 import { CLI_NOTES } from "./cli-notes.ts";
+import { contributedCommands, loadPlugins } from "../plugins.ts";
 
 /** Decorators and framework API names, with their exact semantics. A test keeps this in sync with the real exports of @pso/http. */
 export const API_DOCS: Record<string, string> = {
@@ -199,7 +200,14 @@ export function projectFacts(root: string, meta: AiMeta): string {
     `  - Docker files (docker-compose.yml): ${existsSync(join(root, "docker-compose.yml")) ? "present" : "absent"}`,
     `  - Signing keys directory (keys/): ${existsSync(join(root, "keys")) ? "present (never read; contents are secrets)" : "absent"}`,
     `  - Event dispatch: ${dispatchFacts(root, config)}`,
+    ...pluginFacts(root, config),
     `- Implemented CLI commands: ${Object.keys(meta.commands).sort().join(", ")}`);
   return lines.join("\n");
+}
+/** registered plugins and the names they contribute (names only: no text written by a plugin reaches the context) */
+function pluginFacts(root: string, config: NonNullable<ReturnType<typeof loadWorkspace>["config"]>): string[] {
+  const { plugins } = loadPlugins(root, config);
+  if (!plugins.length) return ["  - Plugins: none"];
+  return ["  - Plugins (registered in pso.workspace.json; their commands exist only in this workspace):", ...plugins.map((p) => `    - ${safe(p.lock.name)} ${safe(p.lock.version)}: ${p.ok && p.manifest ? [...contributedCommands(p.manifest).map((c) => `pso ${safe(c.command)}`), ...(p.manifest.rules ?? []).map((r) => `rule ${safe(r.id)}`)].join(", ") || "nothing" : "NOT USABLE (run `pso plugin:list`)"}`)];
 }
 export const AI_VERSION = CLI_VERSION;

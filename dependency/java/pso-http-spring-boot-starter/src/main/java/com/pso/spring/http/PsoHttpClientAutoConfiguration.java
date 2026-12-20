@@ -23,7 +23,31 @@ public class PsoHttpClientAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(PsoHttpClient.class)
-    DefaultPsoHttpClient psoHttpClient(PsoProperties props, org.springframework.beans.factory.ObjectProvider<io.micrometer.observation.ObservationRegistry> observations) {
-        return new DefaultPsoHttpClient(props, observations.getIfAvailable());
+    DefaultPsoHttpClient psoHttpClient(PsoProperties props, org.springframework.beans.factory.ObjectProvider<io.micrometer.observation.ObservationRegistry> observations, org.springframework.core.env.Environment env) {
+        boolean production = java.util.Arrays.asList(env.getActiveProfiles()).contains("prod");
+        return new DefaultPsoHttpClient(props, observations.getIfAvailable(), production, literalInConfigFile(env, "pso.http.client.oauth.client-secret"));
+    }
+
+    /**
+     * True when the property is written as a literal (not a ${...} placeholder) in a configuration file (application.yml / .properties):
+     * a secret belongs in the environment or a secret file, never in a committed file.
+     */
+    static boolean literalInConfigFile(org.springframework.core.env.Environment env, String property) {
+        if (!(env instanceof org.springframework.core.env.ConfigurableEnvironment c)) {
+            return false;
+        }
+        String camel = property.replace("client-secret", "clientSecret");
+        for (org.springframework.core.env.PropertySource<?> ps : c.getPropertySources()) {
+            if (!(ps instanceof org.springframework.boot.env.OriginTrackedMapPropertySource)) {
+                continue; // environment variables, system properties, command line: not a committed file
+            }
+            for (String name : new String[] { property, camel }) {
+                Object raw = ps.getProperty(name);
+                if (raw != null && !String.valueOf(raw).isBlank() && !String.valueOf(raw).contains("${")) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }

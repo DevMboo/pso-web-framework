@@ -98,8 +98,16 @@
    "message": "\"frontends\" must be an array"
   },
   {
+   "code": "PSO_JWT_ALGORITHMS",
+   "message": "jwks.uri"
+  },
+  {
    "code": "PSO_JWT_ISSUER",
    "message": "PSO_JWT_AUDIENCE"
+  },
+  {
+   "code": "PSO_JWT_JWKS_URI",
+   "message": "publicKey.file"
   },
   {
    "code": "PSO_MEI_DIRECT_URL",
@@ -152,6 +160,54 @@
   {
    "code": "PSO_NO_SOURCE_ROOT",
    "message": "Source root \"…\" does not exist"
+  },
+  {
+   "code": "PSO_PLUGIN_COLLISION",
+   "message": "plugin \"…\": …"
+  },
+  {
+   "code": "PSO_PLUGIN_INTEGRITY",
+   "message": "the files changed since the plugin was registered (version … -> …, integrity …... -> …...); nothing it contributes is used"
+  },
+  {
+   "code": "PSO_PLUGIN_LOCK_SHAPE",
+   "message": "\"plugins\" must be an array"
+  },
+  {
+   "code": "PSO_PLUGIN_MANIFEST_INVALID",
+   "message": "…: …"
+  },
+  {
+   "code": "PSO_PLUGIN_MANIFEST_JSON",
+   "message": "… is not valid JSON: …"
+  },
+  {
+   "code": "PSO_PLUGIN_MANIFEST_MISSING",
+   "message": "no … in \"…\""
+  },
+  {
+   "code": "PSO_PLUGIN_MANIFEST_SCHEMA",
+   "message": "unsupported schemaVersion … (this CLI reads …)"
+  },
+  {
+   "code": "PSO_PLUGIN_MANIFEST_UNKNOWN_KEY",
+   "message": "…: unknown key \"…\""
+  },
+  {
+   "code": "PSO_PLUGIN_MISSING",
+   "message": "folder \"…\" does not exist"
+  },
+  {
+   "code": "PSO_PLUGIN_NAME_MISMATCH",
+   "message": "the manifest names the plugin \"…\""
+  },
+  {
+   "code": "PSO_PLUGIN_PATH",
+   "message": "….template: must be a relative path inside the plugin (\"templates/x\"); \"..\" and absolute paths are refused"
+  },
+  {
+   "code": "PSO_PLUGIN_VERSION_MISMATCH",
+   "message": "package.json says version …, … says …"
   },
   {
    "code": "PSO_PORT_CONFLICT",

@@ -4,9 +4,13 @@ using System.Threading.Channels;
 namespace Pso.Dispatch;
 
 /// <summary>One received message; acknowledged only after it was handled or dead-lettered.</summary>
-public sealed record Delivery(string Channel, byte[] Body, IReadOnlyDictionary<string, string> Headers, Func<Task> Ack, Func<Task> Nack);
+/// <param name="RetryLater">delayed redelivery (only when the subscription has retry tiers): hands the message, with the given headers, to the
+/// broker's delay topology for (delay ms) and, only after the broker accepted it, acknowledges the original; throws when scheduling failed</param>
+public sealed record Delivery(string Channel, byte[] Body, IReadOnlyDictionary<string, string> Headers, Func<Task> Ack, Func<Task> Nack,
+    Func<int, IReadOnlyDictionary<string, string>, Task>? RetryLater = null);
 
-public sealed record Subscription(string Channel, string Group, int Concurrency, int BatchSize, Func<Delivery, Task> OnMessage);
+/// <param name="RetryTiers">the delays (ms) of delayed redelivery, one broker queue / topic each; empty = inline retries (nothing is declared)</param>
+public sealed record Subscription(string Channel, string Group, int Concurrency, int BatchSize, Func<Delivery, Task> OnMessage, IReadOnlyList<int>? RetryTiers = null);
 
 public sealed record PublishResult(string Id, string Channel, string Provider, string Acknowledgement, string? Position = null);
 
@@ -88,7 +92,7 @@ public sealed class MemoryIdempotencyStore : IIdempotencyStore
 }
 
 /// <summary>In-process transport for tests and local work without a broker (refused in production).</summary>
-public sealed class MemoryAdapter : IDispatchAdapter
+public sealed class MemoryAdapter : IDispatchAdapter, IDelayedRetryAdapter
 {
     private readonly ConcurrentDictionary<(string Channel, string Group), Channel<(byte[] Body, Dictionary<string, string> Headers)>> _queues = new();
     private readonly List<CancellationTokenSource> _loops = [];
@@ -120,7 +124,12 @@ public sealed class MemoryAdapter : IDispatchAdapter
                     await gate.WaitAsync(cts.Token);
                     _ = Task.Run(async () =>
                     {
-                        try { await s.OnMessage(new Delivery(s.Channel, body, h, () => Task.CompletedTask, async () => { await Task.Delay(50); q.Writer.TryWrite((body, h)); })); }
+                        try
+                        {
+                            await s.OnMessage(new Delivery(s.Channel, body, h, () => Task.CompletedTask, async () => { await Task.Delay(50); q.Writer.TryWrite((body, h)); },
+                                // in-process delay (this transport is lost with the process anyway): the message comes back to this group only
+                                s.RetryTiers is { Count: > 0 } ? (delay, headers) => { var next = new Dictionary<string, string>(headers); _ = Task.Delay(delay).ContinueWith(_ => q.Writer.TryWrite((body, next)), TaskScheduler.Default); return Task.CompletedTask; } : null));
+                        }
                         finally { gate.Release(); }
                     });
                 }

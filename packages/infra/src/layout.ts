@@ -73,6 +73,7 @@ export const WORK_README = [
   "| `testing/reports/` | `pso test --report` | exported reports (JSON, JUnit, HTML): the newest 30 are kept |",
   "| `studio/`, `studio-site/` | `pso studio` | API Client history and collections, the frontend preview site |",
   "| `artifacts/` | `pso build` | packaged services with their checksums |",
+  "| `cache/discovery.json` | every command that analyses sources (`pso validate`, `routes:list`, ...) | what the static analysers extracted from each unchanged file (incremental discovery; `PSO_NO_CACHE=1` bypasses it) |",
   "",
 ].join("\n");
 

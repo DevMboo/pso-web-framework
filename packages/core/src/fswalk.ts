@@ -35,6 +35,9 @@ export function isInside(root: string, child: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
+/** the canonical path (links and junctions resolved) */
+const canonical = (p: string): string => realpathSync(p);
+
 export function walkFiles(start: string, options: WalkOptions = {}): WalkResult {
   const ignore = options.ignore ?? new Set<string>();
   const maxDepth = options.maxDepth ?? 64;
@@ -43,7 +46,7 @@ export function walkFiles(start: string, options: WalkOptions = {}): WalkResult 
   const issues: WalkIssue[] = [];
   let root: string;
   try {
-    root = realpathSync(start);
+    root = canonical(start);
   } catch {
     issues.push({ code: "PSO_FS_UNREADABLE", path: start, message: "the scan root cannot be resolved" });
     return { files, issues };
@@ -63,7 +66,7 @@ export function walkFiles(start: string, options: WalkOptions = {}): WalkResult 
       if (st.isSymbolicLink()) {
         if ((options.symlinks ?? "skip") === "skip") { issues.push({ code: "PSO_FS_SYMLINK_SKIPPED", path: full, message: "symbolic link or junction not followed" }); continue; }
         let target: string;
-        try { target = realpathSync(full); } catch { issues.push({ code: "PSO_FS_UNREADABLE", path: full, message: "broken or unresolvable link" }); continue; }
+        try { target = canonical(full); } catch { issues.push({ code: "PSO_FS_UNREADABLE", path: full, message: "broken or unresolvable link" }); continue; }
         if (!isInside(root, target)) { issues.push({ code: "PSO_FS_OUTSIDE_ROOT", path: full, message: "link resolves outside the authorized root; not followed" }); continue; }
         const key = process.platform === "win32" ? target.toLowerCase() : target;
         let tst;
@@ -73,10 +76,10 @@ export function walkFiles(start: string, options: WalkOptions = {}): WalkResult 
         continue;
       }
       if (st.isDirectory()) {
-        let canonical: string;
-        try { canonical = realpathSync(full); } catch { issues.push({ code: "PSO_FS_UNREADABLE", path: full, message: "directory cannot be resolved" }); continue; }
-        if (!isInside(root, canonical)) { issues.push({ code: "PSO_FS_OUTSIDE_ROOT", path: full, message: "directory resolves outside the authorized root (a parent component is a link); not scanned" }); continue; }
-        const key = process.platform === "win32" ? canonical.toLowerCase() : canonical;
+        let real: string;
+        try { real = canonical(full); } catch { issues.push({ code: "PSO_FS_UNREADABLE", path: full, message: "directory cannot be resolved" }); continue; }
+        if (!isInside(root, real)) { issues.push({ code: "PSO_FS_OUTSIDE_ROOT", path: full, message: "directory resolves outside the authorized root (a parent component is a link); not scanned" }); continue; }
+        const key = process.platform === "win32" ? real.toLowerCase() : real;
         if (visited.has(key)) continue; // already scanned through another path
         visited.add(key);
         visit(full, depth + 1);

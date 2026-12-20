@@ -39,7 +39,7 @@ final class ProblemRendering
         $e->render(function (\Throwable $ex, Request $request) {
             return match (true) {
                 $ex instanceof ProblemException => self::response($request, $ex->kind, $ex->detail, $ex->errors),
-                $ex instanceof UpstreamException => self::response($request, $ex->kind),
+                $ex instanceof UpstreamException => self::response($request, $ex->kind, null, [], $ex->circuitOpen ? ['Retry-After' => (string) max(1, (int) $ex->retryAfterSeconds)] : []),
                 $ex instanceof ValidationException => self::response($request, 'validation_failed', null, self::fieldErrors($ex)),
                 $ex instanceof AuthenticationException, $ex instanceof AuthenticationFailed => self::response($request, 'unauthorized', null, [], ['WWW-Authenticate' => 'Bearer']),
                 $ex instanceof AuthorizationException => self::response($request, 'forbidden'),

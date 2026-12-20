@@ -12,6 +12,10 @@ export type AuthKind = "key" | "agent" | "password";
 export interface JumpHost { host: string; port: number; user: string }
 export interface ConnectionRecord {
   name: string;
+  /** absent or "ssh": a Linux server reached over SSH with the PSO agent. "kubernetes": a namespace reached through a kubeconfig context (host, port, user and auth are unused) */
+  provider?: "ssh" | "kubernetes";
+  /** Kubernetes connections only: the context and namespace, and the kubeconfig file when it is not the default one. PSO passes them to kubectl and never reads or writes the kubeconfig */
+  kubernetes?: { context: string; namespace: string; kubeconfig?: string };
   host: string;
   port: number;
   user: string;
@@ -97,7 +101,7 @@ export class LocalStore {
 
 /** Public view of a connection: nothing that could help an attacker beyond what the user already sees. */
 export const describeConnection = (c: ConnectionRecord) => ({
-  name: c.name, host: c.host, port: c.port, user: c.user, auth: c.auth.kind, keyPath: c.auth.keyPath, hasPassphrase: !!c.auth.passphraseRef, hasPassword: !!c.auth.passwordRef,
+  name: c.name, provider: c.provider ?? "ssh", ...(c.kubernetes ? { kubernetes: c.kubernetes } : {}), host: c.host, port: c.port, user: c.user, auth: c.auth.kind, keyPath: c.auth.keyPath, hasPassphrase: !!c.auth.passphraseRef, hasPassword: !!c.auth.passwordRef,
   jump: c.jump, timeoutSeconds: c.timeoutSeconds, hostKeyFingerprint: c.hostKeyFingerprint, agentFingerprint: c.agentFingerprint, tlsCaFile: c.tlsCaFile, clientId: c.clientId, role: c.role,
   environmentId: c.environmentId, enrolled: !!c.clientKeyRef && !!c.clientId, revoked: !!c.revoked, credentialVersion: c.credentialVersion, createdAt: c.createdAt,
 });

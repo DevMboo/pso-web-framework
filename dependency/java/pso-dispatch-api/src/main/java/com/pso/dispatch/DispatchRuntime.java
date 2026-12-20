@@ -20,16 +20,49 @@ import org.slf4j.LoggerFactory;
 /**
  * The delivery runtime: contract validation on publish; on consume parsing, version and schema checks, idempotency, in-process retry
  * with backoff, dead-lettering to {@code <channel>.dlq} and acknowledgement only AFTER the handler succeeded. Identical in behavior to
- * the TypeScript runtime. Retries are in-process (no scheduled redelivery): the message stays unacknowledged while it is retried.
+ * the TypeScript runtime. By default retries are in-process: the message stays unacknowledged while it is retried. With retry mode
+ * {@code delayed} each delivery runs the handler once and a failure is handed to the broker's delay topology ({@link DelayedRetry}).
  */
 public final class DispatchRuntime implements PsoDispatch {
 
     private static final Logger LOG = LoggerFactory.getLogger(DispatchRuntime.class);
 
+    /**
+     * @param retryMode         {@code "inline"} (default: in-process backoff while the message stays unacknowledged) or {@code "delayed"}
+     *                          (broker-side delayed redelivery, see {@link DelayedRetry})
+     * @param retryDelaysMillis explicit delays after attempt 1, 2, ... (the last one repeats); empty = the backoff numbers
+     */
     public record Settings(String source, int concurrency, int batchSize, boolean retryEnabled, int maxAttempts, long initialDelayMillis, long maxDelayMillis,
-                           double multiplier, boolean deadLetterEnabled, int maxMessageBytes, long idempotencyTtlMillis, long shutdownTimeoutMillis) {
+                           double multiplier, boolean deadLetterEnabled, int maxMessageBytes, long idempotencyTtlMillis, long shutdownTimeoutMillis,
+                           String retryMode, List<Long> retryDelaysMillis) {
+        public Settings {
+            retryMode = DelayedRetry.mode(retryMode);
+            retryDelaysMillis = retryDelaysMillis == null ? List.of() : List.copyOf(retryDelaysMillis);
+            DelayedRetry.validate(retryMode, retryDelaysMillis, retryEnabled, maxAttempts, initialDelayMillis, maxDelayMillis, multiplier);
+        }
+
+        public Settings(String source, int concurrency, int batchSize, boolean retryEnabled, int maxAttempts, long initialDelayMillis, long maxDelayMillis,
+                        double multiplier, boolean deadLetterEnabled, int maxMessageBytes, long idempotencyTtlMillis, long shutdownTimeoutMillis) {
+            this(source, concurrency, batchSize, retryEnabled, maxAttempts, initialDelayMillis, maxDelayMillis, multiplier, deadLetterEnabled, maxMessageBytes,
+                idempotencyTtlMillis, shutdownTimeoutMillis, DelayedRetry.INLINE, List.of());
+        }
+
         public Settings(String source) {
             this(source, 1, 10, true, 3, 1000, 30_000, 2.0, true, Envelope.MAX_BYTES, 24L * 3600_000, 10_000);
+        }
+
+        public boolean delayedRetry() {
+            return DelayedRetry.DELAYED.equals(retryMode);
+        }
+
+        /** The delay after the failure of attempt n (explicit delays, otherwise the backoff numbers). */
+        public long delayFor(int n) {
+            return DelayedRetry.delayFor(n, retryDelaysMillis, initialDelayMillis, maxDelayMillis, multiplier);
+        }
+
+        /** The distinct delays the broker topology needs (delayed mode); empty when nothing is ever scheduled. */
+        public List<Long> retryTiers() {
+            return DelayedRetry.tiers(retryDelaysMillis, retryEnabled, maxAttempts, initialDelayMillis, maxDelayMillis, multiplier);
         }
     }
 
@@ -188,6 +221,11 @@ public final class DispatchRuntime implements PsoDispatch {
         if (!state.equals("new")) {
             return;
         }
+        if (settings.delayedRetry() && !adapter.delayedRetry()) {
+            throw new DispatchException("PSO_DISPATCH_RETRY_MODE", "retry mode \"delayed\" is not supported by the \"" + adapter.capabilities().provider()
+                + "\" transport (it cannot schedule a broker-side redelivery): use retry mode \"inline\"");
+        }
+        List<Long> tiers = settings.delayedRetry() ? settings.retryTiers() : List.of();
         adapter.connect();
         Map<String, List<Reg>> groups = new LinkedHashMap<>();
         for (Reg h : handlers) {
@@ -196,7 +234,7 @@ public final class DispatchRuntime implements PsoDispatch {
         for (Map.Entry<String, List<Reg>> g : groups.entrySet()) {
             String[] parts = g.getKey().split("\u0000");
             int conc = g.getValue().stream().mapToInt(Reg::concurrency).max().orElse(1);
-            handles.add(adapter.subscribe(new Subscription(parts[0], parts[1], conc, settings.batchSize(), d -> process(d, parts[1], g.getValue()))));
+            handles.add(adapter.subscribe(new Subscription(parts[0], parts[1], conc, settings.batchSize(), d -> process(d, parts[1], g.getValue()), tiers)));
         }
         state = "started";
     }
@@ -360,8 +398,13 @@ public final class DispatchRuntime implements PsoDispatch {
         }, Math.max(5, lease / 3), Math.max(5, lease / 3), java.util.concurrent.TimeUnit.MILLISECONDS);
         try {
             int max = settings.retryEnabled() ? settings.maxAttempts() : 1;
-            int attempt = 0;
+            // a scheduled redelivery (delayed mode) carries its attempt number; any other delivery starts at attempt 1
+            int first = DelayedRetry.attempt(d.headers(), group, max);
+            int attempt = first - 1;
             long delay = settings.initialDelayMillis();
+            for (int i = 1; i < first; i++) {
+                delay = Math.min(settings.maxDelayMillis(), Math.round(delay * settings.multiplier()));
+            }
             String last = "error";
             long started = System.currentTimeMillis();
             while (attempt < max && !state.equals("stopped")) {
@@ -385,8 +428,24 @@ public final class DispatchRuntime implements PsoDispatch {
                     last = e.getClass().getSimpleName();
                     failed.incrementAndGet();
                     LOG.warn("consumer failed: event={} id={} attempt={} error={}", env.type(), env.id(), attempt, last);
-                    if (attempt < max) {
+                    if (attempt < max && settings.delayedRetry()) {
+                        if (state.equals("stopped")) {
+                            break; // shutting down: given back below, the transport redelivers the same attempt
+                        }
+                        giveBack(key, owner); // the redelivery must be able to claim the id again
                         retried.incrementAndGet();
+                        long wait = settings.delayFor(attempt);
+                        try {
+                            d.retryLater(wait, DelayedRetry.retryHeaders(d.headers(), d.channel(), group, attempt + 1, System.currentTimeMillis(), wait));
+                        } catch (RuntimeException se) {
+                            LOG.error("the delayed redelivery could not be scheduled; the message is given back to the transport: event={} id={} attempt={} error={}", env.type(), env.id(), attempt,
+                                se.getClass().getSimpleName());
+                            d.nack();
+                        }
+                        return;
+                    }
+                    if (attempt < max) {
+                        retried.incrementAndGet(); // inline: the backoff of every earlier version (retry.delays is for the delayed mode)
                         try {
                             Thread.sleep(delay);
                         } catch (InterruptedException ie) {
@@ -503,5 +562,20 @@ public final class DispatchRuntime implements PsoDispatch {
     @Override
     public Metrics metrics() {
         return new Metrics(published.get(), publishFailed.get(), consumed.get(), failed.get(), retried.get(), deadLettered.get(), dropped.get(), duplicates.get(), poison.get(), pCount.get(), pTotal.get(), pMax.get());
+    }
+
+    /**
+     * The (channel, consumer group) pairs this runtime consumes, without duplicates, in registration order: what backlog sampling
+     * ({@link BacklogSampler}) asks the broker about. Complete once {@link #start()} ran (consumers register before start).
+     */
+    public synchronized List<BacklogSampler.Target> consumerGroups() {
+        java.util.Set<BacklogSampler.Target> out = new java.util.LinkedHashSet<>();
+        for (Reg h : handlers) {
+            Events.Decl d = registry.get(h.type());
+            if (d != null) {
+                out.add(new BacklogSampler.Target(d.channel(), h.group()));
+            }
+        }
+        return List.copyOf(out);
     }
 }

@@ -15,6 +15,10 @@ related: [concepts/deterministic-manifests, decisions/why-no-code-execution-in-d
 
 For HTTP modules the CLI additionally parses `MODULE.pso.ts`, `ROUTES.pso.ts` and controller classes with the TypeScript compiler API. It reads syntax only: it never imports, evaluates or runs a file.
 
+## Incremental runs
+
+What the analysers extract from each file is kept in `.infra/work/cache/discovery.json` (local work state, never committed). A file whose size and modification time did not change is not read or parsed again; a changed file is hashed and parsed only when its content changed. The walk itself runs every time, so new, renamed and deleted files are always seen, and the results are byte-identical to a full run (the test suite compares them). `PSO_NO_CACHE=1`, or `pso validate --no-cache`, parses everything ([incremental discovery](/reference/extending)).
+
 ## See what it found
 
 ```bash

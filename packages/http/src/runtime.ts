@@ -13,7 +13,10 @@ import { loadHttpLimits, type HttpLimits } from "./limits.ts";
 import { checkProjectConfig, effectiveEnv } from "./settings.ts";
 import { startOtel, type DispatchSpanRecord, type OtelRuntime } from "./otel.ts";
 import { DiagnosticsConfigError, OtlpConfigError, Telemetry, loadDiagnostics, loadOtlp, tokenMatches, traceContextFrom, traceparentOf } from "./telemetry.ts";
-import { TlsMaterial, UpstreamSecurityError, checkProductionTransport, isLoopbackHost, loadUpstreamPolicy } from "./upstream-security.ts";
+import { TlsMaterial, UpstreamSecurityError, checkProductionTransport, checkServiceCredentialTransport, isLoopbackHost, loadUpstreamPolicy } from "./upstream-security.ts";
+import { UpstreamCredentials } from "./upstream-auth.ts";
+import { ServiceTokens, loadOAuthClientConfig, describeOAuthClient, SecurityConfigError as OAuthConfigError } from "@pso/security";
+import { CircuitBreaker, loadUpstreamResilience } from "./upstream-resilience.ts";
 import { buildProblem, kindOf, PROBLEM_CONTENT_TYPE } from "./problem.ts";
 import { LogConfigError, configureLogging, log } from "./logger.ts";
 import { ValidationError, checkDeclaration, fileFieldsOf, validateDto, validateParam, validatorsOf, type FieldValidator } from "./validation.ts";
@@ -218,6 +221,7 @@ async function start(opts: BootstrapOptions, owned: OwnedResources): Promise<App
     for (const [name, t] of Upstream.services) {
       const policy = loadUpstreamPolicy(name, env, projectDir, problems);
       checkProductionTransport(name, t.host, policy, env, problems);
+      checkServiceCredentialTransport(name, t.host, policy, problems);
       t.policy = policy;
       if (policy.tls) {
         try {
@@ -227,11 +231,29 @@ async function start(opts: BootstrapOptions, owned: OwnedResources): Promise<App
         catch (e) { problems.push(`${name}: ${(e as Error).message}`); }
       }
       const plaintext = !policy.tls && !isLoopbackHost(t.host);
-      log("info", "upstream configured", { service: name, tls: !!policy.tls, mutualTls: !!(policy.tls?.certFile), forward: policy.forward, audienceBound: !!policy.audience, ...(plaintext ? { plaintext: true } : {}) });
+      log("info", "upstream configured", { service: name, tls: !!policy.tls, mutualTls: !!(policy.tls?.certFile), forward: policy.forward, audienceBound: !!policy.audience, ...(policy.auth ? { auth: policy.auth.mode } : {}), ...(plaintext ? { plaintext: true } : {}) });
       // an explicit plaintext authorization is honoured, never silent: the hop is not encrypted and the user's bearer token is not sent over it
       if (plaintext && policy.allowPlaintext && (env["PSO_ENV"] ?? env["NODE_ENV"]) === "production") log("warn", "upstream is reached over plain HTTP because allowPlaintext is set for it: the connection is not encrypted and the caller's bearer token is not forwarded on it", { component: "security", service: name, host: t.host });
     }
+    // service credentials (client credentials / token exchange): the OAuth client is validated here, before anything is started
+    const withAuth = [...Upstream.services].filter(([, t]) => t.policy?.auth).map(([n]) => n);
+    UpstreamCredentials.tokens = undefined;
+    try {
+      const oauth = loadOAuthClientConfig({ projectDir, env });
+      if (oauth) { UpstreamCredentials.tokens = new ServiceTokens(oauth); log("info", "service credentials configured", { component: "security", ...describeOAuthClient(oauth), upstreams: withAuth }); }
+      else if (withAuth.length) problems.push(`${withAuth.join(", ")}: uses service credentials (auth.mode) but security.oauthClient.uri (PSO_OAUTH_TOKEN_URI) is not configured`);
+    } catch (e) {
+      if (e instanceof OAuthConfigError) for (const i of e.issues) problems.push(`oauth client: ${i.code}${i.key ? ` (${i.key})` : ""}: ${i.message}`);
+      else problems.push(`oauth client: ${(e as Error).message}`);
+    }
     if (problems.length) throw new StartupError(`${new UpstreamSecurityError(problems).message}\nnothing was started`, []);
+    // retries and circuit breaker of each upstream: an invalid value stops start-up like any other configuration value
+    const invalid: string[] = [];
+    for (const [name, t] of Upstream.services) {
+      t.resilience = loadUpstreamResilience(name, env, projectDir, invalid);
+      if (t.resilience.breaker.enabled) t.breaker = new CircuitBreaker(name, t.resilience.breaker);
+    }
+    if (invalid.length) throw new StartupError(`invalid upstream retry / circuit-breaker configuration:\n - ${invalid.join("\n - ")}\nnothing was started`, startupDiagnostics(invalid.map((message) => ({ code: "PSO_CONFIG_INVALID_VALUE", message }))));
   }
   Upstream.limits = limits;
 
@@ -351,9 +373,10 @@ async function start(opts: BootstrapOptions, owned: OwnedResources): Promise<App
   Upstream.credentials = sec?.config.propagation.forward ?? (env["PSO_FORWARD_CREDENTIALS"] === "none" ? "none" : "bearer");
 
   // ---- dispatch (optional): only when the project has dispatch modules or dispatch is switched on; absent otherwise ----
-  type DispatchMod = { Dispatch: new (...a: never[]) => unknown; prepareDispatch(o: Record<string, unknown>): Promise<{ dispatch: unknown; runtime?: unknown; start(resolve?: (c: never) => unknown): Promise<void>; stop(): Promise<void> }> };
+  type DispatchMod = { Dispatch: new (...a: never[]) => unknown; prepareDispatch(o: Record<string, unknown>): Promise<{ dispatch: unknown; runtime?: unknown; start(resolve?: (c: never) => unknown): Promise<void>; stop(): Promise<void>; backlog?: () => unknown }>; currentDispatchTrace?: () => { traceparent?: string } | undefined };
   let dispatchStarted: Awaited<ReturnType<DispatchMod["prepareDispatch"]>> | undefined;
   let dispatchClass: unknown;
+  let dispatchTrace: DispatchMod["currentDispatchTrace"];
   if (existsSync(join(opts.appDir, "dispatch")) || env["PSO_DISPATCH_ENABLED"] === "true" || projectDeclaresDispatch(projectDir)) {
     let mod: DispatchMod;
     try { mod = (await import("@pso/dispatch")) as unknown as DispatchMod; }
@@ -361,6 +384,7 @@ async function start(opts: BootstrapOptions, owned: OwnedResources): Promise<App
     try {
       dispatchStarted = await mod.prepareDispatch({ appDir: opts.appDir, projectDir, source: serviceName(projectDir, env), env, log });
       dispatchClass = mod.Dispatch;
+      dispatchTrace = mod.currentDispatchTrace;
       const d = dispatchStarted;
       owned.add("dispatch", () => d.stop());
     } catch (e) {
@@ -525,7 +549,7 @@ async function start(opts: BootstrapOptions, owned: OwnedResources): Promise<App
     telemetry.requestStarted();
     // recorded when the connection closes: covers every exit path, including a client that went away (status 499, never a fake 200)
     res.once("close", () => telemetry.requestFinished({ method: req.method ?? "GET", route: route ? route.path : "unmatched", status: res.writableFinished ? res.statusCode : 499, seconds: Number(process.hrtime.bigint() - started) / 1e9, trace, startedAtMs, correlationId }));
-    const finish = (status: number) => log("info", "request", { correlationId, traceId: trace.traceId, method: req.method, path: url.pathname, status, ms: Number(process.hrtime.bigint() - started) / 1e6 });
+    const finish = (status: number) => log("info", "request", { correlationId, traceId: trace.traceId, spanId: trace.spanId, method: req.method, path: url.pathname, status, ms: Number(process.hrtime.bigint() - started) / 1e6 });
     try {
       const isHealth = url.pathname === "/health/live" || url.pathname === "/health/ready";
       const ip = clientAddress(req, rl.trusted); // X-Forwarded-For counts only when the TCP peer is a configured trusted proxy
@@ -600,13 +624,14 @@ async function start(opts: BootstrapOptions, owned: OwnedResources): Promise<App
         else if (err instanceof UpstreamCallError) {
           // a call the action made to a service failed and the action did not handle it: a stable problem, never the service's body
           const kind = problemKindOf(err);
-          log(kind === "upstream_policy" ? "error" : "warn", "an upstream call failed and the action did not handle it", { component: route ? `${route.controller}.${route.action}` : "request", correlationId, traceId: trace.traceId, route: route ? `${route.method} ${route.path}` : undefined, service: err.service, reason: err.kind, ...(err.status !== undefined ? { upstreamStatus: err.status } : {}), ...(err.kind === "policy" ? { detail: err.message } : {}), problem: kind });
+          log(kind === "upstream_policy" ? "error" : "warn", "an upstream call failed and the action did not handle it", { component: route ? `${route.controller}.${route.action}` : "request", correlationId, traceId: trace.traceId, spanId: trace.spanId, route: route ? `${route.method} ${route.path}` : undefined, service: err.service, reason: err.kind, ...(err.status !== undefined ? { upstreamStatus: err.status } : {}), ...(err.kind === "policy" ? { detail: err.message } : {}), problem: kind });
+          if (err.circuitOpen && err.retryAfterSeconds !== undefined && !res.headersSent) res.setHeader("retry-after", String(err.retryAfterSeconds)); // the circuit of that service is open: when to try again
           answer(res, req, kind, correlationId);
         } else {
           // The client always gets the same sanitized answer. The log says what failed and where: the error type, a stable code and
           // the place in the code in every environment; the message and the stack as well outside production (both pass through the
           // redaction of the logger). A message can carry request data, which is why production does not record it.
-          log("error", "unhandled error in a request", { component: route ? `${route.controller}.${route.action}` : "request", correlationId, traceId: trace.traceId, route: route ? `${route.method} ${route.path}` : undefined, ...describeError(err, errorDetails) });
+          log("error", "unhandled error in a request", { component: route ? `${route.controller}.${route.action}` : "request", correlationId, traceId: trace.traceId, spanId: trace.spanId, route: route ? `${route.method} ${route.path}` : undefined, ...describeError(err, errorDetails) });
           sendProblem(res, req, "internal_error", correlationId);
         }
       }
@@ -615,6 +640,7 @@ async function start(opts: BootstrapOptions, owned: OwnedResources): Promise<App
   };
   // every request runs in its own security context: identities cannot leak between concurrent requests
   Upstream.telemetry = telemetry;
+  telemetry.externals.upstreamCircuits = () => Object.fromEntries([...Upstream.services].filter(([, t]) => t.breaker).map(([n, t]) => [n, t.breaker!.snapshot()]));
   let diag: ReturnType<typeof loadDiagnostics>;
   let otlp: ReturnType<typeof loadOtlp>;
   try { diag = loadDiagnostics(eff); otlp = loadOtlp(env, telemetry.service); }
@@ -625,7 +651,7 @@ async function start(opts: BootstrapOptions, owned: OwnedResources): Promise<App
   }
   telemetry.externals.rateLimit = () => (rl.limiter ? { provider: rl.limiter.kind, ...(({ allowed, denied, backendFailures, keys }) => ({ allowed, denied, backendFailures, keys }))(rl.limiter.stats()) } : undefined);
   let dispatchHealth: { status: string; detail?: string } = { status: "unknown" };
-  telemetry.externals.dispatch = () => (dispatchStarted ? { metrics: (dispatchStarted.dispatch as { metrics?: () => unknown }).metrics?.() ?? null, health: dispatchHealth } : undefined);
+  telemetry.externals.dispatch = () => (dispatchStarted ? { metrics: (dispatchStarted.dispatch as { metrics?: () => unknown }).metrics?.() ?? null, health: dispatchHealth, backlog: dispatchStarted.backlog ? (dispatchStarted.backlog() ?? { sampledAt: null }) : null } : undefined);
   let otel: OtelRuntime | undefined;
   let inFlight = 0;
   // graceful shutdown: how long requests that are already running may take to finish after close() was called
@@ -708,7 +734,12 @@ async function start(opts: BootstrapOptions, owned: OwnedResources): Promise<App
   if (!opts.dryRun) {
     // the exporter starts BEFORE the listener: a start-up that fails here has never accepted a request
     if (otlp) {
-      try { otel = await startOtel(otlp, telemetry); telemetry.sink = otel.sink; const o = otel; owned.add("otel", () => o.shutdown()); }
+      try { otel = await startOtel(otlp, telemetry, { currentTrace: () => {
+        const r = currentRequest();
+        if (r) return { traceId: r.trace.traceId, spanId: r.trace.spanId, sampled: r.trace.sampled };
+        const m = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/.exec(dispatchTrace?.()?.traceparent ?? ""); // inside a dispatch handler: its consumer span
+        return m ? { traceId: m[1]!, spanId: m[2]!, sampled: (parseInt(m[3]!, 16) & 1) === 1 } : undefined;
+      } }); telemetry.sink = otel.sink; const o = otel; owned.add("otel", () => o.shutdown()); }
       catch (e) { log("error", "OpenTelemetry export could not start", { detail: (e as Error).message.split("\n")[0] }); throw new StartupError(`${(e as Error).message.split("\n")[0]}\nnothing was started`, []); }
     }
     // ---- readiness dependencies: what THIS instance needs to do its configured work (probed in the background, never per request) ----

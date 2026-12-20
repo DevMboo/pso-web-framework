@@ -109,7 +109,8 @@ export interface MigrationDecl { mode: "none" | "expand-contract"; owner?: strin
 export interface DeploymentDecl {
   name: string;
   environment: string;
-  connection: { provider: "ssh"; credentials: string };
+  /** "ssh": a Linux server running the PSO agent; "kubernetes": a namespace of a cluster you already have, reached through your kubeconfig context */
+  connection: { provider: "ssh" | "kubernetes"; credentials: string };
   source: SourceDecl;
   services?: ServiceDecl[];
   service?: ServiceDecl;
@@ -210,8 +211,9 @@ export function validateDeployment(raw: unknown): DeclDiagnostic[] {
   if (typeof d.name !== "string" || !KEBAB.test(d.name)) out.push(err("PSO-DEC-NAME", "$.name", "name is kebab-case, up to 63 characters"));
   if (typeof d.environment !== "string" || !ENV_NAME.test(d.environment)) out.push(err("PSO-DEC-ENV", "$.environment", "environment is a lower-case name such as local, development, testing, staging, production or a custom one"));
   else if (!KNOWN_ENVS.includes(d.environment)) out.push(warn("PSO-DEC-ENV-CUSTOM", "$.environment", `custom environment "${d.environment}": it gets no built-in policy defaults`));
-  if (!isObj(d.connection) || d.connection.provider !== "ssh") out.push(err("PSO-DEC-CONN", "$.connection.provider", 'the only implemented connection provider is "ssh"'));
+  if (!isObj(d.connection) || (d.connection.provider !== "ssh" && d.connection.provider !== "kubernetes")) out.push(err("PSO-DEC-CONN", "$.connection.provider", 'connection.provider is "ssh" (a Linux server with the PSO agent) or "kubernetes" (a namespace of an existing cluster)'));
   else if (typeof d.connection.credentials !== "string" || !/^[a-z][a-z0-9-]{0,62}$/.test(d.connection.credentials)) out.push(err("PSO-DEC-CONN", "$.connection.credentials", "name a registered connection (kebab-case; see `pso connection:add`)"));
+  if (isObj(d.connection) && d.connection.provider === "kubernetes") { validateKubernetes(d, out); return out; }
   const s = d.source as unknown;
   if (!isObj(s)) out.push(err("PSO-DEC-SOURCE", "$.source", "source is required"));
   else if (s["provider"] === "git") {
@@ -312,6 +314,54 @@ export function validateDeployment(raw: unknown): DeclDiagnostic[] {
   }
   if (d.ports && !(d.ports.from >= 1024 && d.ports.to <= 65535 && d.ports.from < d.ports.to)) out.push(err("PSO-DEC-PORT", "$.ports", "ports is a range inside 1024-65535"));
   return out;
+}
+
+/**
+ * A Kubernetes deployment: the release is a signed file of image digests, the cluster runs the pods, traffic enters through the user's Ingress or Gateway.
+ * Everything that belongs to the agent on a Linux server (nginx, systemd, build steps, start commands, pipelines, migration commands) is an error
+ * with the reason, never ignored.
+ */
+function validateKubernetes(d: DeploymentDecl, out: DeclDiagnostic[]): void {
+  const K = "PSO-DEC-K8S"; const raw = d as unknown as Record<string, unknown>;
+  if (typeof d.connection.credentials !== "string" || !KEBAB.test(d.connection.credentials)) out.push(err("PSO-DEC-CONN", "$.connection.credentials", "name a registered Kubernetes connection (kebab-case; see `pso connection:add --provider kubernetes`)"));
+  const s = d.source as unknown;
+  if (!isObj(s) || s["provider"] !== "artifact" || typeof s["path"] !== "string" || !s["path"]) out.push(err(K, "$.source", 'a Kubernetes release is a file of image references by digest: source: { provider: "artifact", path: "deploy/<environment>.images.json" } (git sources are built by the agent on a server; build and push images in your CI)'));
+  else if (s["sha256"] !== undefined && !/^[0-9a-f]{64}$/.test(String(s["sha256"]))) out.push(err("PSO-DEC-SOURCE", "$.source.sha256", "sha256 is 64 hex characters"));
+  const services = servicesOf(d);
+  if (d.services !== undefined && d.service !== undefined) out.push(err("PSO-DEC-SERVICES", "$", "use `service` or `services`, not both"));
+  if (services.length === 0) out.push(err("PSO-DEC-SERVICES", "$.services", "declare at least one service"));
+  const names = new Set<string>(); const secretObjects = new Map<string, string>();
+  services.forEach((sv, i) => {
+    const p = `$.services[${i}]`;
+    if (!isObj(sv)) { out.push(err("PSO-DEC-SERVICES", p, "a service is an object")); return; }
+    if (typeof sv.name !== "string" || !/^[a-z]([a-z0-9-]{0,40}[a-z0-9])?$/.test(sv.name)) out.push(err("PSO-DEC-NAME", `${p}.name`, "service name is kebab-case, up to 42 characters (it names a Deployment and a Service)"));
+    else if (names.has(sv.name)) out.push(err("PSO-DEC-NAME", `${p}.name`, `duplicate service "${sv.name}"`)); else names.add(sv.name);
+    if (!["node", "java", "command"].includes(sv.runtime)) out.push(err(K, `${p}.runtime`, 'runtime is "node", "java" or "command" (it chooses the non-root user id: 1000 for node, 10001 otherwise); static frontends deploy over SSH'));
+    if (!(Number.isInteger(sv.port) && (sv.port as number) >= 1024 && (sv.port as number) <= 65535)) out.push(err(K, `${p}.port`, "port is the container port the image listens on (1024-65535; the pods run as a non-root user)"));
+    for (const k of ["start", "build", "test", "dir", "internalPort", "static"] as const) if ((sv as unknown as Record<string, unknown>)[k] !== undefined) out.push(err(K, `${p}.${k}`, `${k} does not apply on Kubernetes: the image is built and tested in your CI and its own entrypoint runs`));
+    if (sv.shutdownGraceSeconds !== undefined && !(sv.shutdownGraceSeconds >= 1 && sv.shutdownGraceSeconds <= 600)) out.push(err("PSO-DEC-GRACE", `${p}.shutdownGraceSeconds`, "1 to 600 seconds"));
+    if (sv.instances !== undefined && !(Number.isInteger(sv.instances) && sv.instances >= 1 && sv.instances <= 100)) out.push(err(K, `${p}.instances`, "instances (replicas) is 1 to 100"));
+    if (sv.health?.timeoutSeconds !== undefined && !(sv.health.timeoutSeconds >= 30 && sv.health.timeoutSeconds <= 3600)) out.push(err(K, `${p}.health.timeoutSeconds`, "on Kubernetes it is the rollout deadline: 30 to 3600 seconds"));
+    for (const hp of [sv.health?.path, sv.health?.readyPath]) if (hp !== undefined && !/^\/[A-Za-z0-9_\/.~-]{0,200}$/.test(hp)) out.push(err(K, `${p}.health`, "health paths are URL paths"));
+    if (sv.env) for (const [k, v] of Object.entries(sv.env)) { if (!/^[A-Z_][A-Z0-9_]*$/.test(k)) out.push(err("PSO-DEC-ENVVAR", `${p}.env.${k}`, "environment variable names are UPPER_SNAKE_CASE")); if (typeof v !== "string") out.push(err("PSO-DEC-ENVVAR", `${p}.env.${k}`, "values are strings")); }
+    for (const ref of Object.values(sv.secrets ?? {})) if (typeof ref === "string") { const o = "pso-secret-" + ref.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50); const prev = secretObjects.get(o); if (prev && prev !== ref) out.push(err(K, `${p}.secrets`, `secrets "${prev}" and "${ref}" map to the same Kubernetes Secret ${o}: rename one`)); secretObjects.set(o, ref); }
+    for (const dep of sv.dependsOn ?? []) if (!services.some((x) => x?.name === dep)) out.push(err("PSO-DEC-DEPENDS", `${p}.dependsOn`, `unknown service "${dep}"`));
+    const w = sv.workload;
+    if (d.strategy?.type === "rolling" && w && (w.scheduledJobs === "singleton" || w.orderedConsumption === true)) out.push(err(K, `${p}.workload`, "a rolling update runs old and new pods side by side: singleton scheduled jobs or ordered consumption need strategy recreate (or leader election in the application)"));
+  });
+  const st = d.strategy as unknown;
+  if (!isObj(st) || !["rolling", "recreate"].includes(String(st["type"]))) out.push(err(K, "$.strategy.type", 'on Kubernetes the strategy is "rolling" (a RollingUpdate with no unavailable pod) or "recreate"; blue-green and static are not implemented for Kubernetes'));
+  else {
+    if (st["type"] === "recreate" && st["downtimeAcknowledged"] !== true) out.push(err("PSO-DEC-STRATEGY", "$.strategy.downtimeAcknowledged", "recreate stops the running pods before starting the new ones: set downtimeAcknowledged: true to confirm the downtime is expected"));
+    if (st["proxy"] !== undefined && st["proxy"] !== "none") out.push(err(K, "$.strategy.proxy", "PSO does not manage a proxy in a cluster: traffic enters through your Ingress or Gateway (remove proxy)"));
+    if (st["drainSeconds"] !== undefined) out.push(err(K, "$.strategy.drainSeconds", "use shutdownGraceSeconds of each service (the pod's termination grace period)"));
+  }
+  if (raw["proxy"] !== undefined) out.push(err(K, "$.proxy", "nginx is not managed on Kubernetes: traffic enters through your Ingress or Gateway, and TLS and DNS stay with your provider"));
+  if (raw["runtime"] !== undefined) out.push(err(K, "$.runtime", "systemd and agent-managed processes do not apply: the kubelet runs and restarts the pods"));
+  if (raw["pipeline"] !== undefined) out.push(err(K, "$.pipeline", "pipelines run on the PSO agent of a Linux server; on Kubernetes, build, test and scan the images in your CI before you sign the release"));
+  if (raw["ports"] !== undefined) out.push(err(K, "$.ports", "port ranges are a server concept; each service declares its container port"));
+  if (raw["infrastructure"] !== undefined) out.push(err(K, "$.infrastructure", "PSO does not provision infrastructure in a cluster"));
+  if (d.migrations && d.migrations.mode !== "none") out.push(err(K, "$.migrations", "PSO runs no migration command in a cluster: let the application migrate itself (workload.selfMigrates) or run a Job of your own before the release"));
 }
 
 export function validatePipeline(raw: unknown): DeclDiagnostic[] {

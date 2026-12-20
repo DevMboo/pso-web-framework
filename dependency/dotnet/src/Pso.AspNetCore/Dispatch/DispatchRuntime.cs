@@ -105,13 +105,17 @@ public sealed class DispatchRuntime(PsoSettings settings, IDispatchAdapter adapt
         var privileged = _handlers.Where(h => h.RequireVerified).ToList();
         if (consume && privileged.Count > 0 && _s.Trust.Keys.Count == 0)
             throw new DispatchException("PSO_DISPATCH_TRUST_KEYS", $"{string.Join(", ", privileged.Select(h => h.Name))} require a verified publisher but no verification key is configured: set PSO_DISPATCH_TRUST_KEY_<SERVICE>");
+        var policy = _s.RetryPolicy;
+        if (consume && policy.Delayed && _handlers.Count > 0 && adapter is not IDelayedRetryAdapter)
+            throw new DispatchException("PSO_DISPATCH_RETRY_MODE", $"PSO_DISPATCH_RETRY_MODE=delayed is not supported by the {adapter.Provider} transport: use inline retries");
         await adapter.ConnectAsync(ct);
         if (consume)
         {
             foreach (var g in _handlers.GroupBy(h => (registry.Get(h.Type)!.Channel, h.Group)))
             {
                 var hs = g.ToList();
-                _subs.Add(await adapter.SubscribeAsync(new Subscription(g.Key.Channel, g.Key.Group, hs.Max(h => h.Concurrency), _s.BatchSize, d => ProcessAsync(d, g.Key.Group, hs)), ct));
+                _subs.Add(await adapter.SubscribeAsync(new Subscription(g.Key.Channel, g.Key.Group, hs.Max(h => h.Concurrency), _s.BatchSize, d => ProcessAsync(d, g.Key.Group, hs),
+                    policy.Delayed ? policy.Tiers : null), ct));
             }
         }
         _state = 1;
@@ -180,7 +184,9 @@ public sealed class DispatchRuntime(PsoSettings settings, IDispatchAdapter adapt
             catch (OperationCanceledException) { }
         });
         var max = Math.Max(1, _s.MaxAttempts);
-        var attempt = 0;
+        var policy = _s.RetryPolicy;
+        // a redelivery scheduled for this group carries the attempt it runs (x-pso-attempt); otherwise attempt 1
+        var attempt = DispatchRetry.AttemptOf(d.Headers, group, max) - 1;
         var delay = (double)_s.InitialDelayMs;
         var last = "error";
         using var ambient = Correlation.Begin(env.CorrelationId, env.Traceparent);
@@ -194,7 +200,7 @@ public sealed class DispatchRuntime(PsoSettings settings, IDispatchAdapter adapt
                     // the consumer span: a child of the producer's span carried in the envelope
                     using var span = Pso.Observability.PsoTracing.Dispatch.StartActivity($"{d.Channel} process", System.Diagnostics.ActivityKind.Consumer, Pso.Observability.PsoTracing.ParentOf(env.Traceparent, env.Tracestate));
                     span?.SetTag("messaging.system", "pso-dispatch").SetTag("messaging.operation.type", "process").SetTag("messaging.destination.name", d.Channel)
-                        .SetTag("messaging.consumer.group.name", group).SetTag("messaging.message.id", env.Id).SetTag("pso.event.type", env.Type);
+                        .SetTag("messaging.consumer.group.name", group).SetTag("messaging.message.id", env.Id).SetTag("pso.event.type", env.Type).SetTag("pso.dispatch.attempt", attempt);
                     foreach (var h in mine) await h.Invoke(Services!, env.Payload, new ConsumeContext(env, attempt, group, verified), CancellationToken.None);
                 }
                 catch (Exception ex)
@@ -202,6 +208,7 @@ public sealed class DispatchRuntime(PsoSettings settings, IDispatchAdapter adapt
                     last = ex.GetType().Name;
                     Interlocked.Increment(ref Metrics.Failed);
                     log.LogWarning("consumer failed {Event} {Id} {Attempt} {Error}", env.Type, env.Id, attempt, last);
+                    if (policy.Delayed) break; // one run per delivery: the broker brings it back
                     if (attempt < max) { Interlocked.Increment(ref Metrics.Retried); await Task.Delay((int)delay); delay = Math.Min(_s.MaxDelayMs, Math.Round(delay * _s.Multiplier)); }
                     continue;
                 }
@@ -214,12 +221,32 @@ public sealed class DispatchRuntime(PsoSettings settings, IDispatchAdapter adapt
             renew.Cancel();
             try { await idempotency.ReleaseAsync(key, owner); } catch (Exception) { /* the lease expires on its own */ }
             if (_state == 2 && attempt < max) { await d.Nack(); return; }
+            if (policy.Delayed && attempt < max) { await ScheduleRetryAsync(d, group, env, attempt, policy); return; }
             await DeadLetterAsync(d, group, attempt, $"handler-failed:{last}");
         }
         finally
         {
             renew.Cancel();
             await renewal;
+        }
+    }
+
+    /// <summary>Delayed mode: the broker brings the message back for attempt+1 after delayFor(attempt); the original is acknowledged only after
+    /// the broker accepted the scheduled copy. When scheduling fails the message is not acknowledged (redelivered, same attempt).</summary>
+    private async Task ScheduleRetryAsync(Delivery d, string group, Envelope env, int attempt, DispatchRetryPolicy policy)
+    {
+        Interlocked.Increment(ref Metrics.Retried);
+        var wait = policy.DelayFor(attempt);
+        var headers = DispatchRetry.RetryHeaders(d.Headers, d.Channel, group, attempt + 1, DispatchRetry.NowMs() + wait);
+        try
+        {
+            if (d.RetryLater is null) throw new DispatchException("PSO_DISPATCH_RETRY_MODE", "the transport did not offer delayed redelivery for this message");
+            await d.RetryLater(wait, headers);
+        }
+        catch (Exception ex)
+        {
+            log.LogError("scheduling a delayed retry failed; the message stays unacknowledged {Event} {Id} {Attempt} {Error}", env.Type, env.Id, attempt + 1, ex.GetType().Name);
+            await d.Nack();
         }
     }
 

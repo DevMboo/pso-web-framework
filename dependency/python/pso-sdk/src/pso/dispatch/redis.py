@@ -7,8 +7,11 @@ XREADGROUP, XACK only after processing, and XAUTOCLAIM of entries left pending b
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import secrets
+import time
+import uuid
 from typing import Any
 
 from redis import asyncio as aioredis
@@ -16,6 +19,7 @@ from redis.exceptions import ResponseError
 
 from ..errors import DispatchError
 from .adapter import ClaimResult, Delivery, Health, PublishResult, Subscription
+from .retry import redis_delayed_key, redis_retry_stream
 
 ACK = "XADD acknowledged by Redis: in memory, durable only if the server persists (AOF) or replicates"
 
@@ -32,6 +36,23 @@ redis.call('SET', KEYS[1], '1', 'PX', ARGV[2])
 return 1"""
 RELEASE = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0"
 
+# delayed redelivery (retry mode "delayed"), the same two scripts in every runtime: scheduling = ZADD into the group's delay set + XACK of
+# the delivery, atomically; the mover (every consumer process, ~250 ms) moves due members into the group's retry stream exactly once
+SCHEDULE = """redis.call('ZADD', KEYS[1], ARGV[1], ARGV[2])
+return redis.call('XACK', KEYS[2], ARGV[3], ARGV[4])"""
+MOVE = """local due = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, tonumber(ARGV[2]))
+local moved = 0
+for _, m in ipairs(due) do
+  if redis.call('ZREM', KEYS[1], m) == 1 then
+    local a = cjson.decode(m)
+    local args = {KEYS[2], 'MAXLEN', '~', ARGV[3], '*'}
+    for i = 2, #a do args[#args + 1] = a[i] end
+    redis.call('XADD', unpack(args))
+    moved = moved + 1
+  end
+end
+return moved"""
+
 
 def _connect(url: str) -> aioredis.Redis:
     return aioredis.from_url(url, decode_responses=False, socket_connect_timeout=5, health_check_interval=15)
@@ -42,6 +63,7 @@ class _Handle:
         self.running = True
         self.in_flight = 0
         self.task: asyncio.Task[None] | None = None
+        self.mover: asyncio.Task[None] | None = None
         self.reader: aioredis.Redis | None = None
 
     async def stop(self, timeout_ms: int) -> None:
@@ -49,6 +71,8 @@ class _Handle:
         end = asyncio.get_running_loop().time() + timeout_ms / 1000
         while self.in_flight > 0 and asyncio.get_running_loop().time() < end:
             await asyncio.sleep(0.01)
+        if self.mover:
+            self.mover.cancel()
         if self.task:
             self.task.cancel()
             try:
@@ -62,6 +86,7 @@ class _Handle:
 class RedisStreamsAdapter:
     provider = "redis"
     publish_ack = ACK
+    delayed_retry = True
 
     def __init__(self, url: str, *, max_length: int = 100_000, min_idle_ms: int = 60_000, block_ms: int = 2000, stream_creation: str = "auto") -> None:
         self._url = url
@@ -108,26 +133,46 @@ class RedisStreamsAdapter:
                 if "requires the key to exist" in m:
                     raise DispatchError("PSO_DISPATCH_TOPOLOGY_MISSING", f'stream "{s.channel}" does not exist and stream creation is "require"') from ex
                 raise DispatchError("PSO_DISPATCH_SUBSCRIBE", "cannot create consumer group") from ex
+        delayed_key, retry_stream = redis_delayed_key(s.channel, s.group), redis_retry_stream(s.channel, s.group)
+        streams = [s.channel]
+        if s.retry_tiers:  # delayed redelivery: the group also reads its retry stream (always created: it is ours)
+            try:
+                await self._r.xgroup_create(retry_stream, s.group, id="0", mkstream=True)
+            except ResponseError as ex:
+                if "BUSYGROUP" not in str(ex):
+                    raise DispatchError("PSO_DISPATCH_SUBSCRIBE", "cannot create the consumer group of the retry stream") from ex
+            streams.append(retry_stream)
         h = _Handle()
         h.reader = _connect(self._url)  # a dedicated connection: a blocking XREADGROUP would stall everything else
         self._handles.append(h)
 
-        def delivery(entry_id: bytes, f: dict[bytes, bytes]) -> Delivery:
+        def delivery(entry_id: bytes, f: dict[bytes, bytes], stream: str = s.channel) -> Delivery:
             fields = {k.decode(): v for k, v in f.items()}
             headers = {k[2:]: v.decode("utf-8", "replace") for k, v in fields.items() if k.startswith("h:")}
 
             async def ack() -> None:
-                await self._r.xack(s.channel, s.group, entry_id)  # type: ignore[union-attr]
+                await self._r.xack(stream, s.group, entry_id)  # type: ignore[union-attr]
                 h.in_flight -= 1
 
             async def nack() -> None:
                 h.in_flight -= 1  # stays pending: reclaimed after min-idle
 
-            return Delivery(s.channel, fields.get("envelope", b""), headers, ack, nack)
+            async def retry_later(new_headers: dict[str, str], delay_ms: int) -> None:
+                member: list[str] = [str(uuid.uuid4()), "envelope", fields.get("envelope", b"").decode("utf-8")]
+                if "key" in fields:
+                    member += ["key", fields["key"].decode("utf-8")]
+                for k, v in new_headers.items():
+                    member += [f"h:{k}", v]
+                due = int(time.time() * 1000) + delay_ms
+                await self._r.eval(SCHEDULE, 2, delayed_key, stream, str(due), json.dumps(member, ensure_ascii=False, separators=(",", ":")),  # type: ignore[union-attr]
+                                   s.group, entry_id)
+                h.in_flight -= 1
 
-        def run(entry_id: bytes, f: dict[bytes, bytes]) -> None:
+            return Delivery(s.channel, fields.get("envelope", b""), headers, ack, nack, retry_later=retry_later if s.retry_tiers else None)
+
+        def run(entry_id: bytes, f: dict[bytes, bytes], stream: str = s.channel) -> None:
             h.in_flight += 1
-            d = delivery(entry_id, f)
+            d = delivery(entry_id, f, stream)
 
             async def go() -> None:
                 try:
@@ -148,16 +193,18 @@ class RedisStreamsAdapter:
                     now = asyncio.get_running_loop().time() * 1000
                     if now - last_claim > max(500, self._min_idle_ms / 2):
                         last_claim = now
-                        claimed: Any = await h.reader.xautoclaim(s.channel, s.group, self._consumer, self._min_idle_ms, "0-0", count=count)  # type: ignore[union-attr]
-                        for entry_id, f in (claimed[1] if claimed else []):
-                            if f:
-                                run(entry_id, f)
+                        for stream in streams:
+                            claimed: Any = await h.reader.xautoclaim(stream, s.group, self._consumer, self._min_idle_ms, "0-0", count=count)  # type: ignore[union-attr]
+                            for entry_id, f in (claimed[1] if claimed else []):
+                                if f:
+                                    run(entry_id, f, stream)
                         if s.concurrency - h.in_flight <= 0:
                             continue
-                    res = await h.reader.xreadgroup(s.group, self._consumer, {s.channel: ">"}, count=count, block=self._block_ms)  # type: ignore[union-attr]
-                    for _stream, entries in res or []:
+                    res = await h.reader.xreadgroup(s.group, self._consumer, {x: ">" for x in streams}, count=count, block=self._block_ms)  # type: ignore[union-attr]
+                    for stream_name, entries in res or []:
+                        name = stream_name.decode() if isinstance(stream_name, bytes) else str(stream_name)
                         for entry_id, f in entries:
-                            run(entry_id, f)
+                            run(entry_id, f, name)
                 except asyncio.CancelledError:
                     raise
                 except Exception:  # noqa: BLE001 - transient connection problems: entries stay pending
@@ -165,6 +212,20 @@ class RedisStreamsAdapter:
                         break
                     await asyncio.sleep(0.5)
         h.task = asyncio.get_running_loop().create_task(loop())
+
+        async def mover() -> None:
+            # moves due retries into the retry stream; on the shared (non-blocking) connection, safe with several movers in parallel
+            while h.running:
+                try:
+                    while await self._r.eval(MOVE, 2, delayed_key, retry_stream, str(int(time.time() * 1000)), "100", str(self._max_length)) >= 100:  # type: ignore[union-attr]
+                        pass
+                except asyncio.CancelledError:
+                    raise
+                except Exception:  # noqa: BLE001 - transient: the members stay in the delay set until the next pass
+                    pass
+                await asyncio.sleep(0.25)
+        if s.retry_tiers:
+            h.mover = asyncio.get_running_loop().create_task(mover())
         return h
 
     async def group_info(self, channel: str, group: str) -> dict[str, int | None] | None:
@@ -177,6 +238,24 @@ class RedisStreamsAdapter:
         except Exception:  # noqa: BLE001
             return None
         return None
+
+    async def consumer_backlog(self, channel: str, group: str) -> tuple[int | None, int | None]:
+        """BacklogProbe (backlog.py): ``(lag, pending)`` from XINFO GROUPS; lag is None when Redis cannot tell (nil)."""
+        if self._r is None:
+            raise DispatchError("PSO_DISPATCH_NOT_CONNECTED", "Redis adapter is not connected")
+        for g in await self._r.xinfo_groups(channel):
+            name = g.get("name") or g.get(b"name")
+            if (name.decode() if isinstance(name, bytes) else name) == group:
+                lag = g.get("lag", g.get(b"lag"))
+                pending = g.get("pending", g.get(b"pending"))
+                return (int(lag) if lag is not None else None), (int(pending) if pending is not None else None)
+        raise DispatchError("PSO_DISPATCH_GROUP_MISSING", "the consumer group does not exist on the stream")
+
+    async def dead_letter_depth(self, dead_letter_channel: str) -> int:
+        """BacklogProbe: entries held in the dead-letter stream (0 when nothing was ever dead-lettered: the stream does not exist)."""
+        if self._r is None:
+            raise DispatchError("PSO_DISPATCH_NOT_CONNECTED", "Redis adapter is not connected")
+        return int(await self._r.xlen(dead_letter_channel))
 
     async def health(self) -> Health:
         try:

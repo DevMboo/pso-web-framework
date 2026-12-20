@@ -268,6 +268,70 @@ public class PsoProperties {
         @Valid private Map<String, Remote> services = new LinkedHashMap<>();
         public Map<String, Remote> getServices() { return services; }
         public void setServices(Map<String, Remote> services) { this.services = services == null ? new LinkedHashMap<>() : services; }
+        /** This service's own OAuth client, for the services configured with {@code auth} (client credentials / token exchange). */
+        @Valid private final OAuthClient oauth = new OAuthClient();
+        public OAuthClient getOauth() { return oauth; }
+    }
+
+    /**
+     * The OAuth 2.0 client this service uses to obtain tokens for its outbound calls (RFC 6749 §4.4 client credentials, RFC 8693 token
+     * exchange). The client secret is a secret: {@code client-secret} takes an environment placeholder ({@code ${PSO_OAUTH_CLIENT_SECRET}}),
+     * never a literal in a configuration file (refused at start-up), or use {@code client-secret-file}.
+     */
+    public static class OAuthClient {
+        /** Token endpoint: https; plain http only for a loopback host outside the prod profile. */
+        private String tokenUri;
+        private String clientId;
+        private String clientSecret;
+        private String clientSecretFile;
+        /** client_secret_basic (default) or client_secret_post. */
+        private String authMethod = "client_secret_basic";
+        private Duration timeout = Duration.ofSeconds(3);
+        /** A cached token is renewed this long before it expires. */
+        private Duration refreshSkew = Duration.ofSeconds(30);
+        private int cacheMaxEntries = 1000;
+        /** PEM file with the certificate authority of a private identity provider. */
+        private String caFile;
+        /** Exact host:port approvals for a token endpoint on a private network address. */
+        private List<String> privateHosts = new ArrayList<>();
+        public String getTokenUri() { return tokenUri; }
+        public void setTokenUri(String v) { this.tokenUri = v; }
+        public String getClientId() { return clientId; }
+        public void setClientId(String v) { this.clientId = v; }
+        public String getClientSecret() { return clientSecret; }
+        public void setClientSecret(String v) { this.clientSecret = v; }
+        public String getClientSecretFile() { return clientSecretFile; }
+        public void setClientSecretFile(String v) { this.clientSecretFile = v; }
+        public String getAuthMethod() { return authMethod; }
+        public void setAuthMethod(String v) { this.authMethod = v; }
+        public Duration getTimeout() { return timeout; }
+        public void setTimeout(Duration v) { this.timeout = v; }
+        public Duration getRefreshSkew() { return refreshSkew; }
+        public void setRefreshSkew(Duration v) { this.refreshSkew = v; }
+        public int getCacheMaxEntries() { return cacheMaxEntries; }
+        public void setCacheMaxEntries(int v) { this.cacheMaxEntries = v; }
+        public String getCaFile() { return caFile; }
+        public void setCaFile(String v) { this.caFile = v; }
+        public List<String> getPrivateHosts() { return privateHosts; }
+        public void setPrivateHosts(List<String> v) { this.privateHosts = v == null ? new ArrayList<>() : v; }
+        @Override public String toString() { return "OAuthClient[tokenUri=" + tokenUri + ", clientId=" + clientId + ", clientSecret=" + (clientSecret == null ? "null" : "(set)") + "]"; }
+    }
+
+    /** Service credentials of one remote service: the token it receives instead of the caller's. */
+    public static class RemoteAuth {
+        /** none (default), client-credentials or token-exchange */
+        private String mode = "none";
+        private String scope;
+        private String audience;
+        private String resource;
+        public String getMode() { return mode; }
+        public void setMode(String v) { this.mode = v; }
+        public String getScope() { return scope; }
+        public void setScope(String v) { this.scope = v; }
+        public String getAudience() { return audience; }
+        public void setAudience(String v) { this.audience = v; }
+        public String getResource() { return resource; }
+        public void setResource(String v) { this.resource = v; }
     }
 
     public static class Remote {
@@ -282,7 +346,12 @@ public class PsoProperties {
         /** Plain http is refused for non-loopback hosts unless this is set explicitly. */
         private boolean allowInsecureHttp = false;
         @Valid private final Retry retry = new Retry();
+        /** Per-service circuit breaker (opt-in): consecutive failures open it and calls then fail fast with upstream_unavailable. */
+        @Valid private final CircuitBreaker circuitBreaker = new CircuitBreaker();
         @Valid private final Tls tls = new Tls();
+        /** Service credentials (client credentials / token exchange) for this service; see pso.http.client.oauth. */
+        @Valid private final RemoteAuth auth = new RemoteAuth();
+        public RemoteAuth getAuth() { return auth; }
 
         public String getBaseUrl() { return baseUrl; }
         public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
@@ -299,21 +368,53 @@ public class PsoProperties {
         public boolean isAllowInsecureHttp() { return allowInsecureHttp; }
         public void setAllowInsecureHttp(boolean v) { this.allowInsecureHttp = v; }
         public Retry getRetry() { return retry; }
+        public CircuitBreaker getCircuitBreaker() { return circuitBreaker; }
         public Tls getTls() { return tls; }
     }
 
     public static class Retry {
         /** Total attempts including the first one. 1 disables retries. */
         @Min(1) @Max(5) private int maxAttempts = 2;
+        /** Base delay of the exponential backoff with full jitter: before attempt n+1 the wait is random(0, min(max-backoff, backoff * 2^(n-1))). */
         private Duration backoff = Duration.ofMillis(100);
+        /** Cap of one backoff wait. A Retry-After of a retried 502/503/504 answer replaces the computed wait. */
+        private Duration maxBackoff = Duration.ofSeconds(2);
+        /** One deadline for the whole call, all attempts and waits included: a retry whose wait would end after it is not started. */
+        private Duration deadline = Duration.ofSeconds(10);
         /** Non-idempotent requests (POST, PATCH) are retried only when this is true AND the request carries an Idempotency-Key. */
         private boolean retryNonIdempotent = false;
         public int getMaxAttempts() { return maxAttempts; }
         public void setMaxAttempts(int v) { this.maxAttempts = v; }
         public Duration getBackoff() { return backoff; }
         public void setBackoff(Duration v) { this.backoff = v; }
+        public Duration getMaxBackoff() { return maxBackoff; }
+        public void setMaxBackoff(Duration v) { this.maxBackoff = v; }
+        public Duration getDeadline() { return deadline; }
+        public void setDeadline(Duration v) { this.deadline = v; }
         public boolean isRetryNonIdempotent() { return retryNonIdempotent; }
         public void setRetryNonIdempotent(boolean v) { this.retryNonIdempotent = v; }
+    }
+
+    /**
+     * Circuit breaker of one remote service (the same semantics as the orchestrator and the native SDKs): every attempt is recorded,
+     * a connection failure, timeout, TLS failure or 5xx answer is a failure, any other answer a success. failure-threshold consecutive
+     * failures open it; while open, calls fail at once (no network I/O) with {@code PsoHttpException.Kind.CIRCUIT_OPEN}, answered as
+     * upstream_unavailable (503). After open-duration the next call is a probe (half-open, at most half-open-probes at once): that many
+     * successes close it, a failure opens it again.
+     */
+    public static class CircuitBreaker {
+        private boolean enabled = false;
+        @Min(1) @Max(1000) private int failureThreshold = 5;
+        private Duration openDuration = Duration.ofSeconds(30);
+        @Min(1) @Max(100) private int halfOpenProbes = 1;
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean v) { this.enabled = v; }
+        public int getFailureThreshold() { return failureThreshold; }
+        public void setFailureThreshold(int v) { this.failureThreshold = v; }
+        public Duration getOpenDuration() { return openDuration; }
+        public void setOpenDuration(Duration v) { this.openDuration = v; }
+        public int getHalfOpenProbes() { return halfOpenProbes; }
+        public void setHalfOpenProbes(int v) { this.halfOpenProbes = v; }
     }
 
     public static class Tls {
@@ -702,6 +803,14 @@ public class PsoProperties {
         @NotNull private Duration initialDelay = Duration.ofSeconds(1);
         @NotNull private Duration maxDelay = Duration.ofSeconds(30);
         @Min(1) @Max(10) private double multiplier = 2.0;
+        /** inline (default: in-process backoff, the message stays unacknowledged) or delayed (broker-side delayed redelivery) */
+        @NotNull private String mode = "inline";
+        /** explicit delays after attempt 1, 2, ... (the last one repeats); empty = initial-delay * multiplier^(n-1), capped by max-delay */
+        @NotNull private List<Duration> delays = new ArrayList<>();
+        public String getMode() { return mode; }
+        public void setMode(String v) { this.mode = v; }
+        public List<Duration> getDelays() { return delays; }
+        public void setDelays(List<Duration> v) { this.delays = v; }
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean v) { this.enabled = v; }
         public int getMaxAttempts() { return maxAttempts; }
@@ -722,8 +831,16 @@ public class PsoProperties {
 
     public static class DispatchObservability {
         private boolean enabled = true;
+        /** consumer lag / dead-letter depth sampling interval: 0 = off, otherwise 1s..1h (env alias PSO_DISPATCH_BACKLOG_INTERVAL) */
+        private Duration backlogInterval = Duration.ofSeconds(15);
+        /** deadline of each broker question: 100ms..30s, not above the interval; default min(2s, interval) (env alias PSO_DISPATCH_BACKLOG_TIMEOUT) */
+        private Duration backlogTimeout;
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean v) { this.enabled = v; }
+        public Duration getBacklogInterval() { return backlogInterval; }
+        public void setBacklogInterval(Duration v) { this.backlogInterval = v; }
+        public Duration getBacklogTimeout() { return backlogTimeout; }
+        public void setBacklogTimeout(Duration v) { this.backlogTimeout = v; }
     }
 
     public static class DispatchIdempotency {

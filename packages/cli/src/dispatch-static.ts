@@ -4,7 +4,7 @@ import ts from "typescript";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
-import { walkFiles, type ServiceDecl, type ServiceRuntime, type WorkspaceConfig } from "@pso/core";
+import { memoFile, walkFiles, type ServiceDecl, type ServiceRuntime, type WorkspaceConfig } from "@pso/core";
 import { compatibilityProblems, definitionProblems, isChannelName, isEventName, schemaProblems, type Compatibility, type Schema } from "@pso/dispatch";
 import { springSummary } from "./spring-config.ts";
 
@@ -190,11 +190,9 @@ function springDispatch(root: string, s: ServiceDecl): ServiceDispatch {
   const out: ServiceDispatch = { service: s.name, runtime: "spring-boot", provider: sum.dispatch.provider, enabled: sum.dispatch.enabled, installed, events: [], consumers: [], findings: [], configured: {} };
   readEventFiles(dir, join(dir, "src", "main", "resources", "dispatch"), out);
   for (const f of files(join(dir, "src", "main", "java"), /\.java$/)) {
-    const text = readFileSync(f, "utf8");
-    for (const m of text.matchAll(/@PsoEventHandler\(\s*(?:value\s*=\s*)?"([^"]+)"([^)]*)\)\s*(?:public\s+|protected\s+|private\s+)?(?:[\w<>\[\], ?]+\s+)(\w+)\s*\(/g)) {
-      const group = /group\s*=\s*"([^"]*)"/.exec(m[2] ?? "")?.[1];
-      out.consumers.push({ event: m[1]!, target: m[3]!, file: rel(dir, f), ...(group ? { group } : {}) });
-    }
+    // the handlers a file declares are a pure function of its text: memoized per file (incremental discovery)
+    const found = memoFile("dispatch.spring-handlers@1", f, (text) => [...text.matchAll(/@PsoEventHandler\(\s*(?:value\s*=\s*)?"([^"]+)"([^)]*)\)\s*(?:public\s+|protected\s+|private\s+)?(?:[\w<>\[\], ?]+\s+)(\w+)\s*\(/g)].map((m) => ({ event: m[1]!, target: m[3]!, group: /group\s*=\s*"([^"]*)"/.exec(m[2] ?? "")?.[1] ?? "" })));
+    for (const m of found) out.consumers.push({ event: m.event, target: m.target, file: rel(dir, f), ...(m.group ? { group: m.group } : {}) });
   }
   for (const c of out.consumers) if (!out.events.some((e) => e.name === c.event)) out.findings.push({ code: "PSO_DISPATCH_007", severity: "error", file: c.file, message: `@PsoEventHandler("${c.event}") handles an event that is not declared in dispatch/*.events.json` });
   return out;

@@ -31,6 +31,8 @@ import { DOCKER_COMMANDS } from "./commands-docker.ts";
 import { MIGRATE_WORKSPACE_COMMANDS } from "./commands-workspace-migrate.ts";
 import { HOST_COMMANDS } from "./commands-host.ts";
 import { TESTING_COMMANDS } from "./commands-testing.ts";
+import { PLUGIN_COMMANDS } from "./commands-plugin.ts";
+import { registerBuiltinCommands } from "./plugins.ts";
 
 /**
  * How many positional arguments each command takes after its name. A command that is missing here fails the CLI's own tests: an
@@ -61,8 +63,10 @@ export const MAX_ARGS: Readonly<Record<string, number>> = {
   "infra:init": 0, "infra:plan": 0, "infra:apply": 0, "infra:repair": 0, "infra:consolidate": 0, "infra:rotate": 1, "infra:validate": 0, "infra:inspect": 1, "infra:status": 0, "infra:hosts": 0, "infra:token": 0, "infra:identity": 0,
   "docker:plan": 0, "docker:up": 0, "docker:down": 0, "docker:restart": 20, "docker:ps": 0, "docker:logs": 1, "docker:inspect": 1, "workspace:migrate": 0, "host:inspect": 1, "host:check": 0, "deploy:status": 0, "deploy:logs": 1, "deploy:unlock": 0,
   "signer:generate": 1, "signer:list": 0, "signer:remove": 1, "release:sign": 1, "release:verify": 1, "trust:list": 1, "trust:add": 1, "trust:revoke": 2,
+  "plugin:add": 1, "plugin:update": 1, "plugin:remove": 1, "plugin:list": 0,
 };
 
 /** Every implemented command. Add new command modules here. */
-export const ALL_COMMANDS: Record<string, Command> = { ...TLS_COMMANDS, ...MIGRATE_COMMANDS, ...COMMANDS, ...MAKE_COMMANDS, ...TYPES_COMMANDS, ...IDP_COMMANDS, ...SERVICE_COMMANDS, ...CONFIG_COMMANDS, ...SECURITY_COMMANDS, ...SECURITY_TOOL_COMMANDS, ...RESOURCE_COMMANDS, ...DEVOPS_COMMANDS, ...STUDIO_COMMANDS, ...DB_COMMANDS, ...HTTP_COMMANDS, ...AI_COMMANDS, ...DIST_COMMANDS, ...INSTALL_COMMANDS, ...DEPLOY_COMMANDS, ...JAVA_COMMANDS, ...DISPATCH_COMMANDS, ...STORAGE_COMMANDS, ...CHANNEL_COMMANDS, ...INTEGRATION_COMMANDS, ...CLOUD_COMMANDS, ...FRONTEND_COMMANDS, ...FRONTEND_RELEASE_COMMANDS, ...INFRA_COMMANDS, ...DOCKER_COMMANDS, ...MIGRATE_WORKSPACE_COMMANDS, ...HOST_COMMANDS, ...STRUCTURE_COMMANDS, ...TESTING_COMMANDS };
+export const ALL_COMMANDS: Record<string, Command> = { ...TLS_COMMANDS, ...MIGRATE_COMMANDS, ...COMMANDS, ...MAKE_COMMANDS, ...TYPES_COMMANDS, ...IDP_COMMANDS, ...SERVICE_COMMANDS, ...CONFIG_COMMANDS, ...SECURITY_COMMANDS, ...SECURITY_TOOL_COMMANDS, ...RESOURCE_COMMANDS, ...DEVOPS_COMMANDS, ...STUDIO_COMMANDS, ...DB_COMMANDS, ...HTTP_COMMANDS, ...AI_COMMANDS, ...DIST_COMMANDS, ...INSTALL_COMMANDS, ...DEPLOY_COMMANDS, ...JAVA_COMMANDS, ...DISPATCH_COMMANDS, ...STORAGE_COMMANDS, ...CHANNEL_COMMANDS, ...INTEGRATION_COMMANDS, ...CLOUD_COMMANDS, ...FRONTEND_COMMANDS, ...FRONTEND_RELEASE_COMMANDS, ...INFRA_COMMANDS, ...DOCKER_COMMANDS, ...MIGRATE_WORKSPACE_COMMANDS, ...HOST_COMMANDS, ...STRUCTURE_COMMANDS, ...TESTING_COMMANDS, ...PLUGIN_COMMANDS };
 for (const [name, cmd] of Object.entries(ALL_COMMANDS)) if (cmd.args === undefined && MAX_ARGS[name] !== undefined) cmd.args = MAX_ARGS[name]!;
+registerBuiltinCommands(() => Object.keys(ALL_COMMANDS));

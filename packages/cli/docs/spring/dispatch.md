@@ -25,11 +25,34 @@ With these defaults no broker is contacted, no consumer starts, no topic is crea
 | `pso.dispatch.provider` | `none` | `redis`, `rabbitmq` or `kafka`; must match the installed starter |
 | `pso.dispatch.max-message-size` | `1MB` | upper bound for one envelope |
 | `consumer.concurrency` / `consumer.batch-size` | `1` / `10` | parallel handlers and read batch |
-| `retry.enabled`, `max-attempts`, `initial-delay`, `max-delay`, `multiplier` | `true`, `3`, `1s`, `30s`, `2.0` | in-process retry with backoff |
+| `retry.enabled`, `max-attempts`, `initial-delay`, `max-delay`, `multiplier` | `true`, `3`, `1s`, `30s`, `2.0` | retry budget and backoff |
+| `retry.mode` | `inline` | `inline`: in-process backoff while the message stays unacknowledged; `delayed`: broker-side delayed redelivery (below) |
+| `retry.delays` | empty | explicit delays after attempt 1, 2, ... (`5s,30s,5m`; the last one repeats); empty = `initial-delay * multiplier^(n-1)`, capped by `max-delay`. Used by the delayed mode only |
 | `dead-letter.enabled` | `true` | exhausted and poison messages go to `<channel>.dlq` |
 | `idempotency.retention` | `24h` | how long processed ids are remembered |
 | `outbox.enabled` and `outbox.*` | `false` | [transactional outbox](/dispatch/outbox) |
 | `redis.*`, `rabbitmq.*`, `kafka.*` | environment references | the provider block written by the installer |
+
+### Delayed redelivery (`retry.mode: delayed`)
+
+```yaml
+pso:
+  dispatch:
+    retry:
+      mode: delayed
+      max-attempts: 4
+      delays: [5s, 30s, 5m]
+```
+
+Each delivery runs the handler once. On failure, while attempts remain, the message (same bytes, same event id, signature still valid) is handed to the broker's delay topology with the headers `x-pso-attempt`, `x-pso-retry-due`, `x-pso-group` and `x-pso-original-channel`, and the original is acknowledged only after the broker accepted the copy; if scheduling fails the message is given back to the transport. The consumer is never blocked by a retry, and scheduled retries survive a restart because they live in the broker. After the last attempt the message goes to `<channel>.dlq` exactly as in inline mode (`x-pso-attempts` = the last attempt). `ConsumeContext.attempt()` and the `pso.dispatch.attempt` span attribute come from `x-pso-attempt`.
+
+| Provider | Delay topology (per consumer group, one per distinct delay) |
+|---|---|
+| Redis | sorted set `<channel>:retry:<group>:delayed` moved every ~250 ms into the stream `<channel>:retry:<group>`, which the group also reads |
+| RabbitMQ | durable queue `<prefix><channel>.<group>.retry.<ms>` with `x-message-ttl` that dead-letters back into the group's queue (no plugin) |
+| Kafka | topic `<channel>.<group>.retry-<ms>ms`, read by the consumer group `<group>.retry` (paused until the due time) |
+
+Validation at start-up (`PSO_DISPATCH_RETRY`): `mode` must be `inline` or `delayed`, every delay between `100ms` and `7d`, and at most 10 distinct delays in delayed mode. The names are identical in every PSO runtime, so a consumer group can move between runtimes. Keep instance clocks in sync: skew only shifts when a retry runs.
 
 ## Start-up validation
 

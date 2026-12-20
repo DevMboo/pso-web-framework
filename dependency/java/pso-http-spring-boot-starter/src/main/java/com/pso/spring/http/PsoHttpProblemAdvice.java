@@ -48,6 +48,8 @@ public class PsoHttpProblemAdvice {
             case POLICY -> "upstream_policy";
             case TIMEOUT -> "upstream_timeout";
             case CONNECT -> "upstream_unavailable";
+            case CREDENTIALS -> "upstream_unavailable";
+            case CIRCUIT_OPEN -> "upstream_unavailable";
             case RESPONSE_TOO_LARGE -> "upstream_response_too_large";
             case TLS -> "upstream_tls";
             case REMOTE_CLIENT_ERROR -> "upstream_rejected";
@@ -65,6 +67,9 @@ public class PsoHttpProblemAdvice {
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.parseMediaType(Problems.CONTENT_TYPE));
         h.setCacheControl("no-store");
+        if (e.retryAfterSeconds() != null) {
+            h.set(HttpHeaders.RETRY_AFTER, String.valueOf(e.retryAfterSeconds())); // the circuit of that service is open: when to try again
+        }
         return ResponseEntity.status(Problems.statusOf(body)).headers(h).body(body);
     }
 }

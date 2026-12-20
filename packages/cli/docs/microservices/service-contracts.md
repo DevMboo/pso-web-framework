@@ -62,7 +62,7 @@ and exit with code 1. Regenerating with `--force` rewrites the copy you changed 
 
 ## What contracts do not cover
 
-Contracts describe **operations**, not payload schemas. Payloads are defined by the Spring DTOs (with Jakarta Validation) and, when the gateway answers a request itself, by `@Dto` classes ([DTO validation](/orchestrator/dto-validation)). The two are not cross-checked against the contract in this version, so a payload change needs its own review.
+A contract may also describe its payloads: named `schemas` and, per operation, `request`, `response` and `query` types. `pso validate` checks their shape (`PSO_CONTRACT_SCHEMA`) and `pso make:client <service>` generates typed clients from them ([generated clients](/microservices/service-to-service#generated-clients)). The schemas are not cross-checked against the Spring DTOs (with Jakarta Validation) or the gateway's `@Dto` classes ([DTO validation](/orchestrator/dto-validation)), and answers are not validated against them at run time, so a payload change still needs its own review: change the DTOs, the schemas (both copies) and regenerate the clients together.
 
 ## Common mistakes
 

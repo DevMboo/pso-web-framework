@@ -13,6 +13,11 @@ import org.springframework.core.env.MapPropertySource;
  * {@code management.otlp.*} property always wins). Nothing is exported unless an endpoint is configured: without
  * {@code OTEL_EXPORTER_OTLP_ENDPOINT} both OTLP exporters are switched OFF (Boot would otherwise push to localhost:4318 by default).
  * Tracing itself stays on, so W3C {@code traceparent} is still propagated and trace ids still appear in logs.
+ *
+ * <p>Logs are exported only on request: {@code PSO_OTEL_LOGS=true} with an endpoint maps {@code management.otlp.logging.endpoint}
+ * ({@code <endpoint>/v1/logs}) and its headers; otherwise {@code management.otlp.logging.export.enabled=false}, so Boot creates no log
+ * exporter and PSO installs no Logback bridge ({@link PsoOtelLogsAutoConfiguration}). Any other value than true / false / empty stops
+ * start-up.
  */
 public class PsoObservabilityEnvironment implements EnvironmentPostProcessor, Ordered {
 
@@ -25,6 +30,7 @@ public class PsoObservabilityEnvironment implements EnvironmentPostProcessor, Or
         }
         Map<String, Object> p = new LinkedHashMap<>();
         String endpoint = trim(env.getProperty("OTEL_EXPORTER_OTLP_ENDPOINT"));
+        boolean logs = logsRequested(env.getProperty("PSO_OTEL_LOGS"));
         String service = env.getProperty("OTEL_SERVICE_NAME", env.getProperty("pso.service.name", env.getProperty("spring.application.name", "service")));
         p.put("management.opentelemetry.resource-attributes.service.name", service);
         p.put("management.opentelemetry.resource-attributes.service.namespace", "pso");
@@ -32,12 +38,17 @@ public class PsoObservabilityEnvironment implements EnvironmentPostProcessor, Or
         if (endpoint == null) {
             p.put("management.otlp.metrics.export.enabled", "false");
             p.put("management.otlp.tracing.export.enabled", "false");
+            p.put("management.otlp.logging.export.enabled", "false");
         } else {
             validate(endpoint, env);
             p.put("management.otlp.metrics.export.enabled", "true");
             p.put("management.otlp.metrics.export.url", endpoint + "/v1/metrics");
             p.put("management.otlp.tracing.export.enabled", "true");
             p.put("management.otlp.tracing.endpoint", endpoint + "/v1/traces");
+            p.put("management.otlp.logging.export.enabled", String.valueOf(logs));
+            if (logs) {
+                p.put("management.otlp.logging.endpoint", endpoint + "/v1/logs");
+            }
             String interval = env.getProperty("PSO_OTEL_EXPORT_INTERVAL_MS");
             if (interval != null && interval.matches("\\d{3,6}")) {
                 p.put("management.otlp.metrics.export.step", "PT" + Math.max(1, Integer.parseInt(interval) / 1000) + "S");
@@ -51,10 +62,25 @@ public class PsoObservabilityEnvironment implements EnvironmentPostProcessor, Or
                     }
                     p.put("management.otlp.metrics.export.headers." + name, part.substring(i + 1).trim());
                     p.put("management.otlp.tracing.headers." + name, part.substring(i + 1).trim());
+                    if (logs) {
+                        p.put("management.otlp.logging.headers." + name, part.substring(i + 1).trim());
+                    }
                 }
             }
         }
         env.getPropertySources().addLast(new MapPropertySource(SOURCE, p));
+    }
+
+    /** PSO_OTEL_LOGS: true or false (empty = false); anything else is a configuration error, as for the other OTEL settings. */
+    static boolean logsRequested(String value) {
+        String v = value == null ? "" : value.trim().toLowerCase(java.util.Locale.ROOT);
+        if (v.isEmpty() || v.equals("false")) {
+            return false;
+        }
+        if (v.equals("true")) {
+            return true;
+        }
+        throw new IllegalStateException("PSO_OTEL_LOGS must be true or false");
     }
 
     private static String trim(String s) {

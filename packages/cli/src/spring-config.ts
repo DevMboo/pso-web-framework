@@ -30,11 +30,15 @@ export const PSO_SCHEMA: Record<string, unknown> = {
       services: {
         "*": {
           "base-url": 1, "connect-timeout": 1, "read-timeout": 1, "max-response-size": 1, "forward-bearer": 1, audience: 1, "allow-insecure-http": 1,
-          retry: { "max-attempts": 1, backoff: 1, "retry-non-idempotent": 1 },
+          retry: { "max-attempts": 1, backoff: 1, "max-backoff": 1, deadline: 1, "retry-non-idempotent": 1 },
+          "circuit-breaker": { enabled: 1, "failure-threshold": 1, "open-duration": 1, "half-open-probes": 1 },
+          auth: { mode: 1, scope: 1, audience: 1, resource: 1 }, // OAuth client credentials / token exchange per upstream
           // PEM files (ca-file, cert-file + key-file: what the orchestrator and `pso tls:init` use) or key stores (trust-store, key-store)
           tls: { "ca-file": 1, "cert-file": 1, "key-file": 1, "key-password": 1, "trust-store": 1, "trust-store-password": 1, "trust-store-type": 1, "key-store": 1, "key-store-password": 1, "key-store-type": 1, "server-name": 1 },
         },
       },
+      // the OAuth 2.0 client (client credentials, RFC 8693 token exchange); client-secret takes a placeholder only
+      oauth: { "token-uri": 1, "client-id": 1, "client-secret": 1, "client-secret-file": 1, "auth-method": 1, timeout: 1, "refresh-skew": 1, "cache-max-entries": 1, "ca-file": 1, "private-hosts": 1 },
     },
   },
   limits: {
@@ -44,8 +48,8 @@ export const PSO_SCHEMA: Record<string, unknown> = {
   dispatch: {
     enabled: 1, provider: 1, "max-message-size": 1, // provider "memory" (pso-dispatch-test) belongs to the test profile only: SPR015
     consumer: { concurrency: 1, "batch-size": 1 },
-    retry: { enabled: 1, "max-attempts": 1, "initial-delay": 1, "max-delay": 1, multiplier: 1 },
-    "dead-letter": { enabled: 1 }, observability: { enabled: 1 }, idempotency: { retention: 1, lease: 1 },
+    retry: { enabled: 1, "max-attempts": 1, "initial-delay": 1, "max-delay": 1, multiplier: 1, mode: 1, delays: 1 }, // mode inline|delayed (DelayedRetry)
+    "dead-letter": { enabled: 1 }, observability: { enabled: 1, "backlog-interval": 1, "backlog-timeout": 1 }, idempotency: { retention: 1, lease: 1 },
     redis: { url: 1, "max-length": 1, "min-idle": 1, block: 1, "stream-creation": 1 },
     rabbitmq: { url: 1, "exchange-prefix": 1 },
     kafka: { "bootstrap-servers": 1, "client-id": 1, "topic-creation": 1, partitions: 1, "replication-factor": 1, ssl: 1, sasl: { mechanism: 1, username: 1, password: 1 } },

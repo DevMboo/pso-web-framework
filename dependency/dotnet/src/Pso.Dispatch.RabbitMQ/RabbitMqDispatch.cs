@@ -9,7 +9,7 @@ namespace Pso.Dispatch.RabbitMQ;
 /// queue <c>pso.&lt;channel&gt;.&lt;group&gt;</c> per group bound with <c>#</c>, persistent messages with publisher confirms and <c>mandatory</c>,
 /// manual acknowledgements, prefetch = concurrency, a durable <c>&lt;channel&gt;.dlq</c> exchange and queue; a failed message goes back after a pause.
 /// </summary>
-public sealed class RabbitMqAdapter(string url, string exchangePrefix = "pso.") : IDispatchAdapter
+public sealed class RabbitMqAdapter(string url, string exchangePrefix = "pso.") : IDispatchAdapter, IDelayedRetryAdapter, IDispatchBacklogProbe
 {
     public const string Ack = "publisher confirm for a persistent message routed to a durable queue";
     private IConnection? _conn;
@@ -78,6 +78,11 @@ public sealed class RabbitMqAdapter(string url, string exchangePrefix = "pso.") 
         await ch.QueueBindAsync(queue, Ex(s.Channel), "#", cancellationToken: ct);
         await _pubLock.WaitAsync(ct);
         try { await DeclareDlq($"{s.Channel}.dlq", ct); } finally { _pubLock.Release(); }
+        // delayed redelivery without a plugin: one durable queue per delay tier whose TTL dead-letters into this group's queue only
+        var delayed = s.RetryTiers is { Count: > 0 };
+        foreach (var ms in s.RetryTiers ?? [])
+            await ch.QueueDeclareAsync(DispatchRetry.RabbitMqRetryQueue(exchangePrefix, s.Channel, s.Group, ms), durable: true, exclusive: false, autoDelete: false,
+                arguments: new Dictionary<string, object?> { ["x-message-ttl"] = ms, ["x-dead-letter-exchange"] = "", ["x-dead-letter-routing-key"] = queue }, cancellationToken: ct);
         var inFlight = 0;
         var consumer = new AsyncEventingBasicConsumer(ch);
         consumer.ReceivedAsync += async (_, ea) =>
@@ -85,14 +90,27 @@ public sealed class RabbitMqAdapter(string url, string exchangePrefix = "pso.") 
             Interlocked.Increment(ref inFlight);
             var headers = (ea.BasicProperties.Headers ?? new Dictionary<string, object?>()).ToDictionary(kv => kv.Key, kv => kv.Value is byte[] b ? System.Text.Encoding.UTF8.GetString(b) : kv.Value?.ToString() ?? "");
             var tag = ea.DeliveryTag;
-            var d = new Delivery(s.Channel, ea.Body.ToArray(), headers,
+            var body = ea.Body.ToArray();
+            var messageId = ea.BasicProperties.MessageId;
+            var contentType = ea.BasicProperties.ContentType ?? "application/json";
+            var d = new Delivery(s.Channel, body, headers,
                 async () => { try { await ch.BasicAckAsync(tag, false); } finally { Interlocked.Decrement(ref inFlight); } },
                 async () =>
                 {
                     Interlocked.Decrement(ref inFlight);
                     await Task.Delay(1000); // never an immediate requeue loop
                     try { await ch.BasicNackAsync(tag, false, true); } catch (Exception) { /* channel closed: the broker requeues unacknowledged messages */ }
-                });
+                },
+                delayed ? async (delayMs, retryHeaders) =>
+                {
+                    // confirmed publish into the tier queue (default exchange), then the original is acknowledged
+                    var props = new BasicProperties { Persistent = true, ContentType = contentType, MessageId = messageId, Headers = retryHeaders.ToDictionary(kv => kv.Key, kv => (object?)kv.Value) };
+                    await _pubLock.WaitAsync();
+                    try { await _pub!.BasicPublishAsync("", DispatchRetry.RabbitMqRetryQueue(exchangePrefix, s.Channel, s.Group, delayMs), mandatory: true, props, body); }
+                    catch (PublishException ex) when (ex.IsReturn) { throw new DispatchException("PSO_DISPATCH_UNROUTABLE", $"the retry queue of {delayMs}ms is not declared", ex); }
+                    finally { _pubLock.Release(); }
+                    try { await ch.BasicAckAsync(tag, false); } finally { Interlocked.Decrement(ref inFlight); }
+                } : null);
             try { await s.OnMessage(d); } catch { await d.Nack(); }
         };
         var consumerTag = await ch.BasicConsumeAsync(queue, autoAck: false, consumer, ct);
@@ -104,6 +122,34 @@ public sealed class RabbitMqAdapter(string url, string exchangePrefix = "pso.") 
             try { await ch.CloseAsync(); } catch (Exception) { /* already closed */ }
         });
     }
+
+    private IChannel? _probe;
+    private readonly SemaphoreSlim _probeLock = new(1, 1);
+
+    /// <summary>Ready messages of a queue (passive declare) on a channel used only by the backlog sampler: a failed passive declare closes
+    /// its channel, never the publisher's or a consumer's.</summary>
+    private async Task<long> QueueDepth(string queue, CancellationToken ct)
+    {
+        if (_conn is not { IsOpen: true }) throw new DispatchException("PSO_DISPATCH_NOT_CONNECTED", "RabbitMQ adapter is not connected");
+        await _probeLock.WaitAsync(ct);
+        try
+        {
+            if (_probe is not { IsOpen: true })
+            {
+                try { if (_probe is not null) await _probe.DisposeAsync(); } catch (Exception) { /* already closed */ }
+                _probe = await _conn.CreateChannelAsync(cancellationToken: ct);
+            }
+            return (await _probe.QueueDeclarePassiveAsync(queue, ct)).MessageCount;
+        }
+        finally { _probeLock.Release(); }
+    }
+
+    /// <summary>Backlog probe (Dispatch/Backlog.cs): the ready messages of the group's queue (delivered but unacknowledged ones are not counted by AMQP).</summary>
+    public async Task<ConsumerBacklogReading> ConsumerBacklogAsync(string channel, string group, CancellationToken ct) =>
+        new(await QueueDepth($"{Ex(channel)}.{group}", ct), null);
+
+    /// <summary>Backlog probe: the ready messages of the dead-letter queue (declared by every consumer of the channel).</summary>
+    public Task<long> DeadLetterDepthAsync(string deadLetterChannel, CancellationToken ct) => QueueDepth(Ex(deadLetterChannel), ct);
 
     public Task<DispatchHealth> HealthAsync(CancellationToken ct) =>
         Task.FromResult(_conn is { IsOpen: true } ? new DispatchHealth(true, "connection open") : new DispatchHealth(false, _conn is null ? "not connected" : "connection lost; reconnecting"));

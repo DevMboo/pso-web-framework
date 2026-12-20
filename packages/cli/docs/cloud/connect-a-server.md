@@ -52,6 +52,17 @@ OK   agent-identity  SHA256:Zx9... verified by challenge-response and pinned
 OK   session         authenticated as ana@pso-studio (role superadmin, environment production)
 ```
 
+## A Kubernetes namespace instead of a server
+
+The same command registers a namespace of a cluster you already have. PSO stores the context and namespace names only; kubectl authenticates with the context's own credentials and PSO never reads or writes your kubeconfig:
+
+```bash
+pso connection:add prod --provider kubernetes --context my-cluster --namespace shop [--kubeconfig <file>]
+pso connection:test prod      # kubectl, context, API server, namespace, every permission (kubectl auth can-i), privilege level, trust store
+```
+
+SSH options (`--host`, `--user`, `--key`...) are refused for such a connection, and the agent commands do not apply to it. See [Deploy to Kubernetes](/cloud/kubernetes).
+
 ## What can go wrong
 
 - *"No protected credential store is available"*: PSO refuses to store a password in plain text. On Linux install `libsecret-tools` with a running keyring, or set `PSO_CREDENTIAL_PROVIDER=encrypted-file` with `PSO_CREDENTIAL_PASSPHRASE` or `PSO_CREDENTIAL_KEYFILE`.

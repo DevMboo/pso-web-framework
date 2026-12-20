@@ -66,9 +66,9 @@ The orchestrator has request and upstream metrics, W3C trace propagation and an 
 
 | Runtime | State from | Counters from |
 |---|---|---|
-| orchestrator | `GET /health/ready` (`checks.dispatch`) | `GET /_pso/telemetry`, with the service's own `PSO_DIAGNOSTICS_TOKEN` in the environment |
+| orchestrator | `GET /health/ready` (`checks.dispatch`) | `GET /_pso/telemetry`, with the service's own `PSO_DIAGNOSTICS_TOKEN` in the environment (counters, consumer lag and dead-letter depth) |
 | Spring Boot | `GET /actuator/health/dispatch` (the `dispatch` health component) | not over HTTP: Micrometer meters `pso.dispatch.*`, exported through OpenTelemetry |
-| ASP.NET Core, FastAPI, Django | `GET /health/ready` (`checks.dispatch`) | `GET /metrics` (`pso_dispatch_*_total`) |
+| ASP.NET Core, FastAPI, Django | `GET /health/ready` (`checks.dispatch`) | `GET /metrics` (`pso_dispatch_*_total`; ASP.NET Core and FastAPI also the `pso_dispatch_consumer_lag` / `pso_dispatch_dead_letter_depth` gauges) |
 | Laravel | not over HTTP: the web process holds no broker connection, the dispatch worker does | - |
 
 ```text evidence="expected"
@@ -79,14 +79,16 @@ DOWN         orders (spring-boot, redis): the adapter reports the broker unreach
              counters: Spring exports the counters as Micrometer meters (pso.dispatch.*) through OpenTelemetry, not over HTTP
 UNREACHABLE  billing (fastapi, redis): no answer on 127.0.0.1:8083/health/ready (ECONNREFUSED); is the service running?
 
-Consumer lag and dead-letter depth are not reported: the runtimes do not export them.
+Consumer lag and dead-letter depth are what the service last read from its broker (lag: not yet received by the group; dead-letter depth: messages held in <channel>.dlq). Spring services export them as metrics only.
 ```
+
+With the token, an orchestrator's row also lists `lag <n>  <channel> / <group>` (with `pending <n>` on Redis) and `dead-letter depth <n>  <channel>.dlq` from its last broker sample, or why there is none (sampling off, first sample pending); a native service's row lists the same from its `/metrics` gauges.
 
 The exit code is `1` when a service is `DOWN` or unreachable, `0` otherwise. `NOT-EXPOSED` (a Spring service whose starter predates the `dispatch` component, or `management.health.dispatch.enabled=false`; a Laravel service) and `DISABLED` are reported, never counted as healthy or failed. A value a service does not report is shown as `-`, never as `0`. The command reads services on this machine, at the addresses `pso services:health` uses.
 
 In Spring the `dispatch` component is part of `/actuator/health`, like the dispatch check of the other runtimes' readiness: a service whose broker is unreachable reports `DOWN`. Switch it off with `management.health.dispatch.enabled=false`.
 
-OTLP logs export, sampling policies beyond the sampling probability setting, consumer lag and dead-letter depth: see [Runtime telemetry](/devops/observability).
+OTLP logs export (opt-in, `PSO_OTEL_LOGS=true`), consumer lag and dead-letter depth: see [Runtime telemetry](/devops/observability). Sampling policies beyond the sampling probability setting are not implemented.
 
 ## A minimal production setup
 

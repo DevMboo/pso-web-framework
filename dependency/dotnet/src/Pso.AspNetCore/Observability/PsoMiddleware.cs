@@ -91,8 +91,28 @@ public sealed class PsoMetrics(IOptions<PsoSettings> settings)
         }
         foreach (var (k, v) in (Extra?.Invoke() ?? new Dictionary<string, double>()).OrderBy(x => x.Key, StringComparer.Ordinal))
             sb.Append(k).Append(Labels()).Append(' ').Append(v.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        foreach (var source in _gauges.ToArray())
+            foreach (var (n, ls, v) in source().OrderBy(x => x.Name, StringComparer.Ordinal))
+                sb.Append(n).Append(Labels(ls)).Append(' ').Append(v.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        foreach (var (name, source) in _typed.ToArray())
+        {
+            var series = source().ToList();
+            if (series.Count == 0) continue; // nothing known: no series at all, never a zero
+            sb.Append("# TYPE ").Append(name).Append(" gauge\n");
+            foreach (var (ls, v) in series) sb.Append(name).Append(Labels(ls)).Append(' ').Append(v.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        }
         return sb.ToString();
     }
+
+    private readonly ConcurrentQueue<(string Name, Func<IEnumerable<((string K, string V)[] Labels, double Value)>> Source)> _typed = new();
+
+    /// <summary>A gauge family read at each scrape, printed with its <c># TYPE</c> line (e.g. the Dispatch backlog); no series when the source yields none.</summary>
+    public void AddTypedGauges(string name, Func<IEnumerable<((string K, string V)[] Labels, double Value)>> source) => _typed.Enqueue((name, source));
+
+    private readonly ConcurrentQueue<Func<IEnumerable<(string Name, (string K, string V)[] Labels, double Value)>>> _gauges = new();
+
+    /// <summary>Adds values read at each scrape (e.g. the upstream circuit states), labelled like the counters.</summary>
+    public void AddGauges(Func<IEnumerable<(string Name, (string K, string V)[] Labels, double Value)>> source) => _gauges.Enqueue(source);
 }
 
 /// <summary>Draining during graceful shutdown: new requests are refused (503 server_busy) while the ones in flight finish.</summary>

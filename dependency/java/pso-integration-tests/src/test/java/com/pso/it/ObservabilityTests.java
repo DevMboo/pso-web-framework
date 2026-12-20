@@ -75,6 +75,7 @@ class ObservabilityTests {
         try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(TestApp.class).properties(props().toArray(new String[0])).run()) {
             assertThat(ctx.getEnvironment().getProperty("management.otlp.metrics.export.enabled")).isEqualTo("false");
             assertThat(ctx.getEnvironment().getProperty("management.otlp.tracing.export.enabled")).isEqualTo("false");
+            assertThat(ctx.getEnvironment().getProperty("management.otlp.logging.export.enabled")).isEqualTo("false");
             Http.get(port(ctx), "/actuator/health", null);
             Thread.sleep(2500);
             assertThat(collected).as("no endpoint configured: not one byte leaves the process (a collector on the default port would see it)").isEmpty();
@@ -96,9 +97,12 @@ class ObservabilityTests {
             String trace = "4bf92f3577b34da6a3ce929d0e0e4736", callerSpan = "00f067aa0ba902b7";
             var r = Http.send(Http.req(port(ctx), "/obs/trace/call", Base.token()).header("traceparent", "00-" + trace + "-" + callerSpan + "-01").GET());
             assertThat(r.statusCode()).isEqualTo(200);
-            waitFor(() -> collected.stream().anyMatch(h -> h.path().equals("/v1/traces")) && collected.stream().anyMatch(h -> h.path().equals("/v1/metrics")), 30_000);
+            // the first metrics export can happen before the request was recorded (1 s step): wait for one that carries it
+            waitFor(() -> collected.stream().anyMatch(h -> h.path().equals("/v1/traces"))
+                && collected.stream().anyMatch(h -> h.path().equals("/v1/metrics") && h.contains("http.server.requests")), 30_000);
             Hit traces = collected.stream().filter(h -> h.path().equals("/v1/traces")).findFirst().orElseThrow();
-            Hit metrics = collected.stream().filter(h -> h.path().equals("/v1/metrics")).findFirst().orElseThrow();
+            Hit metrics = collected.stream().filter(h -> h.path().equals("/v1/metrics") && h.contains("http.server.requests")).findFirst()
+                .orElseGet(() -> collected.stream().filter(h -> h.path().equals("/v1/metrics")).findFirst().orElseThrow());
             assertThat(traces.contentType()).contains("protobuf");
             assertThat(traces.contains("obs-service")).as("the resource carries the PSO service name").isTrue();
             assertThat(metrics.contains("obs-service")).isTrue();
@@ -121,5 +125,67 @@ class ObservabilityTests {
             .hasStackTraceContaining("must be http:// or https://");
         assertThatThrownBy(() -> new SpringApplicationBuilder(TestApp.class).properties(props("OTEL_EXPORTER_OTLP_ENDPOINT=http://collector.example:4318", "PSO_ENV=production").toArray(new String[0])).run())
             .hasStackTraceContaining("must use https://");
+    }
+
+    static byte[] hex(String h) {
+        byte[] b = new byte[h.length() / 2];
+        for (int i = 0; i < b.length; i++) {
+            b[i] = (byte) Integer.parseInt(h.substring(2 * i, 2 * i + 2), 16);
+        }
+        return b;
+    }
+
+    @Test
+    void logsAreExportedOnlyOnRequestRedactedWithSeverityAndTheTraceIdOfTheRequest() throws Exception {
+        List<Hit> collected = new CopyOnWriteArrayList<>();
+        HttpServer collector = server(collected, null);
+        String endpoint = "http://127.0.0.1:" + collector.getAddress().getPort();
+        try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(TestApp.class).properties(props(
+            "OTEL_EXPORTER_OTLP_ENDPOINT=" + endpoint, "PSO_OTEL_LOGS=true", "OTEL_EXPORTER_OTLP_HEADERS=x-api-key=collector-secret").toArray(new String[0])).run()) {
+            assertThat(ctx.getEnvironment().getProperty("management.otlp.logging.endpoint")).isEqualTo(endpoint + "/v1/logs");
+            String trace = "5bf92f3577b34da6a3ce929d0e0e4737";
+            var r = Http.send(Http.req(port(ctx), "/obs/trace/log", Base.token()).header("traceparent", "00-" + trace + "-00f067aa0ba902b8-01").GET());
+            assertThat(r.statusCode()).isEqualTo(200);
+            waitFor(() -> collected.stream().anyMatch(h -> h.path().equals("/v1/logs") && h.contains("otel-log-probe")), 30_000);
+            Hit logs = collected.stream().filter(h -> h.path().equals("/v1/logs") && h.contains("otel-log-probe")).findFirst().orElseThrow();
+            assertThat(logs.contentType()).contains("protobuf");
+            assertThat(collected.stream().noneMatch(h -> h.contains("hunter2secret") || h.contains("abcdefghijklmnopqrstuvwxyz")))
+                .as("the secrets never leave the process, in any signal").isTrue();
+            var request = io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest.parseFrom(logs.body());
+            var resource = request.getResourceLogs(0).getResource();
+            assertThat(resource.getAttributesList()).anyMatch(a -> a.getKey().equals("service.name") && a.getValue().getStringValue().equals("obs-service"));
+            var record = request.getResourceLogsList().stream().flatMap(rl -> rl.getScopeLogsList().stream()).flatMap(sl -> sl.getLogRecordsList().stream())
+                .filter(lr -> lr.getBody().getStringValue().contains("otel-log-probe")).findFirst().orElseThrow();
+            assertThat(record.getBody().getStringValue()).isEqualTo("otel-log-probe Authorization: Bearer [REDACTED] password=[REDACTED]");
+            assertThat(record.getSeverityNumberValue()).as("WARN = 13 (OpenTelemetry log data model)").isEqualTo(13);
+            assertThat(record.getSeverityText()).isEqualTo("WARN");
+            assertThat(record.getTraceId().toByteArray()).as("the trace id of the request's span").isEqualTo(hex(trace));
+            assertThat(record.getSpanId().size()).isEqualTo(8);
+            assertThat(record.getAttributesList()).as("MDC entries are attributes").anyMatch(a -> a.getKey().equals("probe") && a.getValue().getStringValue().equals("otel-log-mdc"));
+        } finally {
+            collector.stop(0);
+        }
+    }
+
+    @Test
+    void noLogIsExportedUnlessPsoOtelLogsIsTrue() throws Exception {
+        List<Hit> collected = new CopyOnWriteArrayList<>();
+        HttpServer collector = server(collected, null);
+        String endpoint = "http://127.0.0.1:" + collector.getAddress().getPort();
+        try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(TestApp.class).properties(props("OTEL_EXPORTER_OTLP_ENDPOINT=" + endpoint, "PSO_OTEL_LOGS=false").toArray(new String[0])).run()) {
+            assertThat(ctx.getEnvironment().getProperty("management.otlp.logging.export.enabled")).isEqualTo("false");
+            assertThat(ctx.getBeanNamesForType(io.opentelemetry.sdk.logs.export.LogRecordExporter.class)).as("no log exporter exists").isEmpty();
+            assertThat(ctx.getBeanNamesForType(com.pso.spring.observability.PsoOtelLogsAutoConfiguration.class)).as("no Logback bridge is installed").isEmpty();
+            var r = Http.send(Http.req(port(ctx), "/obs/trace/log", Base.token()).header("traceparent", "00-6bf92f3577b34da6a3ce929d0e0e4738-00f067aa0ba902b9-01").GET());
+            assertThat(r.statusCode()).isEqualTo(200);
+            waitFor(() -> collected.stream().anyMatch(h -> h.path().equals("/v1/traces")), 30_000);
+            Thread.sleep(2500);
+            assertThat(collected).as("traces are exported").anyMatch(h -> h.path().equals("/v1/traces"));
+            assertThat(collected).as("but not one log record").noneMatch(h -> h.path().equals("/v1/logs"));
+        } finally {
+            collector.stop(0);
+        }
+        assertThatThrownBy(() -> new SpringApplicationBuilder(TestApp.class).properties(props("OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318", "PSO_OTEL_LOGS=yes").toArray(new String[0])).run())
+            .hasStackTraceContaining("PSO_OTEL_LOGS must be true or false");
     }
 }

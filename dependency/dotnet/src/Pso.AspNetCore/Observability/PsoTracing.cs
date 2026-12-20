@@ -34,8 +34,15 @@ public sealed record TracingSettings(string ServiceName, Uri? Endpoint, string P
             if (i < 1 || !part[..i].All(c => char.IsAsciiLetterOrDigit(c) || c == '-')) { problems.Add("OTEL_EXPORTER_OTLP_HEADERS must look like name=value,name2=value2"); break; }
             headers[part[..i]] = part[(i + 1)..];
         }
-        return new TracingSettings(Get("OTEL_SERVICE_NAME", service), endpoint, protocol, headers, !string.Equals(Get("PSO_OTEL_TRACES", "true"), "false", StringComparison.OrdinalIgnoreCase));
+        var logs = Get("PSO_OTEL_LOGS").Trim().ToLowerInvariant();
+        if (logs is not ("" or "true" or "false")) problems.Add("PSO_OTEL_LOGS must be \"true\" or \"false\"");
+        return new TracingSettings(Get("OTEL_SERVICE_NAME", service), endpoint, protocol, headers, !string.Equals(Get("PSO_OTEL_TRACES", "true"), "false", StringComparison.OrdinalIgnoreCase))
+            { Logs = logs == "true" };
     }
+
+    /// <summary>PSO_OTEL_LOGS=true: the log lines are exported too (to <c>&lt;endpoint&gt;/v1/logs</c>), only when an endpoint is configured.</summary>
+    public bool Logs { get; init; }
+    public bool ExportsLogs => Endpoint is not null && Logs;
 
     public override string ToString() => $"TracingSettings {{ ServiceName = {ServiceName}, Export = {Endpoint is not null && Enabled} }}"; // headers may hold credentials
 }
@@ -53,6 +60,7 @@ public static class PsoTracing
     {
         var t = s.Tracing;
         services.AddOpenTelemetry()
+            .AddPsoLogExport(t) // PSO_OTEL_LOGS=true (PsoLogExport.cs); nothing is registered otherwise
             .ConfigureResource(r => r.AddService(t.ServiceName, serviceNamespace: "pso"))
             .WithTracing(b =>
             {

@@ -20,7 +20,11 @@ use Pso\Dispatch\MemoryIdempotencyStore;
 use Pso\Dispatch\RabbitMqAdapter;
 use Pso\Dispatch\RedisIdempotencyStore;
 use Pso\Dispatch\RedisStreamsAdapter;
+use Pso\Dispatch\BacklogSampler;
+use Pso\Laravel\Console\DispatchBacklogCommand;
 use Pso\Laravel\Console\OutboxFailedCommand;
+use Pso\Observability\LogExport;
+use Pso\Observability\OtlpLogTap;
 use Pso\Laravel\Console\OutboxReplayCommand;
 use Pso\Laravel\Console\ServeCommand;
 use Pso\Laravel\Console\WorkCommand;
@@ -44,7 +48,11 @@ final class PsoServiceProvider extends ServiceProvider
     {
         $this->app->singleton(PsoSettings::class, function () {
             $s = PsoSettings::fromEnvironment(null, str_replace('_', '-', strtolower((string) config('app.name', 'service'))));
-            Tracing::configure(Tracing::settings(array_map('strval', array_filter(getenv(), 'is_string')), $s->service, $s->production()));
+            $env = array_map('strval', array_filter(getenv(), 'is_string'));
+            $otel = Tracing::settings($env, $s->service, $s->production());
+            BacklogSampler::settings($env); // PSO_DISPATCH_BACKLOG_*: a bad value stops the application here too
+            Tracing::configure($otel);
+            LogExport::configure($otel); // PSO_OTEL_LOGS=true with an endpoint; otherwise nothing is installed
             return $s;
         });
         $this->app->singleton(JwtVerifier::class, function ($app) {
@@ -52,7 +60,7 @@ final class PsoServiceProvider extends ServiceProvider
             return new JwtVerifier($jwt, null, TokenChecks::shared($jwt, $app->make('log'))); // shared: a long-running worker keeps its cache
         });
         $this->app->singleton(TokenBuckets::class, fn ($app) => new TokenBuckets(new CacheBucketStore($app->make(CacheFactory::class)->store(config('pso.rate_limit_store')))));
-        $this->app->singleton(ServiceClient::class, fn ($app) => new ServiceClient($app->make(PsoSettings::class)));
+        $this->app->singleton(ServiceClient::class, fn ($app) => new ServiceClient($app->make(PsoSettings::class), null, $app->make('log')));
         $this->app->singleton(Metrics::class, fn ($app) => new Metrics($app->make(CacheFactory::class)->store(config('pso.metrics_store')), $app->make(PsoSettings::class)->service));
         $this->app->singleton(Adapter::class, function ($app): Adapter {
             $d = $app->make(PsoSettings::class)->dispatch;
@@ -84,13 +92,15 @@ final class PsoServiceProvider extends ServiceProvider
         $settings = $this->app->make(PsoSettings::class); // an invalid configuration stops the application here, with every problem listed
         config(['logging.channels.pso' => ['driver' => 'monolog', 'handler' => StreamHandler::class, 'with' => ['stream' => 'php://stderr'],
             'formatter' => $settings->logFormat === 'json' ? PsoJsonFormatter::class : null,
-            'processors' => [['processor' => PsoLogProcessor::class, 'with' => ['service' => $settings->service]]], 'level' => $settings->logLevel]]);
+            'processors' => [['processor' => PsoLogProcessor::class, 'with' => ['service' => $settings->service]]], 'level' => $settings->logLevel]
+            // PSO_OTEL_LOGS=true: the printed lines are exported too, after the same processors (redaction)
+            + (LogExport::enabled() ? ['tap' => [OtlpLogTap::class . ':' . $settings->logLevel]] : [])]);
         $this->loadMigrationsFrom(__DIR__ . '/../../database/migrations');
         Route::get('/health/live', [HealthController::class, 'live'])->name('pso.live');
         Route::get('/health/ready', [HealthController::class, 'ready'])->name('pso.ready');
         Route::get('/metrics', [HealthController::class, 'metrics'])->name('pso.metrics');
         if ($this->app->runningInConsole()) {
-            $this->commands([WorkCommand::class, ServeCommand::class, OutboxFailedCommand::class, OutboxReplayCommand::class]);
+            $this->commands([WorkCommand::class, ServeCommand::class, OutboxFailedCommand::class, OutboxReplayCommand::class, DispatchBacklogCommand::class]);
             $this->publishes([__DIR__ . '/../../config/pso.php' => config_path('pso.php')], 'pso-config');
         }
     }

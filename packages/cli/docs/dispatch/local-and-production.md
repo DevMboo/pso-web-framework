@@ -34,7 +34,7 @@ Tests that need a broker skip with an explicit reason when none is available (`n
 
 ## Known limits
 
-In-process retries and no delayed redelivery; no exactly-once; no TypeScript outbox; no OpenTelemetry or lag in Studio; numeric values such as `1.0` may serialize differently between TypeScript and Java (use integers or strings for identifiers); RabbitMQ refuses publishing to a channel without a bound queue; the Redis group starts at the beginning of the stream; Docker builds of Spring services need the `com.pso` artifacts to be published or installed.
+Retries are in-process unless `retry.mode` is `delayed` (broker-side delayed redelivery, see [Reliability](/dispatch/reliability)); no exactly-once; no TypeScript outbox; no OpenTelemetry or lag in Studio; numeric values such as `1.0` may serialize differently between TypeScript and Java (use integers or strings for identifiers); RabbitMQ refuses publishing to a channel without a bound queue; the Redis group starts at the beginning of the stream; Docker builds of Spring services need the `com.pso` artifacts to be published or installed.
 
 ## A local session, end to end
 

@@ -17,6 +17,7 @@ from aio_pika.exceptions import DeliveryError
 
 from ..errors import DispatchError
 from .adapter import Delivery, Health, PublishResult, Subscription
+from .retry import rabbitmq_retry_queue
 
 ACK = "publisher confirm for a persistent message routed to a durable queue"
 
@@ -46,6 +47,7 @@ class _Handle:
 class RabbitMqAdapter:
     provider = "rabbitmq"
     publish_ack = ACK
+    delayed_retry = True
 
     def __init__(self, url: str, *, exchange_prefix: str = "pso.") -> None:
         self._url = url
@@ -103,8 +105,12 @@ class RabbitMqAdapter:
         ch: AbstractRobustChannel = await self._conn.channel()  # type: ignore[assignment]
         await ch.set_qos(prefetch_count=s.concurrency)
         ex = await self._exchange(ch, s.channel)
-        q = await ch.declare_queue(f"{self._ex(s.channel)}.{s.group}", durable=True)
+        main_queue = f"{self._ex(s.channel)}.{s.group}"
+        q = await ch.declare_queue(main_queue, durable=True)
         await q.bind(ex, "#")
+        for ms in s.retry_tiers:  # delayed redelivery: a TTL queue per tier dead-letters into this group's queue only (no plugin)
+            await ch.declare_queue(rabbitmq_retry_queue(self._prefix, s.channel, s.group, ms), durable=True,
+                                   arguments={"x-message-ttl": int(ms), "x-dead-letter-exchange": "", "x-dead-letter-routing-key": main_queue})
         await self._declare_dlq(f"{s.channel}.dlq")
         h = _Handle(ch)
         h.queue = q
@@ -125,8 +131,17 @@ class RabbitMqAdapter:
                     await m.nack(requeue=True)
                 except Exception:  # noqa: BLE001 - channel closed: the broker requeues unacknowledged messages itself
                     pass
+            async def retry_later(headers: dict[str, str], delay_ms: int) -> None:
+                assert self._pub is not None
+                msg = aio_pika.Message(m.body, delivery_mode=aio_pika.DeliveryMode.PERSISTENT, content_type=m.content_type or "application/json",
+                                       message_id=m.message_id, headers=dict(headers))
+                try:
+                    await self._pub.default_exchange.publish(msg, routing_key=rabbitmq_retry_queue(self._prefix, s.channel, s.group, delay_ms), mandatory=True)
+                except DeliveryError as ex2:
+                    raise DispatchError("PSO_DISPATCH_UNROUTABLE", f"the retry queue of {delay_ms} ms is not declared") from ex2
+                await ack()  # only after the broker confirmed the scheduled copy
             hdrs = {k: (v.decode() if isinstance(v, bytes) else str(v)) for k, v in (m.headers or {}).items()}
-            d = Delivery(s.channel, m.body, hdrs, ack, nack, 2 if m.redelivered else 1)
+            d = Delivery(s.channel, m.body, hdrs, ack, nack, 2 if m.redelivered else 1, retry_later if s.retry_tiers else None)
             try:
                 await s.on_message(d)
             except Exception:  # noqa: BLE001
@@ -134,6 +149,30 @@ class RabbitMqAdapter:
         h.tag = await q.consume(on_message, no_ack=False)
         self._handles.append(h)
         return h
+
+    async def _queue_depth(self, queue: str) -> int:
+        """Ready messages of a queue, by a passive declare on a channel of its own (a failed passive declare closes its channel,
+        never the publisher's or a consumer's)."""
+        if self._conn is None or self._conn.is_closed:
+            raise DispatchError("PSO_DISPATCH_NOT_CONNECTED", "RabbitMQ adapter is not connected")
+        ch = await self._conn.channel()
+        try:
+            q = await ch.declare_queue(queue, passive=True)
+            return int(q.declaration_result.message_count or 0)
+        finally:
+            try:
+                if not ch.is_closed:
+                    await ch.close()
+            except Exception:  # noqa: BLE001 - already closed by the broker
+                pass
+
+    async def consumer_backlog(self, channel: str, group: str) -> tuple[int | None, int | None]:
+        """BacklogProbe (backlog.py): the ready messages of the group's queue (unacknowledged deliveries are not counted by AMQP)."""
+        return await self._queue_depth(f"{self._ex(channel)}.{group}"), None
+
+    async def dead_letter_depth(self, dead_letter_channel: str) -> int:
+        """BacklogProbe: the ready messages of the dead-letter queue (declared by every consumer of the channel)."""
+        return await self._queue_depth(self._ex(dead_letter_channel))
 
     async def health(self) -> Health:
         if self._conn is None:

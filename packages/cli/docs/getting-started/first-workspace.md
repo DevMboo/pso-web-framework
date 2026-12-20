@@ -74,6 +74,7 @@ You never have to write it by hand: `pso create orchestrator gateway` and `pso c
 | `services[].dependsOn` | Start-up order. Cycles and unknown names fail validation. |
 | `services[].health` | Path probed by `pso dev` and `pso services:health`. |
 | `services[].db` | `postgres` when the service owns a database. |
+| `plugins` | Optional. The registered [plugins](/reference/extending): `name`, `path` (inside the workspace), `version` and `integrity`. Written by `pso plugin:add` and `pso plugin:update`, never by hand; a plugin whose files no longer match `integrity` is refused (`PSO_PLUGIN_INTEGRITY`). |
 
 ## 5. Variations
 

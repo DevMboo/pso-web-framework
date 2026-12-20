@@ -1,0 +1,63 @@
+{
+  "description": "Broker-side delayed redelivery (dispatch retry.mode = delayed). Every runtime that implements it reads this file and must reach the same results. Spec: packages/cli/docs/dispatch/reliability.md.",
+  "names": [
+    {
+      "channel": "orders", "group": "billing", "delayMs": 5000, "rabbitmqPrefix": "pso.",
+      "redis": { "delayed": "orders:retry:billing:delayed", "stream": "orders:retry:billing" },
+      "rabbitmq": { "queue": "pso.orders.billing", "retryQueue": "pso.orders.billing.retry.5000", "deadLetterExchange": "", "deadLetterRoutingKey": "pso.orders.billing" },
+      "kafka": { "topic": "orders.billing.retry-5000ms", "consumerGroup": "billing.retry" }
+    },
+    {
+      "channel": "catalog.items", "group": "search-indexer", "delayMs": 250, "rabbitmqPrefix": "acme.",
+      "redis": { "delayed": "catalog.items:retry:search-indexer:delayed", "stream": "catalog.items:retry:search-indexer" },
+      "rabbitmq": { "queue": "acme.catalog.items.search-indexer", "retryQueue": "acme.catalog.items.search-indexer.retry.250", "deadLetterExchange": "", "deadLetterRoutingKey": "acme.catalog.items.search-indexer" },
+      "kafka": { "topic": "catalog.items.search-indexer.retry-250ms", "consumerGroup": "search-indexer.retry" }
+    }
+  ],
+  "schedules": [
+    { "name": "backoff defaults", "retry": { "enabled": true, "maxAttempts": 3, "initialDelayMs": 1000, "maxDelayMs": 30000, "multiplier": 2 }, "delaysAfterAttempt": [1000, 2000], "tiers": [1000, 2000] },
+    { "name": "explicit delays, last one repeats", "retry": { "enabled": true, "maxAttempts": 5, "initialDelayMs": 1000, "maxDelayMs": 30000, "multiplier": 2, "delays": ["5s", "30s"] }, "delaysAfterAttempt": [5000, 30000, 30000, 30000], "tiers": [5000, 30000] },
+    { "name": "backoff capped by maxDelay", "retry": { "enabled": true, "maxAttempts": 6, "initialDelayMs": 1000, "maxDelayMs": 4000, "multiplier": 2 }, "delaysAfterAttempt": [1000, 2000, 4000, 4000, 4000], "tiers": [1000, 2000, 4000] },
+    { "name": "fractional multiplier", "retry": { "enabled": true, "maxAttempts": 4, "initialDelayMs": 1500, "maxDelayMs": 10000, "multiplier": 1.5 }, "delaysAfterAttempt": [1500, 2250, 3375], "tiers": [1500, 2250, 3375] },
+    { "name": "explicit delays not ascending", "retry": { "enabled": true, "maxAttempts": 4, "initialDelayMs": 1000, "maxDelayMs": 30000, "multiplier": 2, "delays": ["1m", "10s", "1m"] }, "delaysAfterAttempt": [60000, 10000, 60000], "tiers": [10000, 60000] },
+    { "name": "one attempt: nothing is scheduled", "retry": { "enabled": true, "maxAttempts": 1, "initialDelayMs": 1000, "maxDelayMs": 30000, "multiplier": 2 }, "delaysAfterAttempt": [], "tiers": [] },
+    { "name": "retry disabled: nothing is scheduled", "retry": { "enabled": false, "maxAttempts": 3, "initialDelayMs": 1000, "maxDelayMs": 30000, "multiplier": 2 }, "delaysAfterAttempt": [], "tiers": [] }
+  ],
+  "attempts": [
+    { "group": "billing", "maxAttempts": 3, "headers": {}, "attempt": 1 },
+    { "group": "billing", "maxAttempts": 3, "headers": { "x-pso-attempt": "2", "x-pso-group": "billing" }, "attempt": 2 },
+    { "group": "billing", "maxAttempts": 3, "headers": { "x-pso-attempt": "3", "x-pso-group": "billing" }, "attempt": 3 },
+    { "group": "billing", "maxAttempts": 3, "headers": { "x-pso-attempt": "5", "x-pso-group": "billing" }, "attempt": 3, "note": "maxAttempts was lowered: one final attempt" },
+    { "group": "billing", "maxAttempts": 3, "headers": { "x-pso-attempt": "2", "x-pso-group": "shipping" }, "attempt": 1, "note": "scheduled for another group" },
+    { "group": "billing", "maxAttempts": 3, "headers": { "x-pso-attempt": "2" }, "attempt": 1 },
+    { "group": "billing", "maxAttempts": 3, "headers": { "x-pso-attempt": "1", "x-pso-group": "billing" }, "attempt": 1 },
+    { "group": "billing", "maxAttempts": 3, "headers": { "x-pso-attempt": "0", "x-pso-group": "billing" }, "attempt": 1 },
+    { "group": "billing", "maxAttempts": 3, "headers": { "x-pso-attempt": "-2", "x-pso-group": "billing" }, "attempt": 1 },
+    { "group": "billing", "maxAttempts": 3, "headers": { "x-pso-attempt": "2.5", "x-pso-group": "billing" }, "attempt": 1 },
+    { "group": "billing", "maxAttempts": 3, "headers": { "x-pso-attempt": "two", "x-pso-group": "billing" }, "attempt": 1 },
+    { "group": "billing", "maxAttempts": 3, "headers": { "x-pso-attempts": "3", "x-pso-group": "billing" }, "attempt": 1, "note": "x-pso-attempts is the dead-letter header, not a retry" }
+  ],
+  "retryHeaders": [
+    {
+      "channel": "orders", "group": "billing", "nextAttempt": 3, "nowMs": 1000000, "delayMs": 2000,
+      "original": { "x-pso-signature": "v1=abc", "x-pso-attempt": "2", "x-pso-retry-due": "999000", "x-pso-group": "billing", "x-pso-original-channel": "orders", "x-death": "[...]", "x-first-death-queue": "pso.orders.billing.retry.1000", "x-last-death-reason": "expired", "trace-note": "kept" },
+      "scheduled": { "x-pso-signature": "v1=abc", "trace-note": "kept", "x-pso-attempt": "3", "x-pso-retry-due": "1002000", "x-pso-group": "billing", "x-pso-original-channel": "orders" }
+    }
+  ],
+  "config": {
+    "valid": [
+      { "mode": "inline" },
+      { "mode": "delayed" },
+      { "mode": "delayed", "delays": ["100ms"] },
+      { "mode": "delayed", "delays": ["168h"] },
+      { "mode": "delayed", "delays": ["5s", "30s", "5m", "1h"] }
+    ],
+    "invalid": [
+      { "mode": "later", "reason": "unknown mode" },
+      { "mode": "delayed", "delays": ["50ms"], "reason": "below 100ms" },
+      { "mode": "delayed", "delays": ["169h"], "reason": "above 7 days" },
+      { "mode": "delayed", "delays": ["5 seconds"], "reason": "not a duration" },
+      { "mode": "delayed", "maxAttempts": 12, "delays": ["1s", "2s", "3s", "4s", "5s", "6s", "7s", "8s", "9s", "10s", "11s"], "reason": "more than 10 tiers" }
+    ]
+  }
+}

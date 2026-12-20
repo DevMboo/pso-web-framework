@@ -21,6 +21,7 @@ final class Dispatcher
     /** @var array<string, int> */
     public array $metrics = ['published' => 0, 'publishFailed' => 0, 'consumed' => 0, 'failed' => 0, 'retried' => 0, 'deadLettered' => 0, 'dropped' => 0, 'duplicates' => 0, 'poison' => 0, 'untrusted' => 0, 'unverified' => 0, 'contended' => 0, 'leaseLost' => 0];
     private bool $stopping = false;
+    private ?RetryPolicy $retryPolicy = null;
     /** @var callable(int): void */
     private $sleepMs;
 
@@ -127,6 +128,12 @@ final class Dispatcher
         return $r;
     }
 
+    /** retryMode / retryDelays beside the back-off settings; an invalid one throws PSO_DISPATCH_RETRY. */
+    public function retryPolicy(): RetryPolicy
+    {
+        return $this->retryPolicy ??= RetryPolicy::fromSettings($this->settings);
+    }
+
     public function stop(): void
     {
         $this->stopping = true;
@@ -146,10 +153,15 @@ final class Dispatcher
             $channel = $this->registry->get($h['type'])->channel;
             $groups["{$channel}\0{$h['group']}"][] = $h;
         }
+        $retry = $this->retryPolicy();
+        if ($groups && $retry->delayed() && !$this->adapter instanceof DelayedRetry) {
+            throw new DispatchException('PSO_DISPATCH_RETRY_MODE', "the {$this->adapter->provider()} transport cannot schedule delayed retries: use retry mode \"inline\"");
+        }
+        $tiers = $retry->delayed() ? $retry->tiers() : [];
         $subs = [];
         foreach ($groups as $k => $hs) {
             [$channel, $group] = explode("\0", $k);
-            $subs[] = new Subscription($channel, $group, fn (Delivery $d) => $this->process($d, $group, $hs));
+            $subs[] = new Subscription($channel, $group, fn (Delivery $d) => $this->process($d, $group, $hs), $tiers);
         }
         $this->adapter->consume($subs, function () use ($tick): bool {
             if ($tick !== null) {
@@ -224,6 +236,9 @@ final class Dispatcher
             return;
         }
         $max = max(1, (int) $this->settings['maxAttempts']);
+        $retry = $this->retryPolicy();
+        $first = RetryPolicy::attemptOf($d->headers, $group, $max); // a scheduled redelivery carries its attempt number
+        $limit = $retry->delayed() ? $first : $max; // delayed: the handler runs once per delivery, the broker schedules the next attempt
         $delay = (float) $this->settings['initialDelayMs'];
         $last = 'error';
         $started = microtime(true);
@@ -231,7 +246,7 @@ final class Dispatcher
         $span = Tracing::consumer($env->type, $d->channel, $group, $env->id, $env->traceparent, $env->tracestate);
         Correlation::begin($env->correlationId, $span->traceparent());
         try {
-            for ($attempt = 1; $attempt <= $max && !$this->stopping; $attempt++) {
+            for ($attempt = $first; $attempt <= $limit && !$this->stopping; $attempt++) {
                 try {
                     foreach ($mine as $h) {
                         ($h['invoke'])($env->payload, new ConsumeContext($env, $attempt, $group, $verified));
@@ -240,7 +255,7 @@ final class Dispatcher
                     $last = (new \ReflectionClass($e))->getShortName();
                     $this->metrics['failed']++;
                     $this->log?->warning('consumer failed', ['event' => $env->type, 'id' => $env->id, 'attempt' => $attempt, 'error' => $last]);
-                    if ($attempt < $max) {
+                    if ($attempt < $limit) {
                         $this->metrics['retried']++;
                         $this->idempotency->renew($key, $owner, $lease); // PHP handlers run synchronously: the lease is renewed between attempts
                         ($this->sleepMs)((int) $delay);
@@ -265,12 +280,33 @@ final class Dispatcher
                 ($d->nack)();
                 return;
             }
+            if ($retry->delayed() && $retry->enabled && $first < $max) {
+                $this->scheduleRetry($d, $group, $env, $first, $retry->delayFor($first));
+                return;
+            }
             $span->end(null, null, true);
             $this->deadLetter($d, $group, $max, "handler-failed:{$last}");
         } finally {
             $span->end();
             Correlation::end();
             Tracing::flush(); // a worker exports as it goes: there is no background thread in PHP
+        }
+    }
+
+    /** retryMode "delayed": the next attempt goes to the broker's delay topology; if that fails the message stays unacknowledged (same attempt). */
+    private function scheduleRetry(Delivery $d, string $group, Envelope $env, int $attempt, int $delayMs): void
+    {
+        $this->metrics['retried']++;
+        $headers = RetryPolicy::retryHeaders($d->headers, $d->channel, $group, $attempt + 1, (int) floor(microtime(true) * 1000), $delayMs);
+        try {
+            if ($d->retryLater === null) {
+                throw new DispatchException('PSO_DISPATCH_RETRY_MODE', 'the delivery cannot be scheduled for a delayed retry');
+            }
+            ($d->retryLater)($headers, $delayMs);
+        } catch (\Throwable $e) {
+            $this->log?->error('scheduling the delayed retry failed; the message stays unacknowledged', ['event' => $env->type, 'id' => $env->id, 'attempt' => $attempt,
+                'error' => (new \ReflectionClass($e))->getShortName()]);
+            ($d->nack)();
         }
     }
 

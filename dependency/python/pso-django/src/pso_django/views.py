@@ -35,6 +35,7 @@ def ready(request: HttpRequest) -> JsonResponse:
 
 
 def metrics(request: HttpRequest) -> HttpResponse:
+    # no consumer lag / dead-letter depth here: a web process holds no broker connection (pso_worker consumes, and has no HTTP endpoint)
     return HttpResponse(service().metrics.render(), content_type="text/plain; version=0.0.4")
 
 

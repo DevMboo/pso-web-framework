@@ -25,7 +25,7 @@ use Pso\Settings\ConfigurationException;
  *
  * The configuration every PSO runtime reads: OTEL_EXPORTER_OTLP_ENDPOINT turns export on (spans go to <endpoint>/v1/traces); without it spans
  * are still created and propagated (log lines carry their trace id) and nothing is sent. OTEL_EXPORTER_OTLP_PROTOCOL http/protobuf (default)
- * or http/json, OTEL_EXPORTER_OTLP_HEADERS, OTEL_SERVICE_NAME, PSO_OTEL_TRACES=false; in production a remote endpoint must be https.
+ * or http/json, OTEL_EXPORTER_OTLP_HEADERS, OTEL_SERVICE_NAME, PSO_OTEL_TRACES=false, PSO_OTEL_LOGS=true (log records too: LogExport); in production a remote endpoint must be https.
  * Spans hold the method, the route, the path, the status, the peer service and the event type and channel: never bodies, headers, query
  * strings or credentials. An unreachable collector costs a dropped batch, never a request.
  */
@@ -62,11 +62,15 @@ final class Tracing
             }
             $headers[substr($part, 0, $i)] = substr($part, $i + 1);
         }
+        $logs = $env['PSO_OTEL_LOGS'] ?? '';
+        if (!in_array($logs, ['', 'true', 'false'], true)) {
+            $problems[] = 'PSO_OTEL_LOGS must be "true" or "false"';
+        }
         if ($problems !== []) {
             throw new ConfigurationException($problems);
         }
         return ['service' => ($env['OTEL_SERVICE_NAME'] ?? '') !== '' ? $env['OTEL_SERVICE_NAME'] : $service, 'endpoint' => $raw, 'protocol' => $protocol, 'headers' => $headers,
-            'enabled' => strtolower($env['PSO_OTEL_TRACES'] ?? 'true') !== 'false'];
+            'enabled' => strtolower($env['PSO_OTEL_TRACES'] ?? 'true') !== 'false', 'logs' => $logs === 'true'];
     }
 
     /** @param array{service: string, endpoint: ?string, protocol: string, headers: array<string, string>, enabled: bool} $s */
@@ -86,7 +90,10 @@ final class Tracing
         self::$tracer = self::$provider->getTracer('pso', '0.3.0');
     }
 
-    /** Exports what is queued (end of a request or of the worker); bounded by the transport timeout, never fails the caller. */
+    /**
+     * Exports what is queued (end of a request, each message of the worker): spans and, with PSO_OTEL_LOGS=true, log records. Bounded by
+     * the transport timeout, never fails the caller.
+     */
     public static function flush(): void
     {
         try {
@@ -94,6 +101,7 @@ final class Tracing
         } catch (\Throwable) {
             // a collector that is gone must not fail the response or the shutdown
         }
+        LogExport::flush();
     }
 
     private static function tracer(): TracerInterface

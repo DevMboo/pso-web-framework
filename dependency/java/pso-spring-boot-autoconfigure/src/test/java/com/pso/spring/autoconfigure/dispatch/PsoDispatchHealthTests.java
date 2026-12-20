@@ -40,6 +40,15 @@ class PsoDispatchHealthTests {
     }
 
     @Test
+    void disabledDispatchIsUnknownAndNeverTakesTheServiceDown() {
+        runner.withBean(PsoDispatch.class, PsoDispatch.Disabled::new).run(ctx -> {
+            Health h = ctx.getBean("dispatchHealthIndicator", HealthIndicator.class).health();
+            assertThat(h.getStatus()).as("a service without dispatch must stay healthy").isEqualTo(Status.UNKNOWN);
+            assertThat(h.getDetails()).containsEntry("state", "disabled");
+        });
+    }
+
+    @Test
     void noDispatchNoComponentAndItCanBeSwitchedOff() {
         runner.run(ctx -> assertThat(ctx).doesNotHaveBean("dispatchHealthIndicator"));
         runner.withBean(PsoDispatch.class, () -> dispatch(new AtomicBoolean(true))).withPropertyValues("management.health.dispatch.enabled=false")

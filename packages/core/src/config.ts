@@ -96,6 +96,18 @@ export const SCHEMA: Record<string, Spec> = {
   "security.authentication.revocation.redisUrl": { kind: "string" },
   "security.authentication.revocation.redisKey": { kind: "string" },
   "security.authentication.revocation.onFailure": { kind: "string", enum: ["closed", "open"] },
+  // the service's own OAuth client for outbound service credentials (client credentials, RFC 8693 token exchange; opt-in per upstream
+  // with http.upstreams.<name>.auth). The client secret: PSO_OAUTH_CLIENT_SECRET, a ${env:NAME} reference or clientSecretFile, never a literal.
+  "security.oauthClient.uri": { kind: "string" },
+  "security.oauthClient.clientId": { kind: "string" },
+  "security.oauthClient.clientSecret": { kind: "string" },
+  "security.oauthClient.clientSecretFile": { kind: "string" },
+  "security.oauthClient.authMethod": { kind: "string", enum: ["client_secret_basic", "client_secret_post"] },
+  "security.oauthClient.timeoutMs": { kind: "number", min: 100, max: 30_000 },
+  "security.oauthClient.refreshSkewSeconds": { kind: "number", min: 0, max: 300 },
+  "security.oauthClient.cacheMaxEntries": { kind: "number", min: 1, max: 100_000 },
+  "security.oauthClient.caFile": { kind: "string" },
+  "security.oauthClient.privateHosts": { kind: "list" },
   "security.authorization.defaultPolicy": { kind: "string", default: "authenticated", enum: ["authenticated"] },
   "security.propagation.forward": { kind: "string", default: "bearer", enum: ["bearer", "none"] },
   "security.jwt.issuer": { kind: "string" },
@@ -120,8 +132,14 @@ export const SCHEMA: Record<string, Spec> = {
   "dispatch.retry.initialDelay": { kind: "string", default: "1s" },
   "dispatch.retry.maxDelay": { kind: "string", default: "30s" },
   "dispatch.retry.multiplier": { kind: "number", default: 2, min: 1, max: 10 },
+  // broker-side delayed redelivery (opt-in): "inline" retries in process while the message stays unacknowledged
+  "dispatch.retry.mode": { kind: "string", default: "inline", enum: ["inline", "delayed"] },
+  "dispatch.retry.delays": { kind: "list" },
   "dispatch.deadLetter.enabled": { kind: "boolean", default: true },
   "dispatch.observability.enabled": { kind: "boolean", default: true },
+  // background sampling of consumer lag and dead-letter depth from the broker ("0s" = off)
+  "dispatch.observability.backlogInterval": { kind: "string", default: "15s" },
+  "dispatch.observability.backlogTimeout": { kind: "string" }, // default: 2s, or the interval when shorter
   "dispatch.idempotency.retention": { kind: "string", default: "24h" },
   "dispatch.idempotency.lease": { kind: "string", default: "30s" },
   // where processed event ids are remembered: auto = the provider's Redis when the provider is redis, otherwise this process's memory

@@ -7,6 +7,7 @@ The configuration is the one every PSO runtime reads (the Node orchestrator, Spr
 * ``OTEL_EXPORTER_OTLP_PROTOCOL`` ``http/protobuf`` (default; ``http/json`` is refused by this SDK: its exporter speaks protobuf);
 * ``OTEL_EXPORTER_OTLP_HEADERS`` ``name=value,...`` (credentials of the collector: never put them in the URL);
 * ``OTEL_SERVICE_NAME`` (default: the PSO service name); ``PSO_OTEL_TRACES=false`` keeps tracing local even with an endpoint;
+* ``PSO_OTEL_LOGS=true`` (opt-in, with an endpoint) also exports the printed log lines, redacted, to ``<endpoint>/v1/logs`` (pso.log_export);
 * in production a remote endpoint must be ``https://``.
 
 Spans never record request or response bodies, headers, query strings or credentials: only the method, the route template, the path, the
@@ -42,6 +43,8 @@ class TracingSettings:
     endpoint: str | None = None
     headers: dict[str, str] = field(default_factory=dict)
     enabled: bool = True
+    #: PSO_OTEL_LOGS=true: the log lines are exported too (only with an endpoint)
+    logs: bool = False
 
 
 def load_tracing(env: Mapping[str, str], default_service: str, production: bool) -> TracingSettings:
@@ -65,9 +68,12 @@ def load_tracing(env: Mapping[str, str], default_service: str, production: bool)
             problems.append("OTEL_EXPORTER_OTLP_HEADERS must look like name=value,name2=value2")
             break
         headers[name] = value
+    logs = (env.get("PSO_OTEL_LOGS") or "").strip().lower()
+    if logs not in ("", "true", "false"):
+        problems.append("PSO_OTEL_LOGS must be true or false")
     if problems:
         raise ConfigurationError(problems, "PSO_CONFIG_INVALID")
-    return TracingSettings(env.get("OTEL_SERVICE_NAME") or default_service, raw, headers, env.get("PSO_OTEL_TRACES", "true").lower() != "false")
+    return TracingSettings(env.get("OTEL_SERVICE_NAME") or default_service, raw, headers, env.get("PSO_OTEL_TRACES", "true").lower() != "false", logs == "true")
 
 
 _provider: TracerProvider | None = None
@@ -87,6 +93,11 @@ def configure_tracing(s: TracingSettings) -> None:
         _provider.add_span_processor(BatchSpanProcessor(exporter, max_queue_size=2048, schedule_delay_millis=1000, export_timeout_millis=5000))
         log.info("trace export enabled", extra={"pso": {"endpoint": urlsplit(s.endpoint)._replace(query="", fragment="").geturl(), "serviceName": s.service_name}})
     trace.set_tracer_provider(_provider)
+    if s.endpoint and s.logs:
+        from .log_export import configure_log_export  # noqa: PLC0415 - the logs SDK is loaded only when exporting
+
+        configure_log_export(s.endpoint, s.headers, s.service_name, _provider.resource)
+        log.info("log export enabled", extra={"pso": {"endpoint": urlsplit(s.endpoint)._replace(query="", fragment="").geturl(), "serviceName": s.service_name}})
 
 
 def shutdown_tracing() -> None:
@@ -96,6 +107,9 @@ def shutdown_tracing() -> None:
             _provider.force_flush(5000)
         except Exception:  # noqa: BLE001 - a collector that is gone must not hold the shutdown
             pass
+    from .log_export import flush_log_export  # noqa: PLC0415
+
+    flush_log_export(5000)
 
 
 def tracer() -> trace.Tracer:

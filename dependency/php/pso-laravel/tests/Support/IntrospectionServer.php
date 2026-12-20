@@ -12,7 +12,8 @@ final class IntrospectionServer
     public readonly string $dir;
     public readonly int $port;
 
-    public function __construct()
+    /** @param string $router the router script in this directory (oauth-router.php: token endpoint and upstream) */
+    public function __construct(string $router = 'introspection-router.php')
     {
         $this->dir = sys_get_temp_dir() . '/pso-introspection-' . bin2hex(random_bytes(6));
         mkdir($this->dir);
@@ -23,7 +24,7 @@ final class IntrospectionServer
         $env['PSO_TEST_SERVER_DIR'] = $this->dir;
         $env['PHP_CLI_SERVER_WORKERS'] = '4';
         $leader = is_executable("/usr/bin/setsid") ? ["/usr/bin/setsid"] : []; // its own process group: stop() ends the workers too
-        $this->process = proc_open([...$leader, PHP_BINARY, '-S', "127.0.0.1:{$this->port}", __DIR__ . '/introspection-router.php'], [0 => ['file', '/dev/null', 'r'],
+        $this->process = proc_open([...$leader, PHP_BINARY, '-S', "127.0.0.1:{$this->port}", __DIR__ . '/' . $router], [0 => ['file', '/dev/null', 'r'],
             1 => ['file', "{$this->dir}/server.out", 'a'], 2 => ['file', "{$this->dir}/server.out", 'a']], $pipes, $this->dir, $env);
         for ($i = 0; $i < 100; $i++) {
             $s = @stream_socket_client("tcp://127.0.0.1:{$this->port}", $errno, $error, 0.2);

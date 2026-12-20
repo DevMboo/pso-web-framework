@@ -19,7 +19,8 @@ import { join } from "node:path";
  *    when an \`audience\` is configured, the caller's token names that audience (audience-aware delegation).
  *  - In production a non-loopback upstream must use TLS unless \`allowPlaintext\` says otherwise explicitly.
  * Settings come from pso.config.json (http.upstreams.<name>.*), or the variables PSO_UPSTREAM_<NAME>_TLS_CA_FILE, _TLS_CERT_FILE,
- * _TLS_KEY_FILE, _TLS_KEY_PASSPHRASE (a secret: environment only), _TLS_SERVER_NAME, _FORWARD, _AUDIENCE, _ALLOW_PLAINTEXT.
+ * _TLS_KEY_FILE, _TLS_KEY_PASSPHRASE (a secret: environment only), _TLS_SERVER_NAME, _FORWARD, _AUDIENCE, _ALLOW_PLAINTEXT, and the service
+ * credentials _AUTH, _AUTH_SCOPE, _AUTH_AUDIENCE, _AUTH_RESOURCE.
  */
 export interface TlsSettings { caFile?: string; certFile?: string; keyFile?: string; keyPassphrase?: string; serverName?: string }
 export interface UpstreamPolicy {
@@ -28,7 +29,15 @@ export interface UpstreamPolicy {
   forward: "inherit" | "none" | "bearer";
   audience?: string;
   allowPlaintext: boolean;
+  /** service credentials: the token this upstream receives instead of the caller's (absent = none, the caller's token per `forward`) */
+  auth?: UpstreamAuth;
 }
+/**
+ * Service credentials for one upstream (http.upstreams.<name>.auth, PSO_UPSTREAM_<NAME>_AUTH / _AUTH_SCOPE / _AUTH_AUDIENCE /
+ * _AUTH_RESOURCE): `client-credentials` sends a token the orchestrator obtained for itself (RFC 6749 §4.4); `token-exchange` sends the
+ * caller's token exchanged at the identity provider for one meant for this upstream (RFC 8693). The OAuth client is security.oauthClient.
+ */
+export interface UpstreamAuth { mode: "client-credentials" | "token-exchange"; scope?: string; audience?: string; resource?: string }
 
 export class UpstreamSecurityError extends Error {
   readonly problems: string[];
@@ -78,12 +87,38 @@ export function loadUpstreamPolicy(service: string, env: NodeJS.ProcessEnv, proj
   const forwardRaw = e("FORWARD") ?? asString(file["forward"]) ?? "inherit";
   if (!["inherit", "none", "bearer"].includes(forwardRaw)) problems.push(`${service}: forward must be "none", "bearer" or "inherit" (got ${JSON.stringify(forwardRaw.slice(0, 20))})`);
   const audience = e("AUDIENCE") ?? asString(file["audience"]);
+  const auth = loadUpstreamAuth(service, file["auth"], e, problems);
   return {
     ...(enabled ? { tls } : {}),
     forward: (["inherit", "none", "bearer"].includes(forwardRaw) ? forwardRaw : "inherit") as UpstreamPolicy["forward"],
     ...(audience ? { audience } : {}),
     allowPlaintext: e("ALLOW_PLAINTEXT") === "true" || file["allowPlaintext"] === true,
+    ...(auth ? { auth } : {}),
   };
+}
+
+const SCOPE = /^[\x21\x23-\x5b\x5d-\x7e]+( [\x21\x23-\x5b\x5d-\x7e]+)*$/;
+function loadUpstreamAuth(service: string, raw: unknown, e: (suffix: string) => string | undefined, problems: string[]): UpstreamAuth | undefined {
+  const f = (typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+  const v = `PSO_UPSTREAM_${envName(service)}_AUTH`;
+  for (const k of Object.keys(f)) if (!["mode", "scope", "audience", "resource"].includes(k)) problems.push(`${service}: unknown key auth.${k.slice(0, 40)} (mode, scope, audience, resource)`);
+  const mode = e("AUTH") ?? asString(f["mode"]) ?? "none";
+  const scope = e("AUTH_SCOPE") ?? asString(f["scope"]), audience = e("AUTH_AUDIENCE") ?? asString(f["audience"]), resource = e("AUTH_RESOURCE") ?? asString(f["resource"]);
+  if (!["none", "client-credentials", "token-exchange"].includes(mode)) { problems.push(`${service}: auth.mode (${v}) must be "none", "client-credentials" or "token-exchange"`); return undefined; }
+  if (mode === "none") {
+    if (scope !== undefined || audience !== undefined || resource !== undefined) problems.push(`${service}: auth.scope, auth.audience and auth.resource have no effect without auth.mode (${v})`);
+    return undefined;
+  }
+  if (scope !== undefined && !SCOPE.test(scope)) problems.push(`${service}: auth.scope (${v}_SCOPE) must be scope names separated by single spaces (RFC 6749)`);
+  // eslint-disable-next-line no-control-regex
+  if (audience !== undefined && (audience.length > 256 || /[\u0000-\u001f\u007f]/.test(audience))) problems.push(`${service}: auth.audience (${v}_AUDIENCE) must be at most 256 characters without control characters`);
+  if (resource !== undefined) { let ok = false; try { ok = !new URL(resource).hash && !resource.includes("#"); } catch { ok = false; } if (!ok) problems.push(`${service}: auth.resource (${v}_RESOURCE) must be an absolute URI without a fragment (RFC 8707)`); }
+  return { mode: mode as UpstreamAuth["mode"], ...(scope ? { scope } : {}), ...(audience ? { audience } : {}), ...(resource ? { resource } : {}) };
+}
+
+/** Start-up rule: a service token never travels in clear text between hosts (allowPlaintext does not change that). */
+export function checkServiceCredentialTransport(service: string, host: string, policy: UpstreamPolicy, problems: string[]): void {
+  if (policy.auth && !policy.tls && !isLoopbackHost(host)) problems.push(`${service}: auth.mode "${policy.auth.mode}" sends a token, which never travels in clear text between hosts: configure TLS for this upstream (PSO_UPSTREAM_${envName(service)}_TLS=true)`);
 }
 
 /** TLS material that follows the files on disk: rotation needs no restart. */

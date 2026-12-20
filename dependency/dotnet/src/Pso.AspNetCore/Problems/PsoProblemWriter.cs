@@ -56,6 +56,7 @@ public sealed class PsoExceptionHandler(ILogger<PsoExceptionHandler> log) : IExc
                 return true;
             case Http.PsoUpstreamException u:
                 log.LogWarning("upstream call failed: {Service} {Kind} {Status}", u.Service, u.Kind, u.UpstreamStatus);
+                if (u.CircuitOpen && u.RetryAfterSeconds is int wait && !http.Response.HasStarted) http.Response.Headers.RetryAfter = wait.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 await PsoProblemWriter.WriteAsync(http, u.Kind);
                 return true;
             case BadHttpRequestException b:

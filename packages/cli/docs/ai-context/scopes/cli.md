@@ -19,4 +19,8 @@ Use only the commands below; they are generated from the installed CLI (`pso` {{
 - On Windows use PowerShell. Git Bash rewrites arguments that start with `/`.
 - Typical loop: `pso make:*` then `pso validate` then `pso security:check` then `pso test` (unit tests of every project; see the testing scope for writing tests and `pso make:test`).
 
+## Plugin commands
+
+A workspace may register declarative plugins (`plugins` in `pso.workspace.json`, managed with `pso plugin:add`, `pso plugin:update`, `pso plugin:remove` and `pso plugin:list`). Their generators (`pso make:<generator>`) and commands (`pso <plugin>:<command>`) exist only in that workspace and are listed in the project facts. Use only the ones listed there; never register, update or remove a plugin without the user asking, and never edit the `integrity` of an entry by hand.
+
 {{facts:unsupported}}

@@ -8,6 +8,7 @@ import { DispatchError } from "./envelope.ts";
 import { CONSUMER_META, EVENTS_BRAND, EventRegistry, definitionProblems, type ConsumerClass, type EventsDefinition } from "./events.ts";
 import { schemaProblems, type Schema } from "./schema.ts";
 import type { DispatchTracer } from "./tracing.ts";
+import { BacklogSampler, DEFAULT_BACKLOG, hasBacklogProbe, type BacklogSnapshot } from "./backlog.ts";
 
 /** What the application gets while dispatch is disabled: a clear error on use, no connection, no background work. */
 export class DisabledDispatch extends Dispatch {
@@ -65,7 +66,14 @@ export interface StartOptions {
   tracer?: DispatchTracer;
 }
 
-export interface Started { dispatch: Dispatch; runtime: DispatchRuntime | undefined; start(resolve?: StartOptions["resolve"]): Promise<void>; stop(): Promise<void> }
+export interface Started {
+  dispatch: Dispatch; runtime: DispatchRuntime | undefined; start(resolve?: StartOptions["resolve"]): Promise<void>; stop(): Promise<void>;
+  /**
+   * The last broker sample of consumer lag and dead-letter depth (backlog.ts). Absent when it is not measured (dispatch disabled,
+   * dispatch.observability off, backlogInterval 0s, or a transport without a probe); undefined until the first sample finished.
+   */
+  backlog?: () => BacklogSnapshot | undefined;
+}
 
 /**
  * Phase one of start-up: configuration -> (disabled? nothing else happens, nothing connects) -> load and validate the declared
@@ -93,17 +101,23 @@ export async function prepareDispatch(o: StartOptions): Promise<Started> {
   o.log?.("info", "dispatch publisher trust", { component: "dispatch", mode: trust?.mode ?? "off", signing: !!trust?.signingKey, verifiedSources: [...(trust?.keys.keys() ?? [])].sort() });
   if ((trust?.mode ?? "off") === "off" && ((o.env ?? process.env)["PSO_ENV"] ?? (o.env ?? process.env)["NODE_ENV"]) === "production") o.log?.("warn", 'INSECURE legacy mode (PSO_DISPATCH_ALLOW_UNAUTHENTICATED): dispatch does not authenticate publishers; the "source" of a consumed event is whatever its producer wrote. Set PSO_DISPATCH_SIGNING_KEY on publishers, PSO_DISPATCH_TRUST_KEY_<SERVICE> on consumers and dispatch.trust.mode=required, then remove the setting', { component: "dispatch" });
   if (trust?.mode === "permissive") o.log?.((o.env ?? process.env)["PSO_ENV"] === "production" ? "warn" : "info", 'dispatch trust mode "permissive": unsigned messages are still handled (counted as "unverified"); it is a migration step, not authentication. Switch to "required" when the counter stays at zero', { component: "dispatch" });
+  const bl = cfg.backlog ?? DEFAULT_BACKLOG;
+  let sampler: BacklogSampler | undefined;
+  const measured = cfg.observability && bl.intervalMs > 0 && hasBacklogProbe(adapter);
   return {
     dispatch: runtime, runtime,
+    ...(measured ? { backlog: () => sampler?.snapshot() } : {}),
     async start(resolve) {
       for (const m of mods) for (const c of m.consumers) {
         if (!Reflect.getOwnMetadata(CONSUMER_META, c)) throw new DispatchError("PSO_DISPATCH_CONSUMER", `${c.name} is not decorated with @DispatchConsumer`);
         runtime.register((resolve ?? o.resolve) ? (resolve ?? o.resolve)!(c) : new (c as unknown as new () => InstanceType<ConsumerClass>)());
       }
       await runtime.start();
+      // sampled on its own timer, never on the message path; a broker that does not answer costs a skipped sample, nothing else
+      if (measured) { sampler = new BacklogSampler(adapter, runtime.consumerTargets(), bl, cfg.settings.deadLetter.enabled); sampler.start(); }
     },
     // the idempotency store owns a connection of its own (opened on first use): released with the runtime, never left reconnecting
-    stop: async () => { try { await runtime.stop(); } finally { (idem as { close?: () => void } | undefined)?.close?.(); } },
+    stop: async () => { sampler?.stop(); try { await runtime.stop(); } finally { (idem as { close?: () => void } | undefined)?.close?.(); } },
   };
 }
 

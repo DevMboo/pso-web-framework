@@ -57,6 +57,10 @@ The orchestrator's declaration sets `env: { CATALOG_URL: "http://127.0.0.1:21001
 | `rolling` | 2 or more instances of every service | mixed versions serve together while it runs |
 | `recreate` | constrained servers or incompatible workloads | **downtime**, stated in the plan before you confirm |
 
+## On a Kubernetes connection
+
+When the environment's connection is a Kubernetes one, the same `release:plan` and `release:deploy` apply a signed file of image digests to the namespace with server-side apply (field manager `pso`), show the field-level difference from a server-side dry run, wait for every rollout and roll a failed one back to the previous known-good ReplicaSet. The strategies are `rolling` (no unavailable pod) and `recreate`; blue-green, pipelines and approvals belong to the agent and are refused with the reason. See [Deploy to Kubernetes](/cloud/kubernetes).
+
 ## What can go wrong
 
 Zero downtime needs: schema changes that both versions tolerate (expand, then contract later), consumers and schedulers that tolerate two versions running briefly, enough resources, and a working `nginx -t`. Long-lived WebSocket connections end on the old release when it stops and must reconnect. Rolling back the application does not roll back the database. PSO never runs destructive migrations without an explicit approval in the declaration **and** a server policy that allows them, and it does not claim exactly-once delivery for any broker: coexisting consumers are your design problem, flagged in the plan.

@@ -162,11 +162,20 @@ public class PsoDispatchAutoConfiguration {
                 throw new IllegalStateException("pso.dispatch.enabled=true but no events are declared: add dispatch/<name>.events.json to the classpath resources");
             }
             PsoProperties.DispatchRetry r = d.getRetry();
-            DispatchRuntime.Settings settings = new DispatchRuntime.Settings(service.name(), d.getConsumer().getConcurrency(), d.getConsumer().getBatchSize(), r.isEnabled(), r.getMaxAttempts(),
-                r.getInitialDelay().toMillis(), r.getMaxDelay().toMillis(), r.getMultiplier(), d.getDeadLetter().isEnabled(), (int) Math.min(Envelope.MAX_BYTES * 16L, d.getMaxMessageSize().toBytes()),
-                d.getIdempotency().getRetention().toMillis(), 10_000);
             if (r.getInitialDelay().compareTo(r.getMaxDelay()) > 0) {
                 throw new IllegalStateException("pso.dispatch.retry.initial-delay must not exceed max-delay");
+            }
+            DispatchRuntime.Settings settings;
+            try {
+                // retry.mode / retry.delays: validated by the runtime (code PSO_DISPATCH_RETRY), reported with the Spring property names
+                settings = new DispatchRuntime.Settings(service.name(), d.getConsumer().getConcurrency(), d.getConsumer().getBatchSize(), r.isEnabled(), r.getMaxAttempts(),
+                    r.getInitialDelay().toMillis(), r.getMaxDelay().toMillis(), r.getMultiplier(), d.getDeadLetter().isEnabled(), (int) Math.min(Envelope.MAX_BYTES * 16L, d.getMaxMessageSize().toBytes()),
+                    d.getIdempotency().getRetention().toMillis(), 10_000, r.getMode(), r.getDelays().stream().map(x -> x == null ? null : x.toMillis()).toList());
+            } catch (com.pso.dispatch.DispatchException e) {
+                throw new IllegalStateException(e.code() + ": pso.dispatch." + e.getMessage(), e);
+            }
+            if (settings.delayedRetry() && !adapter.delayedRetry()) {
+                throw new IllegalStateException("PSO_DISPATCH_RETRY_MODE: pso.dispatch.retry.mode=delayed is not supported by the \"" + adapter.capabilities().provider() + "\" provider; use inline");
             }
             // stated at every start: with the in-memory store a redelivery after a restart, or to another instance, runs the handler again
             boolean memory = idempotency instanceof IdempotencyStore.Memory;
@@ -246,8 +255,15 @@ public class PsoDispatchAutoConfiguration {
         /** Dispatch and outbox counters as Micrometer meters (only when Micrometer is on the classpath). */
         @Bean
         @org.springframework.boot.autoconfigure.condition.ConditionalOnClass(name = "io.micrometer.core.instrument.binder.MeterBinder")
-        PsoDispatchMetrics psoDispatchMetrics(DispatchRuntime runtime, ObjectProvider<Outbox> outbox) {
-            return new PsoDispatchMetrics(runtime, outbox.getIfAvailable());
+        PsoDispatchMetrics psoDispatchMetrics(DispatchRuntime runtime, ObjectProvider<Outbox> outbox, ObjectProvider<PsoDispatchBacklog> backlog) {
+            return new PsoDispatchMetrics(runtime, outbox.getIfAvailable(), backlog.getIfAvailable());
+        }
+
+        /** Consumer lag / dead-letter depth sampled from the broker in the background (pso.dispatch.observability.backlog-interval). */
+        @Bean
+        @ConditionalOnMissingBean
+        PsoDispatchBacklog psoDispatchBacklog(DispatchRuntime runtime, PsoProperties props, org.springframework.core.env.Environment environment) {
+            return PsoDispatchBacklog.create(runtime, props.getDispatch(), environment);
         }
 
         @Bean

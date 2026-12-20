@@ -46,8 +46,10 @@ export interface UpstreamSpan { traceId: string; spanId: string; parentSpanId: s
 export interface TelemetrySink {
   request(r: RequestRecord): void;
   upstream(service: string, outcome: string, seconds: number, span: UpstreamSpan | undefined): void;
+  /** an upstream call was retried */
+  retry?(service: string): void;
 }
-export type UpstreamOutcome = "ok" | "timeout" | "unavailable" | "tls" | "bad_gateway" | "response_too_large" | "aborted";
+export type UpstreamOutcome = "ok" | "timeout" | "unavailable" | "tls" | "bad_gateway" | "response_too_large" | "aborted" | "circuit_open";
 
 
 export interface ExternalSnapshots {
@@ -55,6 +57,8 @@ export interface ExternalSnapshots {
   dispatch?: () => Record<string, unknown> | undefined;
   channels?: () => Record<string, unknown> | undefined;
   readiness?: () => { status: string; detail?: string };
+  /** circuit-breaker state of the upstreams that have one enabled */
+  upstreamCircuits?: () => Record<string, { state: string; consecutiveFailures: number; opens: number; retryAfterSeconds?: number }>;
 }
 
 export class Telemetry {
@@ -70,6 +74,7 @@ export class Telemetry {
   private maxInFlight = 0;
   private readonly upstreamHist = new Map<string, Histogram>();       // key: service
   private readonly upstreamOutcomes = new Map<string, number>();      // key: service|outcome
+  private readonly upstreamRetries = new Map<string, number>();       // key: service
   private shutdown: { startedAt: number; inFlightAtStart: number; finishedAt?: number } | undefined;
   externals: ExternalSnapshots = {};
   sink: TelemetrySink | undefined;
@@ -103,6 +108,13 @@ export class Telemetry {
   }
 
 
+  /** one more attempt of an upstream call (a retry); the call itself is measured once, by upstreamCall */
+  upstreamRetry(service: string): void {
+    if (!this.upstreamRetries.has(service) && this.upstreamRetries.size >= 100) return;
+    this.upstreamRetries.set(service, (this.upstreamRetries.get(service) ?? 0) + 1);
+    try { this.sink?.retry?.(service); } catch { /* telemetry never affects requests */ }
+  }
+
   beginShutdown(): void { this.state = "draining"; this.shutdown = { startedAt: Date.now(), inFlightAtStart: this.inFlight }; }
   endShutdown(): void { this.state = "stopped"; if (this.shutdown) this.shutdown.finishedAt = Date.now(); }
 
@@ -112,8 +124,9 @@ export class Telemetry {
     for (const [svc, h] of this.upstreamHist) {
       const outcomes: Record<string, number> = {};
       for (const [k, n] of this.upstreamOutcomes) { const [s, o] = k.split("|"); if (s === svc) outcomes[o!] = n; }
-      up[svc] = { latency: h.snapshot(), outcomes };
+      up[svc] = { latency: h.snapshot(), outcomes, ...(this.upstreamRetries.get(svc) ? { retries: this.upstreamRetries.get(svc) } : {}) };
     }
+    for (const [svc, c] of Object.entries(this.externals.upstreamCircuits?.() ?? {})) up[svc] = { ...(up[svc] as Record<string, unknown> | undefined ?? {}), circuit: c };
     const routes: Array<Record<string, unknown>> = [];
     for (const [k, h] of this.duration) { const [method, route, cls] = k.split("|"); routes.push({ method, route, class: cls, ...h.snapshot() }); }
     return {
@@ -155,7 +168,8 @@ export function loadDiagnostics(env: NodeJS.ProcessEnv): DiagnosticsConfig {
 }
 
 // ---------------------------------------------------------------- optional OpenTelemetry export (configuration)
-export interface OtlpConfig { endpoint: URL; headers: Record<string, string>; intervalMs: number; traces: boolean; serviceName: string; protocol: "http/protobuf" | "http/json" }
+/** `logs` is opt-in (PSO_OTEL_LOGS=true): the structured log lines are printed either way; exporting them too is a separate decision. */
+export interface OtlpConfig { endpoint: URL; headers: Record<string, string>; intervalMs: number; traces: boolean; logs?: boolean; serviceName: string; protocol: "http/protobuf" | "http/json" }
 export class OtlpConfigError extends Error {}
 
 /** Standard OTEL_* variables only. Nothing is exported unless OTEL_EXPORTER_OTLP_ENDPOINT is set. */
@@ -177,5 +191,7 @@ export function loadOtlp(env: NodeJS.ProcessEnv, defaultService: string): OtlpCo
   }
   const interval = Number(env["PSO_OTEL_EXPORT_INTERVAL_MS"] ?? 10_000);
   if (!Number.isInteger(interval) || interval < 500 || interval > 600_000) throw new OtlpConfigError("PSO_OTEL_EXPORT_INTERVAL_MS must be between 500 and 600000");
-  return { endpoint, headers, intervalMs: interval, traces: env["PSO_OTEL_TRACES"] !== "false", serviceName: env["OTEL_SERVICE_NAME"] || defaultService, protocol };
+  const logs = env["PSO_OTEL_LOGS"];
+  if (logs !== undefined && logs !== "" && logs !== "true" && logs !== "false") throw new OtlpConfigError('PSO_OTEL_LOGS must be "true" or "false"');
+  return { endpoint, headers, intervalMs: interval, traces: env["PSO_OTEL_TRACES"] !== "false", logs: logs === "true", serviceName: env["OTEL_SERVICE_NAME"] || defaultService, protocol };
 }

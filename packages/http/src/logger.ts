@@ -74,13 +74,22 @@ function flat(v: unknown): string {
   return JSON.stringify(v);
 }
 
-export function formatLine(cfg: LogConfig, level: Level, msg: string, ctx: Record<string, unknown>, now: Date = new Date()): string {
-  const safeMsg = redactString(msg);
+/** The message and the fields exactly as they may leave the process: what is printed and what is exported (OTLP logs) are the same. */
+function sanitize(cfg: LogConfig, msg: string, ctx: Record<string, unknown>): { msg: string; fields: Record<string, unknown> } {
   const safe: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(ctx)) {
     if (v instanceof Error) safe[k] = errorFields(v, cfg.stack, 0, new WeakSet());
     else safe[k] = SENSITIVE_KEY.test(k) ? REDACTED : redact(v);
   }
+  return { msg: redactString(msg), fields: safe };
+}
+
+export function formatLine(cfg: LogConfig, level: Level, msg: string, ctx: Record<string, unknown>, now: Date = new Date()): string {
+  const s = sanitize(cfg, msg, ctx);
+  return formatSafe(cfg, level, s.msg, s.fields, now);
+}
+
+function formatSafe(cfg: LogConfig, level: Level, safeMsg: string, safe: Record<string, unknown>, now: Date): string {
   if (cfg.format === "json") return JSON.stringify({ ts: now.toISOString(), level, msg: safeMsg, ...safe });
   const { component, correlationId, requestId, ...rest } = safe;
   const time = now.toISOString().replace("T", " ").replace("Z", "");
@@ -102,13 +111,29 @@ let sink: (line: string) => void = (line) => { process.stdout.write(line + "\n")
 export function configureLogging(env: Env = process.env, tty?: boolean): LogConfig { current = loadLogConfig(env, tty); return current; }
 /** test hook: redirect the output */
 export function setLogSink(f: (line: string) => void): void { sink = f; }
-export function resetLogging(): void { current = undefined; sink = (line) => { process.stdout.write(line + "\n"); }; }
+export function resetLogging(): void { current = undefined; exporter = undefined; sink = (line) => { process.stdout.write(line + "\n"); }; }
+
+/** A log line on its way to an exporter: already redacted, exactly what was printed. */
+export interface ExportedLogRecord { level: Level; msg: string; fields: Record<string, unknown>; time: Date }
+let exporter: ((r: ExportedLogRecord) => void) | undefined;
+let exporting = false;
+/**
+ * Installs (or removes) the OpenTelemetry log bridge (otel.ts). Without one, logging does exactly what it did before: no record is
+ * built and nothing is buffered. The exporter receives only lines that passed the level filter, after redaction.
+ */
+export function setLogExporter(f: ((r: ExportedLogRecord) => void) | undefined): void { exporter = f; }
 
 export function log(level: string, msg: string, extra: Record<string, unknown> = {}): void {
   const cfg = (current ??= (() => { try { return loadLogConfig(); } catch { return loadLogConfig({}); } })()); // a bad variable is reported by configureLogging at start-up, never here
   if (cfg.level === "silent") return;
   const lv = (LEVELS.includes(level as Level) ? level : level === "warning" ? "warn" : "info") as Level;
   if (ORDER[lv] < ORDER[cfg.level]) return;
-  sink(formatLine(cfg, lv, msg, extra));
+  if (!exporter) { sink(formatLine(cfg, lv, msg, extra)); return; }
+  const now = new Date();
+  const s = sanitize(cfg, msg, extra);
+  sink(formatSafe(cfg, lv, s.msg, s.fields, now));
+  if (exporting) return; // a line logged by the exporter itself is printed, never exported (no feedback loop)
+  exporting = true;
+  try { exporter({ level: lv, msg: s.msg, fields: s.fields, time: now }); } catch { /* exporting never affects logging */ } finally { exporting = false; }
 }
 export const enabled = (level: Level): boolean => { const cfg = current ?? loadLogConfig({}); return cfg.level !== "silent" && ORDER[level] >= ORDER[cfg.level]; };

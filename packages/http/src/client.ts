@@ -1,4 +1,4 @@
-import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
+import { request as httpRequest, type ClientRequest, type IncomingHttpHeaders } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { randomBytes, randomUUID } from "node:crypto";
 import { currentPrincipal } from "@pso/security";
@@ -8,6 +8,8 @@ import { currentRequest } from "./context.ts";
 import { traceContextFrom, traceparentOf, type UpstreamOutcome } from "./telemetry.ts";
 import { mayForwardBearer, type UpstreamPolicy } from "./upstream-security.ts";
 import { Upstream, upstreamFailure } from "./upstream.ts";
+import { DEFAULT_RESILIENCE, backoffDelay, isPermit, parseRetryAfter, retryAfterSeconds, retryEligible, transientStatus, type BreakerPermit } from "./upstream-resilience.ts";
+import { serviceAuthorization, type ServiceAuthorization } from "./upstream-auth.ts";
 import type { ServiceName } from "./services.ts";
 
 /**
@@ -44,6 +46,8 @@ export type UpstreamCallKind =
   /** the service answered something that is not the expected JSON (or text) */
   | "invalid_response"
   | "cancelled"
+  /** the upstream uses service credentials and the identity provider issued no token; nothing was sent to the upstream */
+  | "credentials"
   /** the service answered with a status outside 2xx; `status` is set */
   | "status";
 
@@ -57,10 +61,15 @@ export class UpstreamCallError extends Error {
   readonly status: number | undefined;
   /** the parsed problem document of that answer, when the service sent one */
   readonly problem: UpstreamProblem | undefined;
-  constructor(service: string, kind: UpstreamCallKind, message: string, extra: { status?: number; problem?: UpstreamProblem } = {}) {
+  /** true when the call was not sent because the circuit breaker of the service is open (kind "unavailable") */
+  readonly circuitOpen: boolean;
+  /** with `circuitOpen`: seconds until the circuit lets a probe through */
+  readonly retryAfterSeconds: number | undefined;
+  constructor(service: string, kind: UpstreamCallKind, message: string, extra: { status?: number; problem?: UpstreamProblem; circuitOpen?: boolean; retryAfterSeconds?: number } = {}) {
     super(message);
     this.name = "UpstreamCallError";
     this.service = service; this.kind = kind; this.status = extra.status; this.problem = extra.problem;
+    this.circuitOpen = extra.circuitOpen === true; this.retryAfterSeconds = extra.retryAfterSeconds;
   }
   /** True when the service answered with this status (for example `e.is(404)` to translate "not found" on purpose). */
   is(status: number): boolean { return this.kind === "status" && this.status === status; }
@@ -82,6 +91,7 @@ export function problemKindOf(e: UpstreamCallError): string {
     case "policy": return "upstream_policy";
     case "timeout": return "upstream_timeout";
     case "unavailable": return "upstream_unavailable";
+    case "credentials": return "upstream_unavailable";
     case "tls": return "upstream_tls";
     case "response_too_large": return "upstream_response_too_large";
     case "status": return e.status === 404 ? "upstream_not_found" : e.status === 409 ? "upstream_conflict" : (e.status ?? 500) < 500 ? "upstream_rejected" : "bad_gateway";
@@ -105,7 +115,11 @@ export interface UpstreamCallOptions {
   signal?: AbortSignal;
   /** largest response accepted; default http.limits.maxUpstreamResponseBytes */
   maxResponseBytes?: number;
-  /** "caller" sends the bearer token of the current request when the upstream policy allows it; default "none" */
+  /**
+   * "caller" sends the bearer token of the current request when the upstream policy allows it; default "none". For an upstream with
+   * service credentials (http.upstreams.<name>.auth) the configured token is sent unless this is "none": the orchestrator's own token
+   * (client-credentials; "caller" is refused) or the caller's token exchanged for that upstream (token-exchange).
+   */
   credentials?: "none" | "caller";
   /** how the response body is read; default "json" (an empty body is `undefined`) */
   responseType?: "json" | "text";
@@ -227,7 +241,14 @@ export class UpstreamClient {
       if (typeof v !== "string" || /[\u0000-\u001f\u007f]/.test(v)) return refuse("policy", `the header "${k}" has an invalid value`);
       headers[k.toLowerCase()] = v;
     }
-    if ((opts.credentials ?? "none") === "caller") {
+    const auth = target.policy?.auth;
+    let serviceAuth: Promise<ServiceAuthorization> | undefined;
+    if (auth && opts.credentials !== "none") {
+      if (opts.credentials === "caller" && auth.mode === "client-credentials") return refuse("policy", `"${name}" receives the orchestrator's own token (auth.mode "client-credentials"), never the caller's: leave credentials unset`);
+      if (auth.mode === "token-exchange" && !ctx) return refuse("policy", `"${name}" uses token exchange, which needs the verified bearer token of a current request`);
+      const caller = ctx?.req.headers["authorization"];
+      serviceAuth = serviceAuthorization(auth, { routePublic: ctx?.route.public ?? false, callerAuthorization: typeof caller === "string" ? caller : undefined });
+    } else if ((opts.credentials ?? "none") === "caller") {
       const bearer = ctx?.req.headers["authorization"];
       if (!ctx || typeof bearer !== "string") return refuse("policy", `credentials: "caller" was requested for "${name}" but the current request carries no bearer token`);
       const fwd = mayForwardBearer({ routePublic: ctx.route.public, global: Upstream.credentials, policy: target.policy ?? DEFAULT_POLICY, tls: !!target.material, host: target.host, principalAudiences: currentPrincipal()?.audiences });
@@ -244,82 +265,153 @@ export class UpstreamClient {
     headers["x-correlation-id"] = correlationId;
     headers["traceparent"] = traceparentOf(trace, clientSpanId);
 
-    return new Promise<UpstreamResponse<T>>((resolve, reject) => {
+    const settings = target.resilience ?? DEFAULT_RESILIENCE;
+    // the body is serialized once, in memory: every attempt can send it again
+    const attempts = retryEligible(method, headers, settings.retry) ? settings.retry.maxAttempts : 1;
+    const breaker = target.breaker;
+
+    const run = (): Promise<UpstreamResponse<T>> => new Promise<UpstreamResponse<T>>((resolve, reject) => {
       const t0 = process.hrtime.bigint();
       const startedAtMs = Date.now();
+      const deadlineAt = startedAtMs + timeoutMs;
       let settled = false, timedOut = false, cancelled = false;
+      let up: ClientRequest | undefined;
+      let permit: BreakerPermit | undefined;
+      let pause: NodeJS.Timeout | undefined;
+      let last: { outcome: UpstreamOutcome; error: UpstreamCallError } | undefined;
       const cleanup: Array<() => void> = [];
       const finish = (outcome: UpstreamOutcome, result: UpstreamResponse<T> | UpstreamCallError): void => {
         if (settled) return;
         settled = true;
-        clearTimeout(deadline);
+        clearTimeout(deadline); clearTimeout(pause);
+        if (permit) { breaker?.release(permit); permit = undefined; }
         for (const c of cleanup) c();
         Upstream.telemetry?.upstreamCall(name, outcome, Number(process.hrtime.bigint() - t0) / 1e9, { traceId: trace.traceId, spanId: clientSpanId, parentSpanId: trace.spanId, startedAtMs });
         if (result instanceof UpstreamCallError) {
-          if (result.kind !== "status") log("warn", "upstream call failed", { component: "upstream-client", service: name, reason: result.kind, correlationId });
+          if (result.kind !== "status") log("warn", "upstream call failed", { component: "upstream-client", service: name, reason: result.kind, ...(result.circuitOpen ? { circuitOpen: true } : {}), correlationId });
           reject(result);
         } else resolve(result);
       };
       const fail = (outcome: UpstreamOutcome, kind: UpstreamCallKind, message: string, extra?: { status?: number; problem?: UpstreamProblem }): void => finish(outcome, new UpstreamCallError(name, kind, message, extra));
-
-      const reqOptions = { host: target.host, port: target.port, method, path: fullPath, headers, timeout: L.upstreamTimeoutMs };
-      const up = target.material
-        ? httpsRequest({ ...reqOptions, agent: target.material.current(), ...(target.material.serverName ? { servername: target.material.serverName } : {}) })
-        : httpRequest(reqOptions);
-      const abort = (): void => { cancelled = true; up.destroy(new Error("cancelled")); };
-      const deadline = setTimeout(() => { timedOut = true; up.destroy(new Error("upstream deadline")); }, timeoutMs);
+      const cancel = (): void => fail("aborted", "cancelled", `the call to "${name}" was cancelled`);
+      /** the outcome of the current attempt for the circuit breaker: no answer or a 5xx answer is a failure */
+      const report = (failure: boolean): void => { if (permit) { breaker?.record(permit, failure); permit = undefined; } };
+      /** ends the call with this failure, or schedules the next attempt when the failure is transient and time and attempts remain */
+      const failOrRetry = (n: number, transient: boolean, waitHint: number | undefined, outcome: UpstreamOutcome, error: UpstreamCallError): void => {
+        last = { outcome, error };
+        if (transient && n < attempts && !timedOut && !cancelled) {
+          const waitMs = waitHint ?? backoffDelay(n, settings.retry);
+          if (Date.now() + waitMs < deadlineAt) {
+            Upstream.telemetry?.upstreamRetry(name);
+            log("debug", "retrying upstream call", { component: "upstream-client", service: name, attempt: n + 1, attempts, waitMs, correlationId });
+            up = undefined;
+            pause = setTimeout(() => { pause = undefined; if (!settled) attempt(n + 1); }, waitMs);
+            return;
+          }
+        }
+        finish(outcome, error);
+      };
+      const abort = (): void => { cancelled = true; if (up) up.destroy(new Error("cancelled")); else cancel(); };
+      const deadline = setTimeout(() => {
+        timedOut = true;
+        if (up) up.destroy(new Error("upstream deadline"));
+        else if (last) finish(last.outcome, last.error);
+        else fail("timeout", "timeout", `"${name}" did not answer in time`);
+      }, timeoutMs);
       deadline.unref();
       if (opts.signal) {
-        if (opts.signal.aborted) abort();
+        if (opts.signal.aborted) cancelled = true;
         else { opts.signal.addEventListener("abort", abort, { once: true }); cleanup.push(() => opts.signal!.removeEventListener("abort", abort)); }
       }
       // the client of the current request went away: the work done on its behalf stops
       if (ctx?.res) {
         const res = ctx.res;
         const onClose = (): void => { if (!res.writableFinished) abort(); };
-        if (res.closed && !res.writableFinished) abort(); else { res.once("close", onClose); cleanup.push(() => res.off("close", onClose)); }
+        if (res.closed && !res.writableFinished) cancelled = true; else { res.once("close", onClose); cleanup.push(() => res.off("close", onClose)); }
       }
-      up.on("timeout", () => { timedOut = true; up.destroy(new Error("upstream timeout")); });
-      up.on("error", (err: NodeJS.ErrnoException) => {
-        if (cancelled) return fail("aborted", "cancelled", `the call to "${name}" was cancelled`);
-        const f = upstreamFailure(err, timedOut);
-        const kind: UpstreamCallKind = f.error === "upstream_timeout" ? "timeout" : f.error === "upstream_unavailable" ? "unavailable" : f.error === "upstream_tls" ? "tls" : "invalid_response";
-        const outcome: UpstreamOutcome = kind === "timeout" ? "timeout" : kind === "unavailable" ? "unavailable" : kind === "tls" ? "tls" : "bad_gateway";
-        fail(outcome, kind, kind === "timeout" ? `"${name}" did not answer in time` : kind === "unavailable" ? `"${name}" could not be reached` : kind === "tls" ? `the TLS connection to "${name}" could not be established or verified` : `the exchange with "${name}" failed`);
-      });
-      up.on("response", (r) => {
-        const status = r.statusCode ?? 0;
-        const declared = r.headers["content-length"] === undefined ? undefined : Number(r.headers["content-length"]);
-        if (declared !== undefined && (!Number.isFinite(declared) || declared > maxResponse)) {
-          r.destroy(); up.destroy();
-          return fail("response_too_large", "response_too_large", `the response of "${name}" is larger than the limit (${maxResponse} bytes)`);
-        }
-        const chunks: Buffer[] = [];
-        let got = 0;
-        r.on("data", (c: Buffer) => {
-          got += c.length;
-          if (got > maxResponse) { r.destroy(); up.destroy(); fail("response_too_large", "response_too_large", `the response of "${name}" is larger than the limit (${maxResponse} bytes)`); return; }
-          chunks.push(c);
-        });
-        r.on("error", () => fail(cancelled ? "aborted" : timedOut ? "timeout" : "bad_gateway", cancelled ? "cancelled" : timedOut ? "timeout" : "invalid_response", cancelled ? `the call to "${name}" was cancelled` : timedOut ? `"${name}" did not answer in time` : `the response of "${name}" was interrupted`));
-        r.on("aborted", () => fail(cancelled ? "aborted" : "bad_gateway", cancelled ? "cancelled" : "invalid_response", cancelled ? `the call to "${name}" was cancelled` : `the response of "${name}" was interrupted`));
-        r.on("end", () => {
-          const body = Buffer.concat(chunks);
-          const contentType = String(r.headers["content-type"] ?? "");
-          // a redirect is an answer like any other: it is never followed, so a service cannot steer a call to another host
-          if (status < 200 || status > 299) {
-            const problem = problemOf(contentType, body);
-            return fail(status >= 500 ? "bad_gateway" : "ok", "status", `"${name}" answered ${status}`, { status, ...(problem ? { problem } : {}) });
+
+      const attempt = (n: number): void => {
+        if (cancelled) return cancel();
+        if (breaker) {
+          const p = breaker.acquire();
+          if (!isPermit(p)) {
+            if (last) return finish(last.outcome, last.error); // the circuit opened during this call: the last real failure is the answer
+            const e = new UpstreamCallError(name, "unavailable", `the circuit of "${name}" is open: the call was not sent`, { circuitOpen: true, retryAfterSeconds: retryAfterSeconds(p.refusedForMs) });
+            return finish("circuit_open", e);
           }
-          const responseHeaders = safeHeaders(r.headers);
-          if (opts.responseType === "text") return finish("ok", { status, headers: responseHeaders, data: body.toString("utf8") as T });
-          if (body.length === 0) return finish("ok", { status, headers: responseHeaders, data: undefined as T });
-          if (!/^application\/([a-z0-9.-]+\+)?json\b/i.test(contentType)) return fail("bad_gateway", "invalid_response", `"${name}" answered ${status} with a body that is not JSON`);
-          try { finish("ok", { status, headers: responseHeaders, data: JSON.parse(body.toString("utf8")) as T }); }
-          catch { fail("bad_gateway", "invalid_response", `"${name}" answered ${status} with invalid JSON`); }
+          permit = p;
+        }
+        let attemptTimedOut = false, answered = false;
+        const reqOptions = { host: target.host, port: target.port, method, path: fullPath, headers, timeout: L.upstreamTimeoutMs };
+        const u: ClientRequest = target.material
+          ? httpsRequest({ ...reqOptions, agent: target.material.current(), ...(target.material.serverName ? { servername: target.material.serverName } : {}) })
+          : httpRequest(reqOptions);
+        up = u;
+        const current = (): boolean => !settled && u === up;
+        u.on("timeout", () => { attemptTimedOut = true; u.destroy(new Error("upstream timeout")); });
+        u.on("error", (err: NodeJS.ErrnoException) => {
+          if (!current()) return;
+          if (cancelled) { if (permit) { breaker?.release(permit); permit = undefined; } return cancel(); }
+          if (answered) return; // the response handlers report it
+          report(true);
+          const f = upstreamFailure(err, timedOut || attemptTimedOut);
+          const kind: UpstreamCallKind = f.error === "upstream_timeout" ? "timeout" : f.error === "upstream_unavailable" ? "unavailable" : f.error === "upstream_tls" ? "tls" : "invalid_response";
+          const outcome: UpstreamOutcome = kind === "timeout" ? "timeout" : kind === "unavailable" ? "unavailable" : kind === "tls" ? "tls" : "bad_gateway";
+          const error = new UpstreamCallError(name, kind, kind === "timeout" ? `"${name}" did not answer in time` : kind === "unavailable" ? `"${name}" could not be reached` : kind === "tls" ? `the TLS connection to "${name}" could not be established or verified` : `the exchange with "${name}" failed`);
+          // no answer yet (refused, unreachable, reset, timed out): the request may be repeated; a TLS failure never is
+          failOrRetry(n, kind === "timeout" || kind === "unavailable" || err.code === "ECONNRESET" || err.code === "EPIPE", undefined, outcome, error);
         });
-      });
-      up.end(payload);
+        u.on("response", (r) => {
+          if (!current()) { r.resume(); return; }
+          answered = true;
+          const status = r.statusCode ?? 0;
+          report(status >= 500);
+          const declared = r.headers["content-length"] === undefined ? undefined : Number(r.headers["content-length"]);
+          if (declared !== undefined && (!Number.isFinite(declared) || declared > maxResponse)) {
+            r.destroy(); u.destroy();
+            return fail("response_too_large", "response_too_large", `the response of "${name}" is larger than the limit (${maxResponse} bytes)`);
+          }
+          const chunks: Buffer[] = [];
+          let got = 0;
+          r.on("data", (c: Buffer) => {
+            got += c.length;
+            if (got > maxResponse) { r.destroy(); u.destroy(); fail("response_too_large", "response_too_large", `the response of "${name}" is larger than the limit (${maxResponse} bytes)`); return; }
+            chunks.push(c);
+          });
+          r.on("error", () => { if (current()) fail(cancelled ? "aborted" : timedOut ? "timeout" : "bad_gateway", cancelled ? "cancelled" : timedOut ? "timeout" : "invalid_response", cancelled ? `the call to "${name}" was cancelled` : timedOut ? `"${name}" did not answer in time` : `the response of "${name}" was interrupted`); });
+          r.on("aborted", () => { if (current()) fail(cancelled ? "aborted" : "bad_gateway", cancelled ? "cancelled" : "invalid_response", cancelled ? `the call to "${name}" was cancelled` : `the response of "${name}" was interrupted`); });
+          r.on("end", () => {
+            if (!current()) return;
+            const body = Buffer.concat(chunks);
+            const contentType = String(r.headers["content-type"] ?? "");
+            // a redirect is an answer like any other: it is never followed, so a service cannot steer a call to another host
+            if (status < 200 || status > 299) {
+              const problem = problemOf(contentType, body);
+              const error = new UpstreamCallError(name, "status", `"${name}" answered ${status}`, { status, ...(problem ? { problem } : {}) });
+              return failOrRetry(n, transientStatus(status), parseRetryAfter(r.headers["retry-after"]), status >= 500 ? "bad_gateway" : "ok", error);
+            }
+            const responseHeaders = safeHeaders(r.headers);
+            if (opts.responseType === "text") return finish("ok", { status, headers: responseHeaders, data: body.toString("utf8") as T });
+            if (body.length === 0) return finish("ok", { status, headers: responseHeaders, data: undefined as T });
+            if (!/^application\/([a-z0-9.-]+\+)?json\b/i.test(contentType)) return fail("bad_gateway", "invalid_response", `"${name}" answered ${status} with a body that is not JSON`);
+            try { finish("ok", { status, headers: responseHeaders, data: JSON.parse(body.toString("utf8")) as T }); }
+            catch { fail("bad_gateway", "invalid_response", `"${name}" answered ${status} with invalid JSON`); }
+          });
+        });
+        u.end(payload);
+      };
+      attempt(1);
+    });
+    if (!serviceAuth) return run();
+    // service credentials: the token is obtained first; without it nothing is sent to the upstream
+    return serviceAuth.then((a) => {
+      if (a.kind === "failed") {
+        log("warn", "service token could not be obtained: the upstream was not called", { component: "upstream-client", service: name, auth: auth!.mode, reason: a.code, ...(a.oauthError ? { oauthError: a.oauthError } : {}), correlationId });
+        throw new UpstreamCallError(name, "credentials", `no token could be obtained for "${name}" from the identity provider (${a.code})`);
+      }
+      if (a.kind === "refused") return refuse("policy", `the call to "${name}" cannot carry its service credentials: ${a.reason}`);
+      if (a.kind === "token") headers["authorization"] = a.authorization;
+      return run();
     });
   }
 }

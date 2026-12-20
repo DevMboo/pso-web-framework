@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace Pso\Laravel;
 
 use Illuminate\Contracts\Cache\Repository;
+use Pso\Dispatch\BacklogSampler;
 
 /**
  * Request counters in the Prometheus text format. PHP serves each request in its own state, so the counters live in the shared cache store
- * (config pso.metrics_store); nothing is pushed anywhere.
+ * (config pso.metrics_store); nothing is pushed anywhere. The pso:work worker also writes its last Dispatch backlog sample there (consumer
+ * lag, pending, dead-letter depth gauges).
  */
 final class Metrics
 {
     private const INDEX = 'pso:metrics:index';
+    private const BACKLOG = 'pso:metrics:dispatch-backlog';
 
     public function __construct(private readonly Repository $cache, private readonly string $service)
     {
@@ -53,6 +56,37 @@ final class Metrics
             $v = (int) $this->cache->get($k, 0) / 1000;
             $out .= $series . ' ' . (fmod($v, 1.0) === 0.0 ? (string) (int) $v : number_format($v, 6, '.', '')) . "\n";
         }
+        try {
+            $backlog = $this->cache->get(self::BACKLOG);
+            if (is_array($backlog)) {
+                $out .= BacklogSampler::prometheus($backlog);
+            }
+        } catch (\Throwable) {
+            // the counters are still served
+        }
         return $out;
+    }
+
+    /**
+     * The last consumer lag / dead-letter depth sample of the pso:work worker (BacklogSampler), served by /metrics as gauges. It expires
+     * after $ttlSeconds (a few intervals): a stopped worker leaves no stale numbers behind.
+     */
+    public function backlog(array $snapshot, int $ttlSeconds): void
+    {
+        try {
+            $this->cache->put(self::BACKLOG, $snapshot, $ttlSeconds);
+        } catch (\Throwable) {
+            // metrics never fail the worker
+        }
+    }
+
+    public function lastBacklog(): ?array
+    {
+        try {
+            $b = $this->cache->get(self::BACKLOG);
+            return is_array($b) ? $b : null;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 }

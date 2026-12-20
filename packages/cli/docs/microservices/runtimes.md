@@ -238,7 +238,7 @@ ok      php        8.5.11  (laravel: PHP (artisan, tests), >= 8.3.0)
 Generated services consume versioned PSO packages, never copied source: `Pso.AspNetCore`, `Pso.EntityFrameworkCore` and `Pso.Dispatch.*` (NuGet), `pso/laravel` (Composer), and `pso-sdk`, `pso-fastapi` and `pso-django` (Python). They are vendored per service into `.pso/vendor/<ecosystem>` from the development kit that ships with the CLI (`node_modules/@pso/cli/dependency/`, organized as `dotnet/nuget`, `php/composer` and `python/wheels` with a `kit.json` that records the SHA-256 of every package; a copy that does not match is refused). `PSO_SDK_DIR` points at another kit. Every SDK implements the same contracts:
 
 - **Security.** JWT validation with asymmetric algorithms only, exact issuer, audience, required `exp` and `sub`, a JWKS access policy (private addresses refused unless approved, no redirects), scopes from `scope` and `scp`, roles from a configurable claim, deny by default, and access decided before the body is parsed.
-- **Transport.** TLS and mutual TLS from `PSO_TLS_*`, and service-to-service clients with retries only for idempotent requests (or a POST with an `Idempotency-Key`).
+- **Transport.** TLS and mutual TLS from `PSO_TLS_*`, and service-to-service clients with bounded retries for idempotent requests (a POST or PATCH only with an `Idempotency-Key` and `PSO_UPSTREAM_<NAME>_RETRY_NON_IDEMPOTENT=true`) and an opt-in circuit breaker.
 - **Errors.** RFC 9457 Problem Details with the PSO member order and the shared catalog.
 - **Operations.** Redacted JSON logs with correlation ids, rate limiting, health (`/health/live`, `/health/ready`), metrics, graceful shutdown, and secrets read from files (`PSO_SECRET_FILES`).
 - **Messaging.** PSO Dispatch: the same envelope, signatures, idempotency, retry and dead letters as everywhere else (see [Dispatch in the native runtimes](/dispatch/native-runtimes)).
@@ -247,7 +247,7 @@ All of them read the same neutral environment (`PSO_SERVICE_NAME`, `PSO_JWT_*`, 
 
 ## Generators
 
-`make:*` follows the runtime. `pso make:controller invoices --service billing` writes a C# controller, a Laravel controller, a FastAPI router or a DRF view set. A generator that has no meaning in a runtime (a Spring port or adapter, for example) fails **before** any file is written and names the native equivalent. Django applications are created with `pso make:app <name> --service <service>`.
+`make:*` follows the runtime. `pso make:controller invoices --service billing` writes a C# controller, a Laravel controller, a FastAPI router or a DRF view set. A generator that has no meaning in a runtime (a Spring port or adapter, for example) fails **before** any file is written and names the native equivalent. Django applications are created with `pso make:app <name> --service <service>`. `pso make:client <service> --service <native service>` generates a typed client of another service from its contract in each runtime's idiom (C# records, PHP readonly DTOs, Pydantic models for FastAPI, dataclasses for Django) on top of the SDK's service client ([generated clients](/microservices/service-to-service#generated-clients)).
 
 ## Limits and what is not supported
 

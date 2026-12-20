@@ -1,7 +1,8 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { Capabilities, ClaimResult, Delivery, DispatchAdapter, DispatchHealth, IdempotencyStore, PublishOptions, PublishResult, Subscription, SubscriptionHandle } from "./adapter.ts";
 import type { DispatchConfig } from "./config.ts";
 import { DispatchError, serializeEnvelope, type DispatchEnvelope } from "./envelope.ts";
+import { retryNames } from "./retry.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type RedisClient = any;
@@ -23,7 +24,7 @@ const fieldsToObject = (f: string[]): Record<string, string> => { const o: Recor
  * and recovery of stale pending entries (XAUTOCLAIM) so a crashed consumer's messages are processed by another one.
  */
 export class RedisStreamsAdapter implements DispatchAdapter {
-  readonly capabilities: Capabilities = { provider: "redis", publishAck: "XADD acknowledged by Redis: in memory, durable only if the server persists (AOF) or replicates", ordering: "per-key", consumerGroups: true, redelivery: true, delayedRetry: false, deadLetter: true, lag: true };
+  readonly capabilities: Capabilities = { provider: "redis", publishAck: "XADD acknowledged by Redis: in memory, durable only if the server persists (AOF) or replicates", ordering: "per-key", consumerGroups: true, redelivery: true, delayedRetry: true, deadLetter: true, lag: true };
   private readonly cfg: DispatchConfig["redis"];
   private redis: RedisClient | undefined;
   private readonly extra: RedisClient[] = [];
@@ -61,6 +62,14 @@ export class RedisStreamsAdapter implements DispatchAdapter {
       const m = String((e as Error).message);
       if (!m.includes("BUSYGROUP")) throw new DispatchError(m.includes("requires the key to exist") ? "PSO_DISPATCH_TOPOLOGY_MISSING" : "PSO_DISPATCH_SUBSCRIBE", m.includes("requires the key to exist") ? `stream "${s.channel}" does not exist and dispatch.redis.streamCreation is "require"` : `cannot create consumer group (${(e as Error).name})`, { cause: e });
     }
+    // delayed redelivery: due retries of this group are moved from a sorted set into the group's own retry stream, read beside the channel
+    const delayed = !!s.retryTiers?.length;
+    const retryStream = retryNames.redisStream(s.channel, s.group), delayedKey = retryNames.redisDelayed(s.channel, s.group);
+    if (delayed) {
+      try { await this.redis.xgroup("CREATE", retryStream, s.group, "0", "MKSTREAM"); }
+      catch (e) { if (!String((e as Error).message).includes("BUSYGROUP")) throw new DispatchError("PSO_DISPATCH_SUBSCRIBE", `cannot create the retry stream's consumer group (${(e as Error).name})`, { cause: e }); }
+    }
+    const streams = delayed ? [s.channel, retryStream] : [s.channel];
     const reader = await client(this.cfg.url); // a dedicated connection: XREADGROUP BLOCK would stall everything else
     this.extra.push(reader);
     let running = true, inFlight = 0, lastClaim = 0;
@@ -69,14 +78,25 @@ export class RedisStreamsAdapter implements DispatchAdapter {
     let halt: () => void = () => undefined;
     const halted = new Promise<undefined>((r) => { halt = () => r(undefined); });
     const read = <T>(op: Promise<T>): Promise<T | undefined> => { op.catch(() => undefined); return Promise.race([op, halted]); };
-    this.loops.push(() => { running = false; halt(); });
-    const toDelivery = (id: string, f: string[]): Delivery => {
+    this.loops.push(() => { running = false; halt(); clearInterval(mover); });
+    const toDelivery = (id: string, f: string[], stream: string): Delivery => {
       const o = fieldsToObject(f);
       const headers: Record<string, string> = {};
       for (const [k, v] of Object.entries(o)) if (k.startsWith("h:")) headers[k.slice(2)] = v;
-      return { channel: s.channel, body: Buffer.from(o["envelope"] ?? ""), headers, ack: async () => { await this.redis.xack(s.channel, s.group, id); inFlight--; }, nack: async () => { inFlight--; /* stays pending: reclaimed after dispatch.redis.minIdle */ } };
+      const d: Delivery = { channel: s.channel, body: Buffer.from(o["envelope"] ?? ""), headers, ack: async () => { await this.redis.xack(stream, s.group, id); inFlight--; }, nack: async () => { inFlight--; /* stays pending: reclaimed after dispatch.redis.minIdle */ } };
+      if (delayed) d.retryLater = async (delayMs, h) => {
+        // the same stream entry fields (body untouched) with the retry headers, behind a unique id: ZADD and XACK in one atomic step
+        const fields: string[] = ["envelope", o["envelope"] ?? "", ...(o["key"] !== undefined ? ["key", o["key"]] : [])];
+        for (const [k, v] of Object.entries(h)) fields.push(`h:${k}`, v);
+        await this.redis.eval(SCHEDULE_RETRY, 2, delayedKey, stream, String(Date.now() + delayMs), JSON.stringify([randomUUID(), ...fields]), s.group, id);
+        inFlight--;
+      };
+      return d;
     };
-    const run = (id: string, f: string[]) => { inFlight++; const d = toDelivery(id, f); void s.onMessage(d).catch(async () => { await d.nack(); }); };
+    const run = (id: string, f: string[], stream: string) => { inFlight++; const d = toDelivery(id, f, stream); void s.onMessage(d).catch(async () => { await d.nack(); }); };
+    // the mover: due retries go to the retry stream (several consumers may run it: each entry is moved once, inside one script)
+    const mover = delayed ? setInterval(() => { this.redis?.eval(MOVE_DUE, 2, delayedKey, retryStream, String(Date.now()), "100", String(this.cfg.maxLength)).catch(() => undefined); }, 250) : undefined;
+    mover?.unref();
     const loop = (async () => {
       while (running) {
         try {
@@ -85,14 +105,17 @@ export class RedisStreamsAdapter implements DispatchAdapter {
           const count = Math.min(free, s.batchSize);
           if (Date.now() - lastClaim > Math.max(500, this.cfg.minIdleMs / 2)) {
             lastClaim = Date.now();
-            const claimed = await read(reader.xautoclaim(s.channel, s.group, this.consumer, this.cfg.minIdleMs, "0-0", "COUNT", count) as Promise<unknown[]>);
+            for (const stream of streams) {
+              const claimed = await read(reader.xautoclaim(stream, s.group, this.consumer, this.cfg.minIdleMs, "0-0", "COUNT", count) as Promise<unknown[]>);
+              if (!running) break;
+              for (const [id, f] of (claimed?.[1] ?? []) as Array<[string, string[]]>) if (f) run(id, f, stream);
+            }
             if (!running) break;
-            for (const [id, f] of (claimed?.[1] ?? []) as Array<[string, string[]]>) if (f) run(id, f);
             if (s.concurrency - inFlight <= 0) continue;
           }
-          const res = await read(reader.xreadgroup("GROUP", s.group, this.consumer, "COUNT", count, "BLOCK", this.cfg.blockMs, "STREAMS", s.channel, ">") as Promise<unknown>);
+          const res = await read(reader.xreadgroup("GROUP", s.group, this.consumer, "COUNT", count, "BLOCK", this.cfg.blockMs, "STREAMS", ...streams, ...streams.map(() => ">")) as Promise<unknown>);
           if (!running) break;
-          for (const [, entries] of (res ?? []) as Array<[string, Array<[string, string[]]>]>) for (const [id, f] of entries) run(id, f);
+          for (const [stream, entries] of (res ?? []) as Array<[string, Array<[string, string[]]>]>) for (const [id, f] of entries) run(id, f, String(stream));
         } catch (e) {
           if (!running) break;
           await sleep(500); // transient connection problems: ioredis reconnects; pending messages remain pending
@@ -102,7 +125,7 @@ export class RedisStreamsAdapter implements DispatchAdapter {
     })();
     return {
       stop: async (timeoutMs) => {
-        running = false; halt();
+        running = false; halt(); clearInterval(mover);
         const end = Date.now() + timeoutMs;
         while (inFlight > 0 && Date.now() < end) await sleep(10);
         reader.disconnect();
@@ -118,6 +141,23 @@ export class RedisStreamsAdapter implements DispatchAdapter {
       for (const g of groups) { const o = fieldsToObject(g.map(String)); if (o["name"] === group) return { pending: Number(o["pending"]), lag: o["lag"] === undefined || o["lag"] === "" ? null : Number(o["lag"]) }; }
     } catch { /* no such stream */ }
     return undefined;
+  }
+
+  /** BacklogProbe (backlog.ts): like groupInfo, but a failure is an error to the sampler instead of "no information". */
+  async consumerBacklog(channel: string, group: string): Promise<{ lag: number | null; pending: number | null }> {
+    if (!this.redis) throw new DispatchError("PSO_DISPATCH_NOT_CONNECTED", "Redis adapter is not connected");
+    const groups = (await this.redis.xinfo("GROUPS", channel)) as Array<unknown[]>;
+    for (const g of groups) {
+      const o = fieldsToObject(g.map((x) => (x === null ? "" : String(x))));
+      if (o["name"] === group) return { lag: o["lag"] === undefined || o["lag"] === "" ? null : Number(o["lag"]), pending: Number(o["pending"]) };
+    }
+    throw new DispatchError("PSO_DISPATCH_GROUP_MISSING", "the consumer group does not exist on the stream");
+  }
+
+  /** BacklogProbe: entries held in the dead-letter stream (0 when nothing was ever dead-lettered: the stream does not exist yet). */
+  async deadLetterDepth(deadLetterChannel: string): Promise<number> {
+    if (!this.redis) throw new DispatchError("PSO_DISPATCH_NOT_CONNECTED", "Redis adapter is not connected");
+    return Number(await this.redis.xlen(deadLetterChannel));
   }
 
   async health(): Promise<DispatchHealth> {
@@ -137,6 +177,23 @@ export class RedisStreamsAdapter implements DispatchAdapter {
     }
   }
 }
+
+// Delayed redelivery. SCHEDULE_RETRY: KEYS delayed set, source stream; ARGV due (epoch ms), member, group, entry id. The copy is
+// stored and the original acknowledged in one atomic step. MOVE_DUE: KEYS delayed set, retry stream; ARGV now, batch, maxLength. A member
+// is a JSON array: a unique id followed by the stream entry's field/value pairs.
+const SCHEDULE_RETRY = `redis.call('ZADD', KEYS[1], ARGV[1], ARGV[2])
+return redis.call('XACK', KEYS[2], ARGV[3], ARGV[4])`;
+const MOVE_DUE = `local due = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, tonumber(ARGV[2]))
+local n = 0
+for _, m in ipairs(due) do
+  if redis.call('ZREM', KEYS[1], m) == 1 then
+    local f = cjson.decode(m)
+    table.remove(f, 1)
+    redis.call('XADD', KEYS[2], 'MAXLEN', '~', ARGV[3], '*', unpack(f))
+    n = n + 1
+  end
+end
+return n`;
 
 // Each script is one atomic step on the server. A completion record is the value "1" (what earlier versions wrote, so their records
 // stay valid); a lease is "p:<owner>" with its own expiry, so a consumer that crashed after claiming blocks nobody past the lease.

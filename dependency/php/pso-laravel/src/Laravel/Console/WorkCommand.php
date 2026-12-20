@@ -6,9 +6,14 @@ namespace Pso\Laravel\Console;
 
 use Illuminate\Console\Command;
 use Psr\Log\LoggerInterface;
+use Pso\Dispatch\BacklogProbe;
+use Pso\Dispatch\BacklogSampler;
 use Pso\Dispatch\Dispatcher;
 use Pso\Laravel\Handlers;
+use Pso\Laravel\Metrics;
 use Pso\Laravel\Outbox;
+use Pso\Observability\LogExport;
+use Pso\Observability\Tracing;
 use Pso\Settings\PsoSettings;
 
 /**
@@ -45,10 +50,24 @@ final class WorkCommand extends Command
         $log->info('worker started', ['consumers' => array_column($d->consumers(), 'type'), 'relay' => $relay, 'provider' => $d->adapter->provider()]);
         $lastRelay = 0.0;
         $ticks = 0;
-        $tick = function () use ($d, $relay, $settings, &$lastRelay, &$ticks): void {
+        // consumer lag / dead-letter depth: sampled here, between polls (never on the message path), published to /metrics through the
+        // shared metrics store; PSO_DISPATCH_BACKLOG_INTERVAL=0s turns it off
+        $backlog = $consume && $d->adapter instanceof BacklogProbe ? BacklogSampler::settings(array_map('strval', array_filter(getenv(), 'is_string'))) : null;
+        $sampler = $backlog !== null && $backlog['intervalMs'] > 0
+            ? new BacklogSampler($d->adapter, $d->adapter->provider(), BacklogSampler::targets($d), $backlog, (bool) ($settings->dispatch['deadLetter'] ?? true)) : null;
+        $metrics = $sampler !== null ? $this->laravel->make(Metrics::class) : null;
+        $lastLogFlush = microtime(true);
+        $tick = function () use ($d, $relay, $settings, &$lastRelay, &$ticks, $sampler, $backlog, $metrics, &$lastLogFlush): void {
             if ($this->option('once') && ++$ticks > 1) {
                 $d->stop(); // --once: one relay pass and one poll of every subscription, then exit
                 return;
+            }
+            if ($sampler !== null && ($snap = $sampler->tick()) !== null) {
+                $metrics->backlog($snap, max(60, intdiv(3 * $backlog['intervalMs'] + $backlog['timeoutMs'], 1000)));
+            }
+            if (microtime(true) - $lastLogFlush >= 5.0) { // log lines written outside a message (PHP has no background exporter)
+                $lastLogFlush = microtime(true);
+                LogExport::flush();
             }
             if ($relay && (microtime(true) - $lastRelay) * 1000 >= $settings->dispatch['outboxPollMs']) {
                 $lastRelay = microtime(true);
@@ -71,6 +90,7 @@ final class WorkCommand extends Command
         }
         $d->adapter->close();
         $log->info('worker stopped');
+        Tracing::flush();
         return self::SUCCESS;
     }
 }

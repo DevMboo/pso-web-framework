@@ -28,6 +28,7 @@ import { LAYERED_JPA_YML } from "./project-structure.ts";
 import { CUSTOM_README, INFRA_CUSTOM_DIR, INFRA_IGNORE_FILE, ROOT_IGNORE_BLOCK } from "@pso/infra";
 import { DEV_DB_PROFILE } from "./spring-dev-db.ts";
 import { ensureProjectWorkReadme } from "@pso/frontend/node";
+import { loadPlugins, pluginDiagnostics } from "./plugins.ts";
 
 export interface Ctx {
   cwd: string;
@@ -382,6 +383,8 @@ export function validateAll(ctx: Ctx): { diagnostics: Diagnostic[]; manifests: A
   }
   diagnostics.push(...crossValidate(root, config));
   diagnostics.push(...frontendDiagnostics(root, config));
+  // registered plugins: manifest, integrity and collision problems, then the findings of their declarative rules (nothing of a plugin runs)
+  diagnostics.push(...pluginDiagnostics(root, config));
   return { diagnostics, manifests };
 }
 
@@ -398,7 +401,7 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   "validate": {
-    usage: "pso validate [--write-manifest [--dry-run]] [--json]",
+    usage: "pso validate [--write-manifest [--dry-run]] [--no-cache] [--json]",
     summary: "Validate workspace structure, conventions and contracts (exit 1 on errors)",
     run(ctx) {
       const { diagnostics, manifests } = validateAll(ctx);
@@ -473,7 +476,13 @@ export const COMMANDS: Record<string, Command> = {
       ];
       // native runtimes: the installed tool when it is new enough, otherwise the pinned toolchain image (needs Docker). PSO never installs a runtime.
       let used = new Set<string>();
+      let blockingPlugins = false;
       try { const ws = findWorkspaceRoot(ctx.cwd); if (ws) used = new Set(loadWorkspace(ws).config?.services.map((s) => s.runtime) ?? []); } catch { /* outside a workspace: every runtime is informative */ }
+      // registered plugins: a plugin whose manifest is invalid or whose files changed since registration blocks (nothing of it is executed here)
+      try {
+        const ws = findWorkspaceRoot(ctx.cwd); const cfg = ws ? loadWorkspace(ws).config : undefined;
+        if (ws && cfg) for (const p of loadPlugins(ws, cfg).plugins) { checks.push({ name: `plugin ${p.lock.name}`, ok: p.ok, detail: p.ok ? `${p.lock.version} (integrity verified)` : p.problems.map((d) => d.code).join(", "), need: p.ok ? "registered plugin" : "see `pso plugin:list`" }); if (!p.ok) blockingPlugins = true; }
+      } catch { /* outside a workspace: no plugins */ }
       const docker = checks.find((c) => c.name === "docker")!.ok;
       let blocking = false;
       for (const [runtime, spec] of Object.entries(TOOLCHAINS)) {
@@ -484,8 +493,8 @@ export const COMMANDS: Record<string, Command> = {
         if (used.has(runtime) && !native && !docker) blocking = true;
         checks.push({ name: `=> ${runtime}`, runtime, ok: native || docker, detail: mode, need: used.has(runtime) ? "used by this workspace" : "not used by this workspace" });
       }
-      emit(ctx, checks, checks.map((c) => `${c.ok ? "ok     " : c.name.startsWith("=>") || used.has(c.runtime ?? "") ? "missing" : "absent "} ${c.name.padEnd(10)} ${c.detail}  (${c.need})`).join("\n"));
-      return checks[0]!.ok && !blocking ? 0 : 1;
+      emit(ctx, checks, checks.map((c) => `${c.ok ? "ok     " : c.name.startsWith("plugin ") ? "problem" : c.name.startsWith("=>") || used.has(c.runtime ?? "") ? "missing" : "absent "} ${c.name.padEnd(10)} ${c.detail}  (${c.need})`).join("\n"));
+      return checks[0]!.ok && !blocking && !blockingPlugins ? 0 : 1;
     },
   },
 };

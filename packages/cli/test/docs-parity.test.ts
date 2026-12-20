@@ -105,6 +105,12 @@ test("nothing implemented is still listed as unsupported, and what is listed is 
     ["inbound TLS on the orchestrator listener", /export function inboundTls/.test(src("packages", "http", "src", "runtime.ts")), /Inbound TLS termination in the orchestrator/i],
     ["trace context inside the dispatch envelope", /trace\?: \{ traceparent/.test(src("packages", "dispatch", "src", "envelope.ts")), /trace context carried inside the dispatch envelope/i],
     ["static frontend deployment", /static/.test(src("packages", "deploy", "src", "agent", "engine.ts")) && has("packages", "deploy", "test", "static-deploy.test.ts"), /and frontend deployment\./i],
+    ["retries and circuit breaker in the orchestrator's upstream calls", has("packages", "http", "src", "upstream-resilience.ts"), /Retries and circuit breakers for orchestrator upstream calls/i],
+    ["the Kubernetes connection provider", has("packages", "deploy", "src", "kubernetes.ts"), /Cloud providers other than SSH to a Linux server \(AWS, Azure, Google Cloud, Kubernetes\)/i],
+    ["generated clients for the native runtimes", has("packages", "cli", "src", "client-gen-native.ts"), /generated from a service contract for the native runtimes/i],
+    ["delayed redelivery", has("packages", "dispatch", "src", "retry.ts"), /at-least-once\), delayed redelivery/i],
+    ["consumer lag in Studio", has("packages", "dispatch", "src", "backlog.ts"), /consumer-lag display in Studio/i],
+    ["client credentials and token exchange", has("packages", "security", "src", "service-tokens.ts"), /token exchange and client-credentials flows\./i],
     ["token revocation and introspection", has("packages", "security", "src", "token-checks.ts"), /token revocation lists and introspection,/i],
     ["the external validation", has("packages", "cli", "docs", "cloud", "external-validation.md"), /NOT against an external cloud environment/],
   ];
@@ -116,9 +122,7 @@ test("nothing implemented is still listed as unsupported, and what is listed is 
   const http = walk(join(repo, "packages", "http", "src"), /\.ts$/).map(text).join("\n");
   assert.match(list, /CORS handling in the orchestrator/);
   assert.doesNotMatch(http, /access-control-allow-origin/i, "the orchestrator has no CORS handling");
-  assert.match(list, /circuit breakers/);
-  assert.doesNotMatch(http, /circuit/i);
-  assert.match(list, /token exchange and client-credentials/);
+  assert.match(list, /Circuit-breaker state shared between replicas/);
   assert.match(list, /Published packages/);
   for (const name of ["core", "http", "cli"]) assert.equal((JSON.parse(src("packages", name, "package.json")) as { publishConfig?: unknown }).publishConfig, undefined, `@pso/${name} is not configured for publication`);
   // the AI contexts take the list from the same constant: a hand-written copy would drift

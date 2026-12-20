@@ -30,6 +30,8 @@ export interface ConsumerMeta {
    * handler never runs. Start-up fails when no verification key is configured at all.
    */
   requireVerified?: boolean;
+  /** this consumer's retry policy (overrides dispatch.retry for its group), e.g. { mode: "delayed", delays: ["5s", "1m"] } */
+  retry?: import("./retry.ts").ConsumerRetry;
 }
 export type ConsumerClass = new (...args: never[]) => { handle(payload: never, ctx: ConsumeContext): unknown };
 
@@ -45,7 +47,7 @@ export interface ConsumeContext {
 }
 
 /** Marks a class as the consumer of one event type. It is only active when the class is listed in the module's EVENTS.pso.ts. */
-export function DispatchConsumer(event: string, options: { group?: string; concurrency?: number; requireVerified?: boolean } = {}): (target: ConsumerClass) => void {
+export function DispatchConsumer(event: string, options: { group?: string; concurrency?: number; requireVerified?: boolean; retry?: import("./retry.ts").ConsumerRetry } = {}): (target: ConsumerClass) => void {
   if (!isEventName(event)) throw new DispatchError("PSO_DISPATCH_EVENT_NAME", `invalid event name "${event}" (use a dotted lower-case name such as users.created)`);
   return (target) => Reflect.defineMetadata(CONSUMER_META, { event, ...options } satisfies ConsumerMeta, target);
 }

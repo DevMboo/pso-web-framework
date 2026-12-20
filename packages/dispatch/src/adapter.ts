@@ -10,8 +10,11 @@ export interface Capabilities {
   consumerGroups: true;
   /** messages delivered but not acknowledged are redelivered after a consumer crash */
   redelivery: true;
-  /** delayed (scheduled) redelivery is NOT provided by any adapter: retries run in-process with backoff */
-  delayedRetry: false;
+  /**
+   * broker-side delayed redelivery (dispatch.retry.mode "delayed"): deliveries offer retryLater(). Without it the runtime refuses the
+   * delayed mode; the default mode (inline) retries in process with backoff on every transport
+   */
+  delayedRetry: boolean;
   /** a dead-letter destination is a dedicated channel named <channel>.dlq written by the runtime */
   deadLetter: true;
   lag: boolean;
@@ -27,6 +30,12 @@ export interface Delivery {
   ack(): Promise<void>;
   /** give the message back for redelivery */
   nack(): Promise<void>;
+  /**
+   * Hands the message (the same body bytes, with `headers`) to the broker's retry topology of this delivery's group, to be delivered again
+   * after `delayMs`, and only then acknowledges this delivery. When it throws, this delivery is still unacknowledged. Present only on
+   * transports with `capabilities.delayedRetry` and subscriptions that declared `retryTiers`.
+   */
+  retryLater?(delayMs: number, headers: Record<string, string>): Promise<void>;
 }
 
 export interface Subscription {
@@ -35,6 +44,8 @@ export interface Subscription {
   /** messages processed at the same time */
   concurrency: number;
   batchSize: number;
+  /** delayed redelivery: the delays (ms) this subscription schedules; its retry topology is declared at subscribe. Absent = inline retries */
+  retryTiers?: number[];
   onMessage(delivery: Delivery): Promise<void>;
 }
 

@@ -1,1 +1,2 @@
 com.pso.spring.http.PsoHttpClientAutoConfiguration
+com.pso.spring.http.PsoHttpClientMetricsAutoConfiguration

@@ -18,5 +18,8 @@
     <ProjectReference Include="../../src/Pso.AspNetCore/Pso.AspNetCore.csproj" />
     <ProjectReference Include="../../src/Pso.EntityFrameworkCore/Pso.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../src/Pso.Testing/Pso.Testing.csproj" />
+    <ProjectReference Include="../../src/Pso.Dispatch.Redis/Pso.Dispatch.Redis.csproj" />
+    <ProjectReference Include="../../src/Pso.Dispatch.RabbitMQ/Pso.Dispatch.RabbitMQ.csproj" />
+    <ProjectReference Include="../../src/Pso.Dispatch.Kafka/Pso.Dispatch.Kafka.csproj" />
   </ItemGroup>
 </Project>

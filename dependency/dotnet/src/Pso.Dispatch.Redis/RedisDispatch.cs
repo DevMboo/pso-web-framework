@@ -6,9 +6,15 @@ namespace Pso.Dispatch.Redis;
 /// Redis Streams (never Pub/Sub), entry fields <c>envelope</c>, <c>key</c>, <c>h:&lt;header&gt;</c>: XADD with approximate MAXLEN, consumer
 /// groups, XREADGROUP, XACK only after processing, XAUTOCLAIM of entries left pending by a crashed consumer.
 /// </summary>
-public sealed class RedisStreamsAdapter(string url, int maxLength = 100_000, int minIdleMs = 60_000, int pollMs = 200) : IDispatchAdapter
+public sealed class RedisStreamsAdapter(string url, int maxLength = 100_000, int minIdleMs = 60_000, int pollMs = 200) : IDispatchAdapter, IDelayedRetryAdapter, IDispatchBacklogProbe
 {
     public const string Ack = "XADD acknowledged by Redis: in memory, durable only if the server persists (AOF) or replicates";
+    // delayed redelivery (identical scripts in every runtime): schedule = ZADD + XACK of the source entry; move = due members into the retry stream
+    private const string Schedule = "redis.call('ZADD', KEYS[1], ARGV[1], ARGV[2])\nreturn redis.call('XACK', KEYS[2], ARGV[3], ARGV[4])";
+    private const string Move = "local due = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, tonumber(ARGV[2]))\nlocal moved = 0\n"
+        + "for _, m in ipairs(due) do\n  if redis.call('ZREM', KEYS[1], m) == 1 then\n    local f = cjson.decode(m)\n    local args = { KEYS[2], 'MAXLEN', '~', ARGV[3], '*' }\n"
+        + "    for i = 2, #f do args[#args + 1] = f[i] end\n    redis.call('XADD', unpack(args))\n    moved = moved + 1\n  end\nend\nreturn moved";
+    private static readonly System.Text.Json.JsonSerializerOptions MemberJson = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private ConnectionMultiplexer? _mux;
     private readonly List<CancellationTokenSource> _loops = [];
     private readonly string _consumer = $"c-{Environment.ProcessId}-{Guid.NewGuid().ToString("N")[..8]}";
@@ -53,21 +59,53 @@ public sealed class RedisStreamsAdapter(string url, int maxLength = 100_000, int
     {
         try { await Db.StreamCreateConsumerGroupAsync(s.Channel, s.Group, "0", createStream: true); }
         catch (RedisServerException ex) when (ex.Message.Contains("BUSYGROUP", StringComparison.Ordinal)) { }
+        // delayed redelivery: a ZSET of scheduled entries moved (when due) into a retry stream this group also reads
+        var delayed = s.RetryTiers is { Count: > 0 };
+        var delayedKey = DispatchRetry.RedisDelayedKey(s.Channel, s.Group);
+        var retryStream = DispatchRetry.RedisRetryStream(s.Channel, s.Group);
+        if (delayed)
+        {
+            try { await Db.StreamCreateConsumerGroupAsync(retryStream, s.Group, "0", createStream: true); }
+            catch (RedisServerException ex) when (ex.Message.Contains("BUSYGROUP", StringComparison.Ordinal)) { }
+        }
         var cts = new CancellationTokenSource();
         _loops.Add(cts);
         var inFlight = 0;
         var lastClaim = DateTime.MinValue;
-        async Task Run(StreamEntry e)
+        async Task Run(StreamEntry e, string stream)
         {
             Interlocked.Increment(ref inFlight);
             var fields = e.Values.ToDictionary(v => v.Name.ToString(), v => v.Value);
             var headers = fields.Where(kv => kv.Key.StartsWith("h:", StringComparison.Ordinal)).ToDictionary(kv => kv.Key[2..], kv => kv.Value.ToString());
             var body = fields.TryGetValue("envelope", out var b) ? (byte[])b! : [];
             var d = new Delivery(s.Channel, body, headers,
-                async () => { await Db.StreamAcknowledgeAsync(s.Channel, s.Group, e.Id); Interlocked.Decrement(ref inFlight); },
-                () => { Interlocked.Decrement(ref inFlight); return Task.CompletedTask; }); // stays pending: reclaimed after min-idle
+                async () => { await Db.StreamAcknowledgeAsync(stream, s.Group, e.Id); Interlocked.Decrement(ref inFlight); },
+                () => { Interlocked.Decrement(ref inFlight); return Task.CompletedTask; }, // stays pending: reclaimed after min-idle
+                delayed ? async (delayMs, retryHeaders) =>
+                {
+                    // the stream-entry fields exactly as the main stream stores them, after a random uuid; ZADD + XACK in one atomic step
+                    var member = new List<string> { Guid.NewGuid().ToString(), "envelope", System.Text.Encoding.UTF8.GetString(body) };
+                    if (fields.TryGetValue("key", out var k)) { member.Add("key"); member.Add(k.ToString()); }
+                    foreach (var (hk, hv) in retryHeaders) { member.Add($"h:{hk}"); member.Add(hv); }
+                    var due = retryHeaders.TryGetValue(DispatchRetry.DueHeader, out var dueText) ? dueText : (DispatchRetry.NowMs() + delayMs).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    await Db.ScriptEvaluateAsync(Schedule, [delayedKey, stream], [due, System.Text.Json.JsonSerializer.Serialize(member, MemberJson), s.Group, e.Id]);
+                    Interlocked.Decrement(ref inFlight);
+                } : null);
             try { await s.OnMessage(d); } catch { await d.Nack(); }
         }
+        var mover = !delayed ? Task.CompletedTask : Task.Run(async () =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                try
+                {
+                    await Db.ScriptEvaluateAsync(Move, [delayedKey, retryStream], [DispatchRetry.NowMs(), 100, maxLength]);
+                    await Task.Delay(250, cts.Token);
+                }
+                catch (OperationCanceledException) { break; }
+                catch (Exception) { try { await Task.Delay(1000, cts.Token); } catch (OperationCanceledException) { break; } }
+            }
+        });
         var loop = Task.Run(async () =>
         {
             while (!cts.IsCancellationRequested)
@@ -81,11 +119,20 @@ public sealed class RedisStreamsAdapter(string url, int maxLength = 100_000, int
                     {
                         lastClaim = DateTime.UtcNow;
                         var claimed = await Db.StreamAutoClaimAsync(s.Channel, s.Group, _consumer, minIdleMs, "0-0", count);
-                        foreach (var e in claimed.ClaimedEntries) if (!e.IsNull) _ = Run(e);
+                        foreach (var e in claimed.ClaimedEntries) if (!e.IsNull) _ = Run(e, s.Channel);
+                        if (delayed)
+                        {
+                            var retried = await Db.StreamAutoClaimAsync(retryStream, s.Group, _consumer, minIdleMs, "0-0", count);
+                            foreach (var e in retried.ClaimedEntries) if (!e.IsNull) _ = Run(e, retryStream);
+                        }
                     }
                     var entries = await Db.StreamReadGroupAsync(s.Channel, s.Group, _consumer, ">", count);
-                    if (entries.Length == 0) { await Task.Delay(pollMs, cts.Token); continue; }
-                    foreach (var e in entries) _ = Run(e);
+                    foreach (var e in entries) _ = Run(e, s.Channel);
+                    // the group's retry stream (due redeliveries) with the slots left: the concurrency limit holds across both streams
+                    var left = delayed ? Math.Min(s.Concurrency - Volatile.Read(ref inFlight), s.BatchSize) : 0;
+                    var retries = left > 0 ? await Db.StreamReadGroupAsync(retryStream, s.Group, _consumer, ">", left) : [];
+                    foreach (var e in retries) _ = Run(e, retryStream);
+                    if (entries.Length == 0 && retries.Length == 0) { await Task.Delay(pollMs, cts.Token); continue; }
                 }
                 catch (OperationCanceledException) { break; }
                 catch (Exception) { try { await Task.Delay(500, cts.Token); } catch (OperationCanceledException) { break; } }
@@ -97,8 +144,20 @@ public sealed class RedisStreamsAdapter(string url, int maxLength = 100_000, int
             var end = DateTime.UtcNow.AddSeconds(10);
             while (Volatile.Read(ref inFlight) > 0 && DateTime.UtcNow < end) await Task.Delay(10);
             await loop;
+            await mover;
         });
     }
+
+    /// <summary>Backlog probe (Dispatch/Backlog.cs): XINFO GROUPS <c>lag</c> (null when Redis cannot tell) and <c>pending</c> of the group.</summary>
+    public async Task<ConsumerBacklogReading> ConsumerBacklogAsync(string channel, string group, CancellationToken ct)
+    {
+        foreach (var g in await Db.StreamGroupInfoAsync(channel))
+            if (g.Name == group) return new ConsumerBacklogReading(g.Lag, g.PendingMessageCount);
+        throw new DispatchException("PSO_DISPATCH_GROUP_MISSING", "the consumer group does not exist on the stream");
+    }
+
+    /// <summary>Backlog probe: entries held in the dead-letter stream (XLEN: 0 when nothing was ever dead-lettered).</summary>
+    public async Task<long> DeadLetterDepthAsync(string deadLetterChannel, CancellationToken ct) => await Db.StreamLengthAsync(deadLetterChannel);
 
     public async Task<DispatchHealth> HealthAsync(CancellationToken ct)
     {

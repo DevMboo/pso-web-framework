@@ -1,5 +1,6 @@
 package com.pso.dispatch.redis;
 
+import com.pso.dispatch.DelayedRetry;
 import com.pso.dispatch.DispatchAdapter;
 import com.pso.dispatch.DispatchException;
 import com.pso.dispatch.Envelope;
@@ -30,7 +31,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Redis Streams (never Pub/Sub): XADD with approximate MAXLEN retention, consumer groups, XREADGROUP, XACK only after processing and
  * recovery of stale pending entries (XAUTOCLAIM) so a crashed consumer's messages are processed by another one.
  */
-public final class RedisStreamsAdapter implements DispatchAdapter {
+public final class RedisStreamsAdapter implements DispatchAdapter, com.pso.dispatch.BacklogProbe {
 
     public record Config(String url, long maxLength, Duration minIdle, Duration block, boolean createStreams) {
     }
@@ -50,6 +51,31 @@ public final class RedisStreamsAdapter implements DispatchAdapter {
     @Override
     public Capabilities capabilities() {
         return new Capabilities("redis", "XADD acknowledged by Redis: in memory, durable only if the server persists (AOF) or replicates", "per-key", true);
+    }
+
+    @Override
+    public boolean delayedRetry() {
+        return true;
+    }
+
+    /** schedules one retry atomically: ZADD to the delay set, XACK of the delivery it replaces */
+    private static final String SCHEDULE = "redis.call('ZADD', KEYS[1], ARGV[1], ARGV[2]) redis.call('XACK', KEYS[2], ARGV[3], ARGV[4]) return 1";
+    /** moves the due retries to the retry stream; ZREM first, so parallel movers never move one twice */
+    private static final String MOVE = "local items = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, tonumber(ARGV[2])) local moved = 0 "
+        + "for _, m in ipairs(items) do if redis.call('ZREM', KEYS[1], m) == 1 then local f = cjson.decode(m) "
+        + "local args = {'XADD', KEYS[2], 'MAXLEN', '~', ARGV[3], '*'} for i = 2, #f do args[#args + 1] = f[i] end "
+        + "redis.call(unpack(args)) moved = moved + 1 end end return moved";
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    private static byte[] utf8(String s) {
+        return s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** One pass of the delayed-retry mover: the due retries of (channel, group) go to its retry stream. */
+    long moveDue(String channel, String group) {
+        Long n = conn.sync().eval(MOVE, io.lettuce.core.ScriptOutputType.INTEGER, new String[] {DelayedRetry.redisDelayedKey(channel, group), DelayedRetry.redisRetryStream(channel, group)},
+            utf8(String.valueOf(System.currentTimeMillis())), utf8("100"), utf8(String.valueOf(cfg.maxLength())));
+        return n == null ? 0 : n;
     }
 
     @Override
@@ -113,6 +139,17 @@ public final class RedisStreamsAdapter implements DispatchAdapter {
             }
             throw new DispatchException("PSO_DISPATCH_SUBSCRIBE", "cannot create consumer group (" + e.getClass().getSimpleName() + ")", e);
         }
+        boolean delayed = !s.retryTiers().isEmpty(); // delayed retry mode: the due retries are read by the same group from its retry stream
+        String retryStream = DelayedRetry.redisRetryStream(s.channel(), s.group());
+        if (delayed) {
+            try {
+                conn.sync().xgroupCreate(XReadArgs.StreamOffset.from(retryStream, "0"), s.group(), XGroupCreateArgs.Builder.mkstream(true));
+            } catch (RedisBusyException ignored) {
+                // the group already exists
+            } catch (RuntimeException e) {
+                throw new DispatchException("PSO_DISPATCH_SUBSCRIBE", "cannot create the retry consumer group (" + e.getClass().getSimpleName() + ")", e);
+            }
+        }
         StatefulRedisConnection<String, byte[]> reader = client.connect(CODEC); // dedicated: XREADGROUP BLOCK would stall everything else
         synchronized (readers) {
             readers.add(reader);
@@ -120,6 +157,20 @@ public final class RedisStreamsAdapter implements DispatchAdapter {
         Semaphore permits = new Semaphore(s.concurrency());
         AtomicInteger inFlight = new AtomicInteger();
         boolean[] running = {true};
+        Thread mover = !delayed ? null : Thread.ofVirtual().name("pso-redis-retry-" + s.channel()).start(() -> {
+            while (running[0]) {
+                try {
+                    moveDue(s.channel(), s.group());
+                } catch (RuntimeException e) {
+                    // transient: the retries stay in the delay set and move on a later pass
+                }
+                try {
+                    Thread.sleep(250);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        });
         Thread loop = Thread.ofVirtual().name("pso-redis-" + s.channel()).start(() -> {
             long lastClaim = 0;
             while (running[0]) {
@@ -133,13 +184,21 @@ public final class RedisStreamsAdapter implements DispatchAdapter {
                     List<StreamMessage<String, byte[]>> batch = new ArrayList<>();
                     if (System.currentTimeMillis() - lastClaim > Math.max(500, cfg.minIdle().toMillis() / 2)) {
                         lastClaim = System.currentTimeMillis();
-                        var claimed = reader.sync().xautoclaim(s.channel(), XAutoClaimArgs.Builder.xautoclaim(Consumer.from(s.group(), consumer), cfg.minIdle(), "0-0").count(count));
-                        if (claimed != null && claimed.getMessages() != null) {
-                            batch.addAll(claimed.getMessages());
+                        for (String stream : delayed ? List.of(s.channel(), retryStream) : List.of(s.channel())) {
+                            var claimed = reader.sync().xautoclaim(stream, XAutoClaimArgs.Builder.xautoclaim(Consumer.from(s.group(), consumer), cfg.minIdle(), "0-0").count(count));
+                            if (claimed != null && claimed.getMessages() != null) {
+                                for (StreamMessage<String, byte[]> cm : claimed.getMessages()) {
+                                    batch.add(new StreamMessage<>(stream, cm.getId(), cm.getBody())); // the stream it is acknowledged on
+                                }
+                            }
                         }
                     }
                     if (batch.isEmpty()) {
-                        List<StreamMessage<String, byte[]>> read = reader.sync().xreadgroup(Consumer.from(s.group(), consumer), XReadArgs.Builder.count(count).block(cfg.block().toMillis()), XReadArgs.StreamOffset.lastConsumed(s.channel()));
+                        @SuppressWarnings("unchecked")
+                        XReadArgs.StreamOffset<String>[] offsets = delayed
+                            ? new XReadArgs.StreamOffset[] {XReadArgs.StreamOffset.lastConsumed(s.channel()), XReadArgs.StreamOffset.lastConsumed(retryStream)}
+                            : new XReadArgs.StreamOffset[] {XReadArgs.StreamOffset.lastConsumed(s.channel())};
+                        List<StreamMessage<String, byte[]>> read = reader.sync().xreadgroup(Consumer.from(s.group(), consumer), XReadArgs.Builder.count(count).block(cfg.block().toMillis()), offsets);
                         if (read != null) {
                             batch.addAll(read);
                         }
@@ -186,6 +245,9 @@ public final class RedisStreamsAdapter implements DispatchAdapter {
             }
             reader.close();
             loop.interrupt();
+            if (mover != null) {
+                mover.interrupt();
+            }
         };
     }
 
@@ -197,6 +259,8 @@ public final class RedisStreamsAdapter implements DispatchAdapter {
             }
         });
         byte[] body = m.getBody().get("envelope");
+        byte[] key = m.getBody().get("key");
+        String source = m.getStream() != null ? m.getStream() : s.channel(); // the main stream, or the group's retry stream (delayed mode)
         return new Delivery() {
             private boolean done;
 
@@ -211,7 +275,7 @@ public final class RedisStreamsAdapter implements DispatchAdapter {
                 }
                 done = true;
                 try {
-                    conn.sync().xack(s.channel(), s.group(), m.getId());
+                    conn.sync().xack(source, s.group(), m.getId());
                 } finally {
                     inFlight.decrementAndGet();
                     permits.release();
@@ -224,6 +288,35 @@ public final class RedisStreamsAdapter implements DispatchAdapter {
                     return;
                 }
                 done = true; // stays pending: reclaimed after pso.dispatch.redis.min-idle
+                inFlight.decrementAndGet();
+                permits.release();
+            }
+
+            @Override
+            public synchronized void retryLater(long delayMillis, Map<String, String> retryHeaders) {
+                if (done) {
+                    return;
+                }
+                // the member is a uuid followed by the stream entry's field/value pairs, exactly as the main stream stores them
+                List<String> member = new ArrayList<>(List.of(UUID.randomUUID().toString(), "envelope", new String(body, java.nio.charset.StandardCharsets.UTF_8)));
+                if (key != null) {
+                    member.add("key");
+                    member.add(new String(key, java.nio.charset.StandardCharsets.UTF_8));
+                }
+                retryHeaders.forEach((k, v) -> {
+                    member.add("h:" + k);
+                    member.add(v);
+                });
+                long due = DelayedRetry.due(retryHeaders);
+                String text;
+                try {
+                    text = JSON.writeValueAsString(member);
+                } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                    throw new DispatchException("PSO_DISPATCH_RETRY", "cannot encode the retry (" + e.getClass().getSimpleName() + ")", e);
+                }
+                conn.sync().eval(SCHEDULE, io.lettuce.core.ScriptOutputType.INTEGER, new String[] {DelayedRetry.redisDelayedKey(s.channel(), s.group()), source},
+                    utf8(String.valueOf(due > 0 ? due : System.currentTimeMillis() + delayMillis)), utf8(text), utf8(s.group()), utf8(m.getId()));
+                done = true; // scheduled and acknowledged in one atomic step
                 inFlight.decrementAndGet();
                 permits.release();
             }
@@ -345,5 +438,47 @@ public final class RedisStreamsAdapter implements DispatchAdapter {
                 redis = null;
             }
         }
+    }
+
+    // ------------------------------------------------------------------ BacklogProbe (backlog sampling, never on the message path)
+
+    private static String text(Object o) {
+        return o == null ? null : o instanceof byte[] b ? new String(b, java.nio.charset.StandardCharsets.UTF_8) : String.valueOf(o);
+    }
+
+    /** BacklogProbe: XINFO GROUPS {@code lag} (null when Redis cannot tell, e.g. after trimming) and {@code pending} of the group. */
+    @Override
+    public com.pso.dispatch.BacklogProbe.Backlog consumerBacklog(String channel, String group) {
+        StatefulRedisConnection<String, byte[]> c = conn;
+        if (c == null) {
+            throw new DispatchException("PSO_DISPATCH_NOT_CONNECTED", "Redis adapter is not connected");
+        }
+        for (Object g : c.sync().xinfoGroups(channel)) {
+            if (!(g instanceof List<?> fields)) {
+                continue;
+            }
+            Map<String, Object> o = new HashMap<>();
+            for (int i = 0; i + 1 < fields.size(); i += 2) {
+                o.put(text(fields.get(i)), fields.get(i + 1));
+            }
+            if (group.equals(text(o.get("name")))) {
+                Object lag = o.get("lag");
+                Object pending = o.get("pending");
+                return new com.pso.dispatch.BacklogProbe.Backlog(lag == null || text(lag).isEmpty() ? null : Long.valueOf(text(lag)),
+                    pending == null ? null : Long.valueOf(text(pending)));
+            }
+        }
+        throw new DispatchException("PSO_DISPATCH_GROUP_MISSING", "the consumer group does not exist on the stream");
+    }
+
+    /** BacklogProbe: entries held in the dead-letter stream (0 when nothing was ever dead-lettered: the stream does not exist yet). */
+    @Override
+    public long deadLetterDepth(String deadLetterChannel) {
+        StatefulRedisConnection<String, byte[]> c = conn;
+        if (c == null) {
+            throw new DispatchException("PSO_DISPATCH_NOT_CONNECTED", "Redis adapter is not connected");
+        }
+        Long n = c.sync().xlen(deadLetterChannel);
+        return n == null ? 0 : n;
     }
 }

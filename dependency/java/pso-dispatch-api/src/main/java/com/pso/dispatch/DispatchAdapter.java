@@ -24,6 +24,15 @@ public interface DispatchAdapter {
 
         /** give the message back for redelivery */
         void nack();
+
+        /**
+         * Delayed mode ({@link DelayedRetry}): hands the same body, with {@code headers} (the retry headers), to the broker's delay
+         * topology of {@code delayMillis} (a tier of the subscription) and, only after the broker accepted it, acknowledges this
+         * delivery. Throws when it could not be scheduled: the delivery is then still unacknowledged.
+         */
+        default void retryLater(long delayMillis, Map<String, String> headers) {
+            throw new DispatchException("PSO_DISPATCH_RETRY_MODE", "this transport cannot schedule a delayed redelivery");
+        }
     }
 
     @FunctionalInterface
@@ -31,7 +40,18 @@ public interface DispatchAdapter {
         void onMessage(Delivery delivery) throws Exception;
     }
 
-    record Subscription(String channel, String group, int concurrency, int batchSize, MessageHandler handler) {
+    /**
+     * @param retryTiers delayed mode: the distinct retry delays (ms, ascending) whose topology the adapter declares at subscribe; empty
+     *                   in inline mode
+     */
+    record Subscription(String channel, String group, int concurrency, int batchSize, MessageHandler handler, java.util.List<Long> retryTiers) {
+        public Subscription {
+            retryTiers = retryTiers == null ? java.util.List.of() : java.util.List.copyOf(retryTiers);
+        }
+
+        public Subscription(String channel, String group, int concurrency, int batchSize, MessageHandler handler) {
+            this(channel, group, concurrency, batchSize, handler, java.util.List.of());
+        }
     }
 
     interface SubscriptionHandle {
@@ -52,6 +72,11 @@ public interface DispatchAdapter {
     }
 
     Capabilities capabilities();
+
+    /** Whether {@link Delivery#retryLater} is implemented (broker-side delayed redelivery); the runtime refuses delayed mode otherwise. */
+    default boolean delayedRetry() {
+        return false;
+    }
 
     void connect();
 

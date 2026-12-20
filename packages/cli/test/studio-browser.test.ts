@@ -241,7 +241,7 @@ test("dispatch: declared topology, channel drawer, findings, and a REAL broker c
   const { page, ctx, errors } = await open("#/dispatch", { s: dstudio });
   try {
     assert.equal(await page.locator(".node").count(), 2, "one node for the service and one for the channel");
-    assert.match((await page.textContent("#main")) ?? "", /not the same as zero events|cannot be shown/);
+    assert.match((await page.textContent("#main")) ?? "", /not measured shows no number, never a zero/);
     assert.match((await page.textContent("#main")) ?? "", /not checked/, "no connection status is shown before a real check");
     await page.locator(".node", { hasText: "users.events" }).focus();
     await page.keyboard.press("Enter");

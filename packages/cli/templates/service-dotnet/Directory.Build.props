@@ -5,6 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- versions in Directory.Packages.props also pin transitive packages (security fixes reach indirect dependencies) -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
     <!-- the exact resolution is locked in packages.lock.json; restore fails when it would change (CI and image builds) -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <RestoreLockedMode Condition="'$(CI)' == 'true' Or '$(PSO_LOCKED)' == 'true'">true</RestoreLockedMode>

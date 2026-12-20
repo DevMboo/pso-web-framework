@@ -1,5 +1,6 @@
 package com.pso.dispatch.rabbitmq;
 
+import com.pso.dispatch.DelayedRetry;
 import com.pso.dispatch.DispatchAdapter;
 import com.pso.dispatch.DispatchException;
 import com.pso.dispatch.Envelope;
@@ -26,7 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Topology is declared with fixed arguments: if it already exists with different arguments RabbitMQ refuses and the error surfaces;
  * PSO never deletes or redeclares existing topology. The client library recovers connections and consumers automatically.
  */
-public final class RabbitMqAdapter implements DispatchAdapter {
+public final class RabbitMqAdapter implements DispatchAdapter, com.pso.dispatch.BacklogProbe {
 
     public record Config(String url, String exchangePrefix) {
     }
@@ -49,6 +50,51 @@ public final class RabbitMqAdapter implements DispatchAdapter {
 
     private String ex(String channel) {
         return cfg.exchangePrefix() + channel;
+    }
+
+    @Override
+    public boolean delayedRetry() {
+        return true;
+    }
+
+    /**
+     * Delayed retry mode: one durable TTL queue per tier, dead-lettering through the default exchange into the group's main queue only
+     * (a queue TTL, not a per-message expiration, so a long delay never holds back a short one).
+     */
+    private void declareRetryQueues(Channel ch, Subscription s, String queue) throws java.io.IOException {
+        for (long ms : s.retryTiers()) {
+            Map<String, Object> args = new HashMap<>();
+            args.put("x-message-ttl", (int) Math.min(Integer.MAX_VALUE, ms));
+            args.put("x-dead-letter-exchange", "");
+            args.put("x-dead-letter-routing-key", queue);
+            ch.queueDeclare(DelayedRetry.rabbitRetryQueue(cfg.exchangePrefix(), s.channel(), s.group(), ms), true, false, false, args);
+        }
+    }
+
+    /** Publishes a scheduled retry to its tier queue (default exchange, persistent, mandatory) and waits for the broker's confirm. */
+    private void sendRetry(String retryQueue, byte[] body, AMQP.BasicProperties original, Map<String, String> retryHeaders) {
+        if (pub == null) {
+            throw new DispatchException("PSO_DISPATCH_NOT_CONNECTED", "RabbitMQ adapter is not connected");
+        }
+        String messageId = original != null && original.getMessageId() != null ? original.getMessageId() : "retry-" + UUID.randomUUID();
+        AMQP.BasicProperties props = new AMQP.BasicProperties.Builder().deliveryMode(2).contentType(original != null && original.getContentType() != null ? original.getContentType() : "application/json")
+            .messageId(messageId).headers(new HashMap<>(retryHeaders)).build();
+        synchronized (pub) {
+            try {
+                pub.basicPublish("", retryQueue, true, props, body);
+                pub.waitForConfirmsOrDie(30_000);
+            } catch (java.util.concurrent.TimeoutException e) {
+                throw new DispatchException("PSO_DISPATCH_TIMEOUT", "scheduling a retry on " + retryQueue + " timed out");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new DispatchException("PSO_DISPATCH_RETRY", "scheduling a retry on " + retryQueue + " was interrupted");
+            } catch (java.io.IOException e) {
+                throw new DispatchException("PSO_DISPATCH_RETRY", "scheduling a retry on " + retryQueue + " failed (" + e.getClass().getSimpleName() + ")", e);
+            }
+        }
+        if (returned.remove(messageId)) {
+            throw new DispatchException("PSO_DISPATCH_UNROUTABLE", "the retry queue \"" + retryQueue + "\" does not exist: the retry was not scheduled");
+        }
     }
 
     @Override
@@ -149,6 +195,7 @@ public final class RabbitMqAdapter implements DispatchAdapter {
             String queue = ex(s.channel()) + "." + s.group();
             ch.queueDeclare(queue, true, false, false, null);
             ch.queueBind(queue, ex(s.channel()), "#");
+            declareRetryQueues(ch, s, queue);
             declareDlq(ch, s.channel() + ".dlq");
             ch.basicQos(s.concurrency());
             AtomicInteger inFlight = new AtomicInteger();
@@ -202,6 +249,17 @@ public final class RabbitMqAdapter implements DispatchAdapter {
                         } finally {
                             inFlight.decrementAndGet();
                         }
+                    }
+
+                    @Override
+                    public void retryLater(long delayMillis, Map<String, String> retryHeaders) {
+                        synchronized (this) {
+                            if (done) {
+                                return;
+                            }
+                        }
+                        sendRetry(DelayedRetry.rabbitRetryQueue(cfg.exchangePrefix(), s.channel(), s.group(), delayMillis), msg.getBody(), msg.getProperties(), retryHeaders);
+                        ack(); // only after the broker confirmed the scheduled copy
                     }
                 };
                 Thread.ofVirtual().start(() -> {
@@ -259,5 +317,51 @@ public final class RabbitMqAdapter implements DispatchAdapter {
 
     static byte[] utf8(String s) {
         return s.getBytes(StandardCharsets.UTF_8);
+    }
+
+    // ------------------------------------------------------------------ BacklogProbe (backlog sampling, never on the message path)
+
+    /**
+     * The ready messages of a queue, by a passive declare on a DEDICATED short-lived channel: a passive declare of a missing queue closes
+     * the channel it runs on, so it must never be the publisher's or a consumer's.
+     */
+    private long queueDepth(String queue) {
+        Connection c = connection;
+        if (c == null || !c.isOpen()) {
+            throw new DispatchException("PSO_DISPATCH_NOT_CONNECTED", "RabbitMQ adapter is not connected");
+        }
+        Channel ch = null;
+        try {
+            ch = c.createChannel();
+            if (ch == null) {
+                throw new DispatchException("PSO_DISPATCH_NOT_CONNECTED", "no channel available");
+            }
+            return ch.queueDeclarePassive(queue).getMessageCount();
+        } catch (java.io.IOException e) {
+            if (e.getCause() instanceof com.rabbitmq.client.ShutdownSignalException s && s.getReason() instanceof AMQP.Channel.Close close && close.getReplyCode() == 404) {
+                throw new DispatchException("PSO_DISPATCH_QUEUE_MISSING", "the queue does not exist");
+            }
+            throw new DispatchException("PSO_DISPATCH_PROBE", "queue declare failed (" + e.getClass().getSimpleName() + ")", e);
+        } finally {
+            if (ch != null && ch.isOpen()) {
+                try {
+                    ch.close();
+                } catch (Exception ignored) {
+                    // already closed
+                }
+            }
+        }
+    }
+
+    /** BacklogProbe: the ready messages of the group's queue ({@code <prefix><channel>.<group>}); RabbitMQ has no pending notion here. */
+    @Override
+    public com.pso.dispatch.BacklogProbe.Backlog consumerBacklog(String channel, String group) {
+        return new com.pso.dispatch.BacklogProbe.Backlog(queueDepth(ex(channel) + "." + group), null);
+    }
+
+    /** BacklogProbe: the ready messages of the dead-letter queue ({@code <prefix><channel>.dlq}, declared by every consumer of the channel). */
+    @Override
+    public long deadLetterDepth(String deadLetterChannel) {
+        return queueDepth(ex(deadLetterChannel));
     }
 }

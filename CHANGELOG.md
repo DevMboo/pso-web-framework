@@ -16,7 +16,7 @@
 - "Partial" has a definition ("Page status" in `support/docs/documentation-authoring.md`): a page is partial only when a capability of
   its own subject is missing and that is not a recorded design decision. Each missing capability has exactly one home page; limits of
   validation, distribution or design are stated in the status note with fixed lead-ins (`Not implemented`, `Not validated`,
-  `Distribution`, `By design`) and never make a page partial. 34 pages were partial; 13 were after the reclassification and 6 are after the capabilities below, each the home of a capability listed
+  `Distribution`, `By design`) and never make a page partial. 34 pages were partial; 13 were after the reclassification, and none is after the capabilities below; each was the home of a capability listed
   in the new `MISSING_CAPABILITIES` (`packages/cli/src/unimplemented.ts`). `docs-status.test.ts` keeps the pages and that list in step.
 - An unknown `status` value now fails the portal build. `stable`, on 15 pages, was read as `implemented` without anyone seeing it.
 - Corrected claims that a capability was missing while it existed: TLS on the orchestrator's own listener (since 0.2.0; it now has a
@@ -51,9 +51,44 @@
   use a Redis set of revoked `jti`. A refused token gets the same `401` as an expired one; the reason goes to logs and metrics.
   Spring finding `SPR016` flags a literal client secret, a plain-http introspection URI and an unknown failure policy.
 
+- OAuth 2.0 client credentials (RFC 6749 §4.4) and token exchange (RFC 8693) for calls between services, opt-in per upstream, in the
+  orchestrator, Spring Boot and the .NET, Laravel and Python kits: the token is cached, renewed before it expires, never logged, and
+  the upstream is not called (`503`) when none can be obtained. The upstream never receives the caller's own token.
+- Bounded retries (idempotent requests; POST/PATCH only with `Idempotency-Key` and `PSO_UPSTREAM_<NAME>_RETRY_NON_IDEMPOTENT=true`;
+  502/503/504, connection errors and timeouts; full-jitter backoff; `Retry-After` honored) and an opt-in per-upstream circuit
+  breaker in every runtime's outbound calls; an open circuit answers `503 PSO_UPSTREAM_UNAVAILABLE` with `Retry-After`.
+- `pso make:client` generates a typed client from another service's contract (types, enums, one method per operation) for the
+  orchestrator, Spring, ASP.NET Core, Laravel, FastAPI and Django, on top of each runtime's service client; an edited generated file is
+  never overwritten without `--force`. Contracts may declare `schemas` and per-operation `request`/`response`/`query`
+  (`PSO_CONTRACT_SCHEMA`).
+- OpenTelemetry logs export, opt-in (`PSO_OTEL_LOGS=true`), in every runtime, after redaction and with trace and span ids.
+- Dispatch consumer lag and dead-letter depth, sampled from Redis Streams, RabbitMQ and Kafka off the message path
+  (`PSO_DISPATCH_BACKLOG_INTERVAL`), in the orchestrator diagnostics and metrics, a Studio **Dispatch backlog** panel,
+  `pso dispatch:health` and the Prometheus `/metrics` of every runtime.
+- Broker-side delayed redelivery (`retry.mode: delayed`, opt-in) on Redis Streams, RabbitMQ (TTL queues, no plugin) and Kafka (retry
+  topics) in every runtime: a failed message is scheduled on the broker, survives a consumer restart and is dead-lettered after the
+  last attempt. The default stays the in-process retry.
+- A Kubernetes connection provider: `pso connection:add --provider kubernetes --context <ctx> --namespace <ns>`, then the same
+  release commands (sign, plan with a server-side diff, deploy with rollout wait and automatic rollback of a failed rollout, status,
+  history, logs, rollback). Only signed releases with image digests; it works with a namespace-limited identity, adopts nothing it did
+  not create and never writes the kubeconfig. PSO calls no proprietary cloud API (ECS, Container Apps, Cloud Run) by design.
+- Declarative plugins (`pso-plugin.json`: generators, validation rules, commands), registered with `pso plugin:add` and pinned by
+  an integrity hash; discovery and validation never run plugin code.
+- Incremental discovery: unchanged files are not parsed again (`.infra/work/cache/discovery.json`; `--no-cache`, `PSO_NO_CACHE=1`),
+  with results identical to a full run.
+
+### Changed: retries of the native kits
+- The native kits (.NET, Laravel, Python) now retry 502, 503 and 504, and no longer retry a POST that carries an `Idempotency-Key`
+  unless `PSO_UPSTREAM_<NAME>_RETRY_NON_IDEMPOTENT=true` (the Spring rule).
+
+### Fixed: Spring health without Dispatch
+- The Spring `dispatch` health component reported a service with Dispatch switched off as `DOWN`, so `/actuator/health` answered
+  `503` for every Spring service without Dispatch. It now reports `UNKNOWN` with `state: disabled`, which leaves the service healthy.
+
 ### Security
 - The .NET kit pins `Microsoft.Bcl.Cryptography` 10.0.16 (CVE-2026-128145, GHSA-jhxf-6qff-p2jg); it came as 10.0.2 through
-  `Microsoft.IdentityModel.Tokens`, and the advisory stopped every .NET build, which treats NuGet warnings as errors.
+  `Microsoft.IdentityModel.Tokens`, and the advisory stopped every .NET build, which treats NuGet warnings as errors. Generated .NET
+  services carry the same pin (`Directory.Packages.props`, transitive pinning on).
 
 ### Fixed (found by the chat fixtures)
 - `pso frontend:dev` gave the shell no microfrontend in the standard layout: the development runtime configuration looked for MEIs

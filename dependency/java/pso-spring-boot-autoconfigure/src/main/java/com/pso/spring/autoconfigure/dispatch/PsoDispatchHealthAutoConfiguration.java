@@ -31,6 +31,11 @@ public class PsoDispatchHealthAutoConfiguration {
         return new AbstractHealthIndicator("Dispatch health check failed") {
             @Override
             protected void doHealthCheck(Health.Builder builder) {
+                // dispatch switched off is not a broker failure: UNKNOWN leaves the aggregate health (and readiness) untouched
+                if (dispatch instanceof PsoDispatch.Disabled) {
+                    builder.unknown().withDetail("state", "disabled");
+                    return;
+                }
                 DispatchAdapter.Health h = dispatch.health();
                 (h.up() ? builder.up() : builder.down()).withDetail("broker", h.detail());
                 PsoDispatch.Metrics m = dispatch.metrics();

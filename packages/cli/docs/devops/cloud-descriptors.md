@@ -23,6 +23,10 @@ pso deploy:validate            # add --strict to fail while CHANGE_ME values rem
 
 Files go to `deploy/<target>/`. Nothing is applied anywhere and existing files are never overwritten without `--force`.
 
+## Descriptors and the Kubernetes connection provider
+
+These files are for your own platform tooling: PSO does not apply them. To have PSO deploy to a namespace of an existing cluster, use a [Kubernetes connection](/cloud/kubernetes): it renders its objects from the deployment declaration with the same hardened pod and container settings (the test suite checks the rendered Deployments with the same `deploy:validate` rules), adds ownership labels, signed image digests and NetworkPolicies derived from `dependsOn`, and applies them with server-side apply. It never creates the `Namespace` that `namespace.yaml` declares here: the namespace is your administrator's.
+
 ## What every target gets
 
 | Property | Kubernetes | ECS (Fargate) | Container Apps | Cloud Run |

@@ -4,6 +4,7 @@ import { coerce, envLayer, resolveConfig, type Layers } from "@pso/core";
 import { DEFAULT_SETTINGS, type DispatchSettings } from "./engine.ts";
 import { DispatchError } from "./envelope.ts";
 import { TRUST_MODES, loadTrustKeys, type TrustMode } from "./trust.ts";
+import { RETRY_MODES, retryProblems, type RetryMode } from "./retry.ts";
 
 export type ProviderName = "none" | "redis" | "rabbitmq" | "kafka";
 
@@ -12,6 +13,8 @@ export interface DispatchConfig {
   provider: ProviderName;
   settings: DispatchSettings;
   observability: boolean;
+  /** background sampling of consumer lag and dead-letter depth (backlog.ts); intervalMs 0 = off */
+  backlog?: { intervalMs: number; timeoutMs: number };
   /**
    * Where processed event ids are remembered. "memory" is per process: it does not survive a restart and is not shared between
    * instances, so a redelivery after a restart (or to another instance) runs the handler again. "redis" is durable and shared.
@@ -47,6 +50,8 @@ const ALIASES: Record<string, string> = {
   PSO_DISPATCH_ENABLED: "dispatch.enabled", PSO_DISPATCH_PROVIDER: "dispatch.provider", PSO_DISPATCH_REDIS_URL: "dispatch.redis.url",
   PSO_DISPATCH_RABBITMQ_URL: "dispatch.rabbitmq.url", PSO_DISPATCH_KAFKA_BROKERS: "dispatch.kafka.brokers", PSO_DISPATCH_TRUST_MODE: "dispatch.trust.mode",
   PSO_DISPATCH_IDEMPOTENCY_STORE: "dispatch.idempotency.store", PSO_DISPATCH_IDEMPOTENCY_REDIS_URL: "dispatch.idempotency.redisUrl",
+  PSO_DISPATCH_RETRY_MODE: "dispatch.retry.mode", PSO_DISPATCH_RETRY_DELAYS: "dispatch.retry.delays",
+  PSO_DISPATCH_BACKLOG_INTERVAL: "dispatch.observability.backlogInterval", PSO_DISPATCH_BACKLOG_TIMEOUT: "dispatch.observability.backlogTimeout",
 };
 
 /**
@@ -115,6 +120,17 @@ export function loadDispatchConfig(opts: { projectDir: string; source: string; e
   const legacyAck = env["PSO_DISPATCH_ALLOW_UNAUTHENTICATED"];
   if (enabled && production && mode === "off" && legacyAck !== "true") issues.push({ code: "PSO_DISPATCH_TRUST_REQUIRED", key: "dispatch.trust.mode", message: `production requires publisher authentication: set dispatch.trust.mode to "required" (or "permissive" while migrating) with PSO_DISPATCH_SIGNING_KEY on publishers and PSO_DISPATCH_TRUST_KEY_<SERVICE> on consumers. To keep a legacy installation running unauthenticated, set PSO_DISPATCH_ALLOW_UNAUTHENTICATED=true (insecure, reported at every start)${legacyAck !== undefined && legacyAck !== "" ? '; PSO_DISPATCH_ALLOW_UNAUTHENTICATED must be exactly "true"' : ""}` });
   if (enabled && mode === "required" && !trustKeys.signingKey && trustKeys.keys.size === 0) issues.push({ code: "PSO_DISPATCH_TRUST_KEYS", key: "dispatch.trust.mode", message: 'dispatch.trust.mode is "required" but no key is configured: set PSO_DISPATCH_SIGNING_KEY (to publish) and PSO_DISPATCH_TRUST_KEY_<SERVICE> for every service this one consumes from' });
+  // delayed redelivery (opt-in): the default "inline" is the in-process backoff every earlier version had
+  const retryMode = String(get("dispatch.retry.mode") ?? "inline");
+  if (!RETRY_MODES.includes(retryMode as RetryMode)) issues.push({ code: "PSO_DISPATCH_RETRY", key: "dispatch.retry.mode", message: `dispatch.retry.mode must be one of ${RETRY_MODES.join(", ")}` });
+  else if (retryMode === "delayed") settings.retry.mode = "delayed";
+  const delays = list("dispatch.retry.delays");
+  if (delays.length) {
+    const ms = delays.map((d) => parseDuration(d));
+    if (ms.some((m) => m === undefined)) issues.push({ code: "PSO_DISPATCH_RETRY", key: "dispatch.retry.delays", message: "every delay must be a duration (examples: 500ms, 5s, 1m)" });
+    else settings.retry.delaysMs = ms as number[];
+  }
+  for (const m of retryProblems(settings.retry)) issues.push({ code: "PSO_DISPATCH_RETRY", key: m.startsWith("retry.mode") ? "dispatch.retry.mode" : "dispatch.retry.delays", message: m });
   if (settings.retry.initialDelayMs > settings.retry.maxDelayMs) issues.push({ code: "PSO_DISPATCH_RETRY", key: "dispatch.retry.initialDelay", message: "initialDelay must not exceed maxDelay" });
   if (enabled && provider === "none") issues.push({ code: "PSO_DISPATCH_PROVIDER", key: "dispatch.provider", message: "dispatch.enabled is true but no provider is selected; run `pso dispatch:install <redis|rabbitmq|kafka>`" });
 
@@ -135,10 +151,15 @@ export function loadDispatchConfig(opts: { projectDir: string; source: string; e
   if (mech && (!user || !pass)) issues.push({ code: "PSO_DISPATCH_MISSING", key: "dispatch.kafka.sasl", message: "SASL needs username and password (use ${env:...} references)" });
   if (mech && get("dispatch.kafka.ssl") !== true) issues.push({ code: "PSO_DISPATCH_INSECURE", key: "dispatch.kafka.ssl", message: "SASL credentials must travel over TLS: set dispatch.kafka.ssl to true" });
   if (enabled) issues.push(...envMissing);
+  const backlogInterval = dur("dispatch.observability.backlogInterval", 15_000);
+  // the default deadline is 2 s, or the interval when that is shorter: a short interval alone is a valid configuration
+  const backlog = { intervalMs: backlogInterval, timeoutMs: dur("dispatch.observability.backlogTimeout", backlogInterval > 0 ? Math.min(2000, backlogInterval) : 2000) };
+  if (backlog.intervalMs !== 0 && (backlog.intervalMs < 1000 || backlog.intervalMs > 3_600_000)) issues.push({ code: "PSO_DISPATCH_BACKLOG", key: "dispatch.observability.backlogInterval", message: "dispatch.observability.backlogInterval must be 0s (off) or between 1s and 1h" });
+  else if (backlog.intervalMs !== 0 && (backlog.timeoutMs < 100 || backlog.timeoutMs > Math.min(30_000, backlog.intervalMs))) issues.push({ code: "PSO_DISPATCH_BACKLOG", key: "dispatch.observability.backlogTimeout", message: "dispatch.observability.backlogTimeout must be between 100ms and 30s and not longer than backlogInterval" });
   if (issues.length) throw new DispatchConfigError(issues);
 
   return {
-    enabled, provider, settings, observability: get("dispatch.observability.enabled") !== false, idempotency,
+    enabled, provider, settings, observability: get("dispatch.observability.enabled") !== false, backlog, idempotency,
     redis: { url: redisUrl, maxLength: num("dispatch.redis.maxLength", 100000), minIdleMs: dur("dispatch.redis.minIdle", 60_000), blockMs: dur("dispatch.redis.block", 2000), streamCreation: get("dispatch.redis.streamCreation") === "require" ? "require" : "auto" },
     rabbitmq: { url: rabbitUrl, exchangePrefix: String(get("dispatch.rabbitmq.exchangePrefix") ?? "pso.") },
     kafka: { brokers, clientId: String(get("dispatch.kafka.clientId") ?? opts.source), topicCreation: get("dispatch.kafka.topicCreation") === "require" ? "require" : "auto", partitions: num("dispatch.kafka.partitions", 1), replicationFactor: num("dispatch.kafka.replicationFactor", 1), ssl: get("dispatch.kafka.ssl") === true, ...(mech && user && pass ? { sasl: { mechanism: mech, username: String(user), password: String(pass) } } : {}) },

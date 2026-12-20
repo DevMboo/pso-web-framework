@@ -26,6 +26,7 @@ class _Handle:
 class MemoryAdapter:
     provider = "memory"
     publish_ack = ACK
+    delayed_retry = True  # retry_later re-queues the message after the delay (in process: lost on restart, tests only)
 
     def __init__(self) -> None:
         # one queue per (channel, group); every message published to a channel reaches each group once, like a broker
@@ -58,7 +59,10 @@ class MemoryAdapter:
                 async def nack() -> None:
                     await asyncio.sleep(0.05)
                     q.put_nowait((body, h))
-                await s.on_message(Delivery(s.channel, body, h, ack, nack))
+
+                async def retry_later(headers: dict[str, str], delay_ms: int) -> None:
+                    asyncio.get_running_loop().call_later(delay_ms / 1000, q.put_nowait, (body, dict(headers)))
+                await s.on_message(Delivery(s.channel, body, h, ack, nack, retry_later=retry_later))
 
         async def loop() -> None:
             while True:

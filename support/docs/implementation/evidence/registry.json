@@ -467,6 +467,19 @@
           "artifact": "packages/security/test/token-checks.test.ts"
         }
       ]
+    },
+    "reference/extending": {
+      "verified": 4,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/plugins-transcript.txt"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/cli/test/plugins.test.ts"
+        }
+      ]
     }
   }
 }

@@ -64,6 +64,22 @@ app(Handlers::class)->on('orders.placed', ReserveStock::class, 'inventory');
 
 Laravel and Django serve requests in short-lived workers. Their consumers and the outbox relay run in a separate long-running process of the same image (`php artisan pso:work`, `python manage.py pso_worker`). The generated container topology adds it as `<service>-worker` whenever Dispatch is enabled for the service.
 
+## Retries and delayed redelivery
+
+Retries follow the same rules in every runtime ([Reliability](/dispatch/reliability)). By default they run in-process, and the message stays unacknowledged while they do. Broker-side delayed redelivery is opt-in with two environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PSO_DISPATCH_RETRY_MODE` | `inline` | `delayed` hands a failed message to the broker for its next attempt, and the consumer moves on |
+| `PSO_DISPATCH_RETRY_DELAYS` | empty | `5s,30s,5m`: delays after attempt 1, 2, ... (the last one repeats). Empty means the backoff numbers. Used by the delayed mode only |
+
+The same values in code: `DispatchSettings.RetryMode` / `RetryDelays` (.NET), `retryMode` / `retryDelays` in the `dispatch` settings (Laravel), and `retry_mode` / `retry_delays` on `DispatchSettings` (FastAPI and Django). The existing max-attempts setting still counts every attempt, the first one included. The policy applies to the whole service; per-consumer policies exist only in TypeScript.
+
+The retry queues, topics and streams have the same names in every runtime, and a scheduled retry carries the same headers. A consumer group can therefore move from one runtime to another with retries still pending. Two runtime-specific details:
+
+- The Laravel worker (`pso:work`) moves due Redis retries inside its loop. With the delayed mode its blocking read waits at most 250 ms.
+- The Laravel Kafka client has no seek, so a retry that is not yet due is held in memory with its partition paused, and its offset is not committed until it has been handled. It has no admin API either, so the retry topics are created through the broker's `auto.create.topics.enable`. Create them in advance where that is off: `<channel>.<group>.retry-<ms>ms`.
+
 ## Transactional outbox
 
 Every SDK writes events to the `pso_outbox` table in the same transaction as the business data, and a relay publishes them after commit. The table is the same in every runtime, and its timestamps are `timestamp without time zone` holding UTC. The .NET SDK maps its `DateTime` values to that type explicitly, because Npgsql refuses a UTC `DateTime` for it. The other SDKs write UTC wall-clock values. `pso dispatch:outbox --service <name>` explains the one step each runtime needs: an EF Core migration, the Laravel or Django migration that ships with the package, or an Alembic revision.

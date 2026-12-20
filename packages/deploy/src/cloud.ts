@@ -15,6 +15,7 @@ import { explainSshFailure, inspectKeyFile, repairKeyFile, type KeyAccess, type 
 import { generateSigner, signManifest, treeDigest, type ReleaseManifest, type SignedManifest, type TrustedSigner } from "./signing.ts";
 import { redactValue, registerSecret } from "./redact.ts";
 import { loadDeclarationFile } from "./static-load.ts";
+import { KubernetesProvider, NOT_ON_KUBERNETES, validateTarget, type KubeRunner, type KubeTarget } from "./kubernetes.ts";
 import { agentCommand, openTunnel, pinHostKey, scanHostKey, sshExec, unpinHost, validateConnectionShape, type HostKeyCandidate } from "./ssh.ts";
 
 /**
@@ -84,6 +85,26 @@ export class Cloud {
     return rec;
   }
 
+  /**
+   * Registers a Kubernetes connection: a context of the user's kubeconfig and a namespace. Nothing is read from the kubeconfig and nothing secret is stored:
+   * kubectl authenticates with the context's own credentials each time.
+   */
+  addKubernetes(o: { name: string } & KubeTarget): ConnectionRecord {
+    if (!/^[a-z][a-z0-9-]{0,62}$/.test(o.name)) throw new CloudError("a connection name is kebab-case", "BAD_NAME");
+    if (this.store.connection(o.name)) throw new CloudError(`connection "${o.name}" already exists`, "EXISTS", "Remove it first with `pso connection:remove`");
+    const t: KubeTarget = { context: o.context, namespace: o.namespace, ...(o.kubeconfig ? { kubeconfig: resolve(o.kubeconfig) } : {}) };
+    const bad = validateTarget(t); if (bad) throw new CloudError(bad, "BAD_CONNECTION");
+    const rec: ConnectionRecord = { name: o.name, provider: "kubernetes", kubernetes: t, host: t.context, port: 0, user: t.namespace, auth: { kind: "agent" }, timeoutSeconds: 30, agentDir: "", createdAt: new Date().toISOString(), credentialVersion: 1 };
+    this.store.saveConnection(rec); this.store.audit("connection.added", { name: rec.name, provider: "kubernetes", context: t.context, namespace: t.namespace, kubeconfig: t.kubeconfig ?? "(default)" });
+    return rec;
+  }
+  /** The Kubernetes provider of a connection (an error for an SSH connection). `runner` replaces kubectl in tests. */
+  kube(name: string, runner?: KubeRunner): KubernetesProvider {
+    const c = this.get(name); if (c.provider !== "kubernetes" || !c.kubernetes) throw new CloudError(`connection "${name}" is an SSH connection, not a Kubernetes one`, "WRONG_PROVIDER");
+    return new KubernetesProvider(c.kubernetes, runner);
+  }
+  private sshOnly(c: ConnectionRecord): void { if (c.provider === "kubernetes") throw new CloudError(`connection "${c.name}" is a Kubernetes connection: ${NOT_ON_KUBERNETES}`, "NOT_ON_KUBERNETES"); }
+
   /** Walks the layers of a connection and reports each one: reachability and host identity, agent, agent identity, session. */
   async test(name: string, opts: { pinAgent?: string } = {}): Promise<{ ok: boolean; steps: TestStep[] }> {
     const c = this.get(name); const steps: TestStep[] = [];
@@ -112,12 +133,13 @@ export class Cloud {
    * providers that run their own fixed commands over the same strict SSH (the 0.2.0 remote host provider). Never returns key material.
    */
   sshFor(name: string): { connection: ConnectionRecord; ctx: { knownHosts: string; secrets: { password?: string; passphrase?: string } } } {
-    const c = this.get(name);
+    const c = this.get(name); this.sshOnly(c);
     if (!c.hostKeyFingerprint) throw new CloudError(`connection "${name}" has no approved host key`, "NO_HOST_KEY", "Add it again with --accept-host-key <fingerprint>");
     return { connection: c, ctx: this.sshCtx(c) };
   }
 
   private sshCtx(c: ConnectionRecord) {
+    this.sshOnly(c);
     const secrets: { password?: string; passphrase?: string } = {};
     if (c.auth.passwordRef) { const v = this.creds().get(c.auth.passwordRef); if (v === undefined) throw new CloudError("the SSH password is missing from the credential store", "NO_CREDENTIAL"); registerSecret(v); secrets.password = v; }
     if (c.auth.passphraseRef) { const v = this.creds().get(c.auth.passphraseRef); if (v === undefined) throw new CloudError("the SSH key passphrase is missing from the credential store", "NO_CREDENTIAL"); registerSecret(v); secrets.passphrase = v; }
@@ -166,7 +188,7 @@ export class Cloud {
   remove(name: string): { removed: boolean } {
     const c = this.get(name);
     for (const ref of [c.auth.passwordRef, c.auth.passphraseRef, c.clientKeyRef]) if (ref) this.creds().remove(ref);
-    unpinHost(this.store.knownHostsFile, c.host, c.port);
+    if (c.provider !== "kubernetes") unpinHost(this.store.knownHostsFile, c.host, c.port);
     this.store.removeConnection(name); this.store.audit("connection.removed", { name });
     return { removed: true };
   }
@@ -278,7 +300,7 @@ export class Cloud {
   }
 
   // ------------------------------------------------------------ talking to the agent
-  async connect(name: string, opts: ConnectOptions = {}): Promise<AgentClient> { return AgentClient.connect(this.get(name), this.deps(), opts); }
+  async connect(name: string, opts: ConnectOptions = {}): Promise<AgentClient> { const c = this.get(name); this.sshOnly(c); return AgentClient.connect(c, this.deps(), opts); }
   async with<T>(name: string, fn: (c: AgentClient) => Promise<T>, opts: ConnectOptions = {}): Promise<T> { const c = await this.connect(name, opts); try { return await fn(c); } finally { c.close(); } }
 
   // ------------------------------------------------------------ operational visibility (the CLI and Studio call exactly these)

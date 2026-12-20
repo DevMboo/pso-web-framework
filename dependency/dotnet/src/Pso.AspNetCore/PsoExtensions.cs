@@ -103,6 +103,7 @@ public static class PsoExtensions
         services.AddSingleton<PsoMetrics>();
         services.AddSingleton<PsoLifecycle>();
         PsoServiceClient.Register(services, s);
+        PsoServiceTokens.Register(services, s); // service credentials of the outbound calls (PSO_OAUTH_*, PSO_UPSTREAM_<NAME>_AUTH)
         services.AddHealthChecks().AddCheck<DrainingCheck>("lifecycle", tags: ["ready"]);
         if (s.CorsOrigins.Length > 0)
             services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(s.CorsOrigins).WithMethods("GET", "POST", "PUT", "PATCH", "DELETE").WithHeaders("Authorization", "Content-Type", "X-Correlation-ID")));
@@ -129,6 +130,7 @@ public static class PsoExtensions
             });
             services.AddSingleton<IPsoDispatch>(sp => sp.GetRequiredService<DispatchRuntime>());
             services.AddHostedService<DispatchHostedService>();
+            services.AddPsoDispatchBacklog(s); // after Dispatch: consumer lag and dead-letter depth (Dispatch/Backlog.cs)
             services.AddHealthChecks().AddCheck<DispatchCheck>("dispatch", tags: ["ready"]);
         }
         return pso;
