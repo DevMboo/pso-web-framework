@@ -231,10 +231,10 @@ test("only declared, registered services can be called; upstream outcomes are st
     const translated = await expectProblem(await fetch(gw.url("/summary/translated/nobody")), 422, "PSO_HTTP_ERROR_422");
     assert.equal(translated["detail"], "unknown_customer");
     assert.equal((await fetch(gw.url("/summary/translated/c1"))).status, 200);
-    // a hostile path parameter stays one encoded segment: it cannot leave the service's path
+    // a hostile path parameter (an encoded separator) matches no route: nothing reaches the service
     fx.customers.seen.length = 0;
-    await fetch(gw.url("/summary/translated/..%2F..%2Fadmin"));
-    assert.deepEqual(fx.customers.seen.map((s) => s.path), ["/customers/customers/..%2F..%2Fadmin"]);
+    assert.equal((await fetch(gw.url("/summary/translated/..%2F..%2Fadmin"))).status, 404);
+    assert.deepEqual(fx.customers.seen.map((s) => s.path), []);
 
     await expectProblem(await fetch(gw.url("/summary/slow")), 504, "PSO_UPSTREAM_TIMEOUT");
     await expectProblem(await fetch(gw.url("/summary/big")), 502, "PSO_UPSTREAM_RESPONSE_TOO_LARGE");

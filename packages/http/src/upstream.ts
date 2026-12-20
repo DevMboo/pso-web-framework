@@ -18,6 +18,8 @@ import { contexts, rawBodies, type RequestContext } from "./context.ts";
 import { sendAndClose, sendProblem } from "./responses.ts";
 import type { ServiceName } from "./services.ts";
 
+/** The orchestrator's problem for an upstream error status whose body is not JSON; any other 4xx keeps its status as http_<status>. */
+const ERROR_KIND: Readonly<Record<number, string>> = { 400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found", 405: "method_not_allowed", 409: "conflict", 413: "payload_too_large", 415: "unsupported_media_type", 429: "too_many_requests" };
 const HOP = new Set(["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", "host", "content-length"]);
 const HOSTNAME = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
 
@@ -195,6 +197,15 @@ export class Upstream {
             const problem = status === 503 ? "upstream_unavailable" : status === 504 ? "upstream_timeout" : "bad_gateway";
             lastFailure = () => { outcome = status === 503 ? "unavailable" : status === 504 ? "timeout" : "bad_gateway"; sendProblem(res, req, problem, ctx.correlationId); settle(); };
             if (retryAfter(n, parseRetryAfter(r.headers["retry-after"]))) { r.resume(); return; }
+          }
+          // an error page the upstream's container wrote before the application ran (Tomcat, a reverse proxy): it names the technology and is
+          // not a problem document. It is replaced by the orchestrator's own problem for the same status; JSON errors pass through unchanged
+          const ctype = String(r.headers["content-type"] ?? "");
+          if (status >= 400 && ctype !== "" && !/[/+]json\s*(;|$)/i.test(ctype)) {
+            r.resume();
+            if (status >= 500) outcome = "bad_gateway";
+            sendProblem(res, req, ERROR_KIND[status] ?? (status >= 500 ? "bad_gateway" : `http_${status}`), ctx.correlationId, status);
+            return settle();
           }
           const len = r.headers["content-length"] === undefined ? undefined : Number(r.headers["content-length"]);
           if (len !== undefined && (!Number.isFinite(len) || len > maxResponse)) {

@@ -79,6 +79,13 @@ class ProblemTests extends Base {
     }
 
     @Test
+    void textWithANulCharacterIs400NotADatabaseError() throws Exception {
+        // valid JSON (the escape \u0000), but PostgreSQL refuses NUL in text: refused while the body is read, never a 500 from the database
+        JsonNode p = expect(post("/users/probe/validate", "application/json", "{\"name\":\"ab\\u0000cd\",\"email\":\"nul@example.test\"}", token()), "invalid_json");
+        assertThat(p.toString()).doesNotContain("\\u0000");
+    }
+
+    @Test
     void unknownPathMethodNotAllowedAndUnsupportedMediaType() throws Exception {
         JsonNode nf = expect(Http.get(port, "/users/probe/does-not-exist?token=secret", token()), "not_found");
         assertThat(nf.get("instance").asText()).as("no query string").isEqualTo("/users/probe/does-not-exist");

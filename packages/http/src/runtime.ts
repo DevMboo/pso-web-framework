@@ -566,6 +566,9 @@ async function start(opts: BootstrapOptions, owned: OwnedResources): Promise<App
         const m = c.re.exec(url.pathname);
         if (!m) return false;
         try { params = Object.fromEntries(c.names.map((n, i) => [n, decodeURIComponent(m[i + 1]!)])); } catch { return false; }
+        // one path segment is one value: an encoded / or \ (or a control character) would become new segments once the value is used in an
+        // upstream path (../../actuator). Servlet containers refuse it with their own error page; here it is simply not a route: 404
+        if (Object.values(params).some((v) => /[/\\\u0000-\u001f\u007f]/.test(v))) return false;
         return true;
       });
       if (!hit) { sendProblem(res, req, "not_found", correlationId); return finish(404); } // undeclared == nonexistent

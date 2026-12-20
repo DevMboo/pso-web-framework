@@ -51,6 +51,8 @@ async function fakeUpstream(): Promise<Fake & { bytesWritten: () => number; clos
       pump();
       return;
     }
+    if (m === "html-400" || m === "html-500") { req.resume(); res.writeHead(m === "html-400" ? 400 : 500, { "content-type": "text/html;charset=utf-8" }); res.end("<!doctype html><html><head><title>HTTP Status 400 – Bad Request</title></head><body><h1>Apache Tomcat/10.1</h1></body></html>"); return; }
+    if (m === "json-409") { req.resume(); res.writeHead(409, { "content-type": "application/problem+json" }); res.end(JSON.stringify({ type: "urn:x", status: 409, code: "APP_CONFLICT" })); return; }
     if (m === "slow") { return; } // never answers: the proxy must time out
     if (m === "drop") { req.socket.destroy(); return; }
     if (m === "hold") { res.on("close", () => { early++; }); req.on("close", () => { /* observed through early */ }); return; } // answers never; used for client-abort and concurrency
@@ -77,6 +79,7 @@ async function orchestrator(env: Record<string, string>) {
   assert.equal((await pso(root, "make:resource", "customer", "--service", "users", "--route", "/customers", "--scopes", "customers:read")).code, 0);
   assert.equal((await pso(root, "make:route", "customer", "ping", "--method", "GET", "--path", "/ping", "--public", "--upstream", "users", "--service", "gw")).code, 0);
   assert.equal((await pso(root, "make:route", "customer", "upload", "--method", "POST", "--path", "/upload", "--upstream", "users", "--service", "gw")).code, 0);
+  assert.equal((await pso(root, "make:route", "customer", "item", "--method", "GET", "--path", "/items/:id", "--public", "--upstream", "users", "--service", "gw")).code, 0);
   const gw = join(root, "gw");
   prepare(gw);
   const port = randomPort();
@@ -199,5 +202,27 @@ test("API responses carry a restrictive CSP, and slow-header connections are clo
     assert.equal(closedAt.length, 20, `every slow connection was closed by the server (closed ${closedAt.length}, answers ${JSON.stringify([...new Set(answers)])})`);
     assert.ok(Math.max(...closedAt) < 4000, `closed within ~headersTimeout + check interval (slowest after ${Math.max(...closedAt)} ms)`);
     assert.equal((await fetch(gw.url("/health/live"))).status, 200, "the orchestrator stays healthy");
+  } finally { gw.child.kill("SIGKILL"); await up.close(); }
+});
+
+test("upstream error pages that are not JSON are replaced by the orchestrator's problem; a route parameter never carries a path separator", { timeout: 240_000 }, async () => {
+  const up = await fakeUpstream();
+  const gw = await orchestrator({ PSO_UPSTREAM_USERS: `127.0.0.1:${up.port}`, RATE_LIMIT_PER_MINUTE: "0" });
+  try {
+    const h400 = await fetch(gw.url("/customers/ping?m=html-400")), b400 = await h400.text();
+    assert.equal(h400.status, 400); assert.match(h400.headers.get("content-type") ?? "", /problem\+json/); assert.doesNotMatch(b400, /Tomcat|<html/i, "the container's page is not relayed");
+    assert.equal(JSON.parse(b400).code, "PSO_HTTP_BAD_REQUEST");
+    const h500 = await fetch(gw.url("/customers/ping?m=html-500")), b500 = await h500.text();
+    assert.equal(h500.status, 502); assert.doesNotMatch(b500, /Tomcat|<html/i);
+    const j409 = await fetch(gw.url("/customers/ping?m=json-409"));
+    assert.equal(j409.status, 409); assert.equal((await j409.json()).code, "APP_CONFLICT", "a JSON error of the service passes through unchanged");
+    // ../../actuator through an encoded separator: not a route, and nothing reaches the service
+    const before = up.seen.length;
+    for (const id of ["..%2F..%2Factuator%2Fenv", "a%2Fb", "a%5Cb", "%2e%2e%2f", "x%00y", "x%0Ay"]) {
+      const r = await fetch(gw.url(`/customers/items/${id}?m=ok`)); assert.equal(r.status, 404, id); await r.body?.cancel();
+    }
+    assert.equal(up.seen.length, before, `the upstream saw nothing: ${JSON.stringify(up.seen.slice(before))}`);
+    const fine = await fetch(gw.url("/customers/items/abc-123?m=ok")); assert.equal(fine.status, 200, "an ordinary id still works");
+    assert.ok(up.seen.at(-1)?.includes("/items/abc-123"));
   } finally { gw.child.kill("SIGKILL"); await up.close(); }
 });

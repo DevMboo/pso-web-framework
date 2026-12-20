@@ -66,6 +66,8 @@ test("no coercion: strings are not numbers, null is not absent, wrong shapes are
   assert.deepEqual((await errorsOf(CreateUser, { ...valid, age: "30" })).map((x) => x.message), ["must be an integer"]);
   assert.deepEqual((await errorsOf(CreateUser, { ...valid, age: null })).map((x) => x.message), ["must not be null"]);
   assert.deepEqual((await errorsOf(CreateUser, { ...valid, active: 1 })).map((x) => x.message), ["must be a boolean"]);
+  // valid JSON that no database stores as text (PostgreSQL refuses it): a 400 here instead of a 500 in the service
+  assert.deepEqual((await errorsOf(CreateUser, { ...valid, name: "ab\u0000cd" })).map((x) => x.message), ["must not contain the NUL character"]);
   for (const bad of [null, [], "text", 5]) assert.deepEqual((await errorsOf(CreateUser, bad)).map((x) => x.message), ["must be an object"]);
   class N { n!: number; z?: string | null }
   define(N, { n: [Required(), NumberField()], z: [Optional(), Nullable(), StringField()] });

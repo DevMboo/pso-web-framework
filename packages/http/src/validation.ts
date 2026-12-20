@@ -195,6 +195,8 @@ function checkScalar(r: Run, f: FieldSpec, kind: Kind | "item", itemKind: ItemTy
   switch (k) {
     case "string": case "email": case "date": {
       if (typeof v !== "string") return fail("must be a string");
+      // valid JSON, but no database stores it as text (PostgreSQL refuses it with an error the service did not expect): refused here, as a 400
+      if (v.includes("\u0000")) return fail("must not contain the NUL character");
       if (k === "email" && !validEmail(v)) return fail("must be a valid e-mail address");
       if (k === "date" && !validIsoDate(v)) return fail("must be an ISO 8601 date or date-time");
       if (f.minLength !== undefined && [...v].length < f.minLength) return fail(`must have at least ${f.minLength} character${f.minLength === 1 ? "" : "s"}`);

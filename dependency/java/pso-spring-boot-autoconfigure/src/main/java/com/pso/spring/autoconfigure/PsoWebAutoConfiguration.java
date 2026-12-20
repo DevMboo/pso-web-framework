@@ -36,6 +36,16 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class PsoWebAutoConfiguration {
 
+    /** Request text with a NUL character is refused while the body is read (400), never handed to the database (500). */
+    @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnClass(name = "com.fasterxml.jackson.databind.ObjectMapper")
+    static class PsoJsonText {
+        @Bean
+        org.springframework.boot.autoconfigure.jackson.Jackson2ObjectMapperBuilderCustomizer psoRejectNulInText() {
+            return builder -> builder.deserializerByType(String.class, com.pso.spring.autoconfigure.web.NulRejectingStringDeserializer.INSTANCE);
+        }
+    }
+
     @Bean
     WebMvcConfigurer psoPrefixConfigurer(PsoServiceInfo info) {
         return new WebMvcConfigurer() {

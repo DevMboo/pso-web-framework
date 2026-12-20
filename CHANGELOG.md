@@ -95,6 +95,12 @@
   - connections that never finish their request headers are closed close to `HEADERS_TIMEOUT_MS`. Node checks for expired
     connections every 30 s by default, so with the 10 s default a slow-header connection could stay open for up to 40 s; the
     orchestrator now checks every second (half the timeout when it is shorter).
+  - text with a NUL character (`\u0000`) is refused with a 400: by the orchestrator's DTO validation and, in Spring services, while
+    the body is read. It is valid JSON, but PostgreSQL refuses it in text columns and the service answered 500.
+  - an upstream error whose body is not JSON (the HTML page a servlet container writes before the application runs) is no longer
+    relayed: the orchestrator answers its own problem for the same status (5xx becomes 502). JSON errors of a service pass unchanged.
+  - a route parameter that decodes to a path separator (`%2F`, `%5C`) or a control character matches no route (404), so
+    `/customers/..%2F..%2Factuator%2Fenv` never reaches a service.
 
 ### Fixed (found by the chat fixtures)
 - `pso frontend:dev` gave the shell no microfrontend in the standard layout: the development runtime configuration looked for MEIs
