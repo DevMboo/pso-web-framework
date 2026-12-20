@@ -89,6 +89,12 @@
 - The .NET kit pins `Microsoft.Bcl.Cryptography` 10.0.16 (CVE-2026-128145, GHSA-jhxf-6qff-p2jg); it came as 10.0.2 through
   `Microsoft.IdentityModel.Tokens`, and the advisory stopped every .NET build, which treats NuGet warnings as errors. Generated .NET
   services carry the same pin (`Directory.Packages.props`, transitive pinning on).
+- Found by a local penetration test of a generated workspace (24 attacks on authentication, authorization and the edge; none got in):
+  - every orchestrator response now carries `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` (OWASP guidance for
+    APIs). A response relayed from a service keeps the service's own policy; downloads keep `sandbox`.
+  - connections that never finish their request headers are closed close to `HEADERS_TIMEOUT_MS`. Node checks for expired
+    connections every 30 s by default, so with the 10 s default a slow-header connection could stay open for up to 40 s; the
+    orchestrator now checks every second (half the timeout when it is shorter).
 
 ### Fixed (found by the chat fixtures)
 - `pso frontend:dev` gave the shell no microfrontend in the standard layout: the development runtime configuration looked for MEIs

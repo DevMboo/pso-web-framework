@@ -537,6 +537,8 @@ async function start(opts: BootstrapOptions, owned: OwnedResources): Promise<App
     const incoming = req.headers["x-correlation-id"];
     const correlationId = typeof incoming === "string" && /^[A-Za-z0-9._-]{8,64}$/.test(incoming) ? incoming : randomUUID(); // same rule as the Spring filter: a malformed id is replaced, never echoed
     const url = new URL(req.url ?? "/", "http://localhost");
+    // the orchestrator answers JSON only: a browser that renders one of its responses gets no script, style, frame or form (OWASP REST guidance); an upstream response may carry its own policy
+    res.setHeader("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
     // diagnostics: exists only with a strong token, answers only a caller presenting it, and is not counted in the metrics it reports
     if (url.pathname === "/_pso/telemetry" && req.method === "GET" && diag.token) {
       if (!tokenMatches(req.headers["authorization"], diag.token)) { sendProblem(res, req, "unauthorized", correlationId); return; }
@@ -665,7 +667,10 @@ async function start(opts: BootstrapOptions, owned: OwnedResources): Promise<App
   const awaitingFirstRequest = new Set<object>();
   const tlsIn = inboundTls(env);
   if (tlsIn) log("info", "inbound TLS enabled", { component: "http", mutualTls: tlsIn.requestCert === true });
-  const makeServer = (h: (req: IncomingMessage, res: ServerResponse) => void): Server => (tlsIn ? (createHttpsServer({ maxHeaderSize: limits.maxHeaderBytes, ...tlsIn }, h) as unknown as Server) : createServer({ maxHeaderSize: limits.maxHeaderBytes }, h));
+  // how often Node looks for connections past headersTimeout / requestTimeout: its 30 s default let slow-header connections live up to
+  // 40 s with a 10 s headersTimeout; checking every second (or faster for shorter timeouts) closes them close to the configured limit
+  const CHECK_MS = Math.max(100, Math.min(1000, Math.floor(limits.headersTimeoutMs / 2)));
+  const makeServer = (h: (req: IncomingMessage, res: ServerResponse) => void): Server => (tlsIn ? (createHttpsServer({ maxHeaderSize: limits.maxHeaderBytes, connectionsCheckingInterval: CHECK_MS, ...tlsIn }, h) as unknown as Server) : createServer({ maxHeaderSize: limits.maxHeaderBytes, connectionsCheckingInterval: CHECK_MS }, h));
   const server = makeServer((req, res) => {
     awaitingFirstRequest.delete(req.socket);
     if (draining) res.setHeader("connection", "close"); // a kept-alive connection ends with this response instead of waiting for another request

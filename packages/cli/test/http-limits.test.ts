@@ -182,3 +182,22 @@ test("oversized request headers get 431 and invalid limits stop start-up with a 
     assert.equal((await fetch(gw.url("/health/live"))).status, 200);
   } finally { gw.child.kill("SIGKILL"); }
 });
+
+test("API responses carry a restrictive CSP, and slow-header connections are closed near HEADERS_TIMEOUT_MS (not Node's 30 s check)", { timeout: 240_000 }, async () => {
+  const up = await fakeUpstream();
+  const gw = await orchestrator({ PSO_UPSTREAM_USERS: `127.0.0.1:${up.port}`, HEADERS_TIMEOUT_MS: "1000", RATE_LIMIT_PER_MINUTE: "0" });
+  try {
+    const csp = "default-src 'none'; frame-ancestors 'none'";
+    for (const p of ["/customers/ping?m=ok", "/nope", "/health/live"]) assert.equal((await fetch(gw.url(p))).headers.get("content-security-policy"), csp, p);
+    // 20 connections that trickle header lines and never finish them
+    const { connect } = await import("node:net");
+    const t0 = Date.now(); const closedAt: number[] = []; const answers: string[] = [];
+    const socks = Array.from({ length: 20 }, () => { const s = connect(gw.port, "127.0.0.1"); s.on("error", () => {}); s.on("close", () => closedAt.push(Date.now() - t0)); s.on("data", (d) => answers.push(String(d).split("\r\n")[0]!)); s.write("GET /customers/ping HTTP/1.1\r\nHost: x\r\n"); return s; });
+    const drip = setInterval(() => { for (const s of socks) if (!s.destroyed) s.write("X-a: 1\r\n"); }, 200);
+    while (closedAt.length < 20 && Date.now() - t0 < 15_000) await new Promise((r) => setTimeout(r, 100));
+    clearInterval(drip); socks.forEach((s) => s.destroy());
+    assert.equal(closedAt.length, 20, `every slow connection was closed by the server (closed ${closedAt.length}, answers ${JSON.stringify([...new Set(answers)])})`);
+    assert.ok(Math.max(...closedAt) < 4000, `closed within ~headersTimeout + check interval (slowest after ${Math.max(...closedAt)} ms)`);
+    assert.equal((await fetch(gw.url("/health/live"))).status, 200, "the orchestrator stays healthy");
+  } finally { gw.child.kill("SIGKILL"); await up.close(); }
+});
