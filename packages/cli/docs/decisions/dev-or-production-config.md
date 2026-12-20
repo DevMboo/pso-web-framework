@@ -3,7 +3,7 @@ title: Development or production configuration?
 description: What changes between a developer's machine and production in PSO - profiles, layers, secrets, security requirements, logging and limits - and how to make the difference explicit instead of accidental.
 order: 39
 keywords: [decision, configuration, profiles, production, development, secrets, environment, PSO_ENV]
-related: [concepts/configuration, spring/configuration, devops/environment-configuration, security/security-configuration, decisions/pretty-or-json-logs]
+related: [concepts/configuration, backends/spring/configuration, devops/environment-configuration, security/security-configuration, decisions/pretty-or-json-logs]
 ---
 ## The question
 
@@ -52,4 +52,4 @@ From lowest to highest: framework defaults, workspace, service `pso.config.json`
 
 ## Related
 
-[Configuration](/concepts/configuration) · [Spring configuration](/spring/configuration) · [Security configuration](/security/security-configuration) · [Pretty or JSON logs](/decisions/pretty-or-json-logs)
+[Configuration](/concepts/configuration) · [Spring configuration](/backends/spring/configuration) · [Security configuration](/security/security-configuration) · [Pretty or JSON logs](/decisions/pretty-or-json-logs)

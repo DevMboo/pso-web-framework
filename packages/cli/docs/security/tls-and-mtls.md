@@ -4,7 +4,7 @@ description: The transport-security features PSO has - TLS on the orchestrator's
 order: 5
 status: implemented
 keywords: [tls, mtls, https, certificates, reverse proxy, termination, trust store]
-related: [security/service-identity, security/secure-routing, devops/docker, spring/http-client]
+related: [security/service-identity, security/secure-routing, devops/docker, backends/spring/http-client]
 ---
 > [!STATUS]
 > Inbound TLS on the orchestrator's own listener (with optional client certificates), outbound TLS and mutual TLS from the orchestrator and from Spring services, and TLS between the containers of an environment are implemented and tested with real TLS servers (`packages/cli/test/inbound-tls.test.ts`, `packages/cli/test/mtls.test.ts`).
@@ -18,7 +18,7 @@ related: [security/service-identity, security/secure-routing, devops/docker, spr
 | TLS on the orchestrator's own listener: `PSO_HTTP_TLS_CERT_FILE` and `PSO_HTTP_TLS_KEY_FILE` (PEM, set together), and `PSO_HTTP_TLS_CLIENT_CA_FILE` to require a client certificate issued by that authority (mutual TLS). A certificate without its key, or an unreadable file, stops start-up; there is no silent fallback to HTTP | orchestrator listener (since 0.2.0) | [Security and certificates](/infrastructure/security-and-certificates) |
 | TLS and mutual TLS **into** Spring and native services of an environment (`server.ssl.*`, `"mtls": true`) | the infrastructure engine | [Security and certificates](/infrastructure/security-and-certificates) |
 | verified TLS to an upstream, optional client certificate (mutual TLS), per-upstream CA, host-name pin, rotation by file change, audience-bound token forwarding | orchestrator (`http.upstreams.<name>`) | [Service identity](/security/service-identity) |
-| the same for outbound calls, with trust and key stores | Spring (`pso.http.client.services.<name>.tls`) | [Spring HTTP client](/spring/http-client) |
+| the same for outbound calls, with trust and key stores | Spring (`pso.http.client.services.<name>.tls`) | [Spring HTTP client](/backends/spring/http-client) |
 | refusal of plain-http JWKS URLs (loopback excepted) | the JWT guard | [Authentication](/security/authentication) |
 | a Compose file that publishes only the orchestrator, bound to `127.0.0.1`, with services on an internal network and verified TLS between the orchestrator and every service | `pso docker:init` | [Docker](/devops/docker) |
 | development certificates (a local authority and one certificate per service) and a check of any supplied certificates: authority, dates, keys, names | `pso tls:init --dev`, `pso tls:check` | [Docker](/devops/docker#tls-the-default) |

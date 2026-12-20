@@ -1,21 +1,21 @@
 ---
 title: Spring Boot integration
 description: How PSO generates and manages Spring Boot services, which starters each generated service includes, and what stays plain Spring.
-order: 1
+order: 2
 keywords: [spring boot, java, template, mvnw, starter, lombok, observability]
-related: [spring/overview, microservices/project-structure, microservices/security-integration, devops/logging]
+related: [backends/spring/overview, backends/spring/project-structure, microservices/security-integration, devops/logging]
 ---
-PSO generates standard Spring Boot 3.5 services (Java 21 target) and keeps them plain Spring: no custom container, and a developer who knows Spring Boot can read the result. Common infrastructure comes from the first-party [PSO starters](/spring/overview) instead of copied classes.
+PSO generates standard Spring Boot 3.5 services (Java 21 target) and keeps them plain Spring: no custom container, and a developer who knows Spring Boot can read the result. Common infrastructure comes from the first-party [PSO starters](/backends/spring/overview) instead of copied classes.
 
 | Included by `pso create service` | Notes |
 |---|---|
-| `pso-spring-boot-starter` | web, validation, actuator, typed `pso.*` configuration, [service prefix](/spring/service-prefix), [request limits](/spring/limits), correlation id |
-| `pso-security-spring-boot-starter` | deny-by-default JWT resource server, authorization rules, [CORS](/spring/security-and-cors) |
-| `pso-http-spring-boot-starter` | [`PsoHttpClient`](/spring/http-client) for secure outbound calls |
-| Lombok | [conventions](/spring/lombok), explicit annotation processing |
+| `pso-spring-boot-starter` | web, validation, actuator, typed `pso.*` configuration, [service prefix](/backends/spring/service-prefix), [request limits](/backends/spring/limits), correlation id |
+| `pso-security-spring-boot-starter` | deny-by-default JWT resource server, authorization rules, [CORS](/backends/spring/security-and-cors) |
+| `pso-http-spring-boot-starter` | [`PsoHttpClient`](/backends/spring/http-client) for secure outbound calls |
+| Lombok | [conventions](/backends/spring/lombok), explicit annotation processing |
 | `pso-test`, `spring-boot-starter-test`, `spring-security-test` | generated tests use real JWT validation |
 | Project-local Maven Wrapper | Maven 3.9.9, SHA-256 pinned, no global Maven needed |
-| Profiles | `local`, `dev`, `test`, `staging`, `prod`, `h2` ([configuration](/spring/configuration)) |
+| Profiles | `local`, `dev`, `test`, `staging`, `prod`, `h2` ([configuration](/backends/spring/configuration)) |
 | Database and dispatch | present but **off**: `pso.database.provider: none`, `pso.dispatch.enabled: false` |
 
 Optional starters you add on demand: the persistence starter (`pso database:enable`), a Dispatch provider (`pso dispatch:install`), the Redis-backed rate limiter and the OpenTelemetry observability starter (`pso-observability-starter`, off unless an OTLP endpoint is configured; see [observability](/devops/observability)).
@@ -40,7 +40,7 @@ cd services/catalog
 .\mvnw.cmd package
 ```
 
-or from the workspace: `pso test --service catalog`, `pso build --service catalog`. A fresh generated service passes its tests (verified: 16 tests including a `product` resource, `BUILD SUCCESS`, about 11 s on a warm Maven cache). The artifacts are not published ([Maven BOM and SNAPSHOTs](/spring/maven-bom)).
+or from the workspace: `pso test --service catalog`, `pso build --service catalog`. A fresh generated service passes its tests (verified: 16 tests including a `product` resource, `BUILD SUCCESS`, about 11 s on a warm Maven cache). The artifacts are not published ([Maven BOM and SNAPSHOTs](/backends/spring/maven-bom)).
 
 ## Variations
 
@@ -59,6 +59,6 @@ or from the workspace: `pso test --service catalog`, `pso build --service catalo
 
 ## Next steps
 
-- [Spring Boot starters](/spring/overview)
-- [Project structure](/microservices/project-structure)
+- [Spring Boot starters](/backends/spring/overview)
+- [Project structure](/backends/spring/project-structure)
 - [Security integration](/microservices/security-integration)

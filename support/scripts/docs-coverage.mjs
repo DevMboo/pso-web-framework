@@ -31,13 +31,13 @@ const CHANGED = {
   "concepts/security-by-default": "removed a duplicate of the diagnostics page; made the header claim precise",
   "concepts/module-composition": "replaced an unsupported label",
   "concepts/declarative-architecture": "output block proven by test",
-  "spring/lombok": "real `make:service` output replaces an unsupported claim",
+  "backends/spring/lombok": "real `make:service` output replaces an unsupported claim",
   "microservices/service-contracts": "real `make:resource` output and drift message",
   "reference/troubleshooting": "removed 12 unsupported claims; corrected PSO_ROUTE_007; stated which page owns what",
   "tutorials/production-deployment": "stated that `security:check` fails until JWT settings exist and that deploy needs a build",
   "tutorials/local-debugging": "404 row now distinguishes gateway from service answers",
   "architecture/manual-crud-0-1": "written and run end to end; variations executed",
-  "spring/postgresql-crud": "example files moved to the layout `pso validate` accepts; locale note",
+  "backends/spring/postgresql-crud": "example files moved to the layout `pso validate` accepts; locale note",
   "reference/diagnostics-catalog": "written from reproduced runs; every mistake is a test",
   "reference/startup-failures": "written from reproduced runs; every refusal is a test",
   "dispatch/diagnostics": "written from reproduced runs; broker connection checks are a test",
@@ -50,8 +50,8 @@ const NO_CHANGE = {
   "concepts/convention-over-configuration": "read; accurate (`{{facts}}` tables are generated from the sources)",
   "concepts/runtime-lifecycle": "read against `dev.ts` (5 s probe) and `close()`; accurate",
   "concepts/dependency-injection": "read against `runtime.ts`/`model.ts`; accurate",
-  "spring/maven-bom": "read; accurate",
-  "microservices/maven-dependencies": "read; accurate (release stages are labelled Expected)",
+  "backends/spring/maven-bom": "read; accurate",
+  "backends/spring/maven-dependencies": "read; accurate (release stages are labelled Expected)",
 };
 const CAPTIONS_ONLY = ["devops/build-and-deploy", "devops/distribution-and-installation", "devops/environment-configuration", "getting-started/first-orchestrator", "getting-started/first-workspace", "getting-started/philosophy", "microservices/security-integration", "orchestrator/routes"];
 

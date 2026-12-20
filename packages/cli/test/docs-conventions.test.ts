@@ -12,6 +12,6 @@ const rows = (c: { kinds: KindSpec[] }, root: string) => c.kinds.map((k) => `| $
 
 test("the official directory tables in the documentation and the AI context match the enforced conventions", () => {
   for (const id of ["ai-context/scopes/orchestrator", "concepts/convention-over-configuration"]) for (const r of rows(NODE_MODULAR_CONVENTION, "src")) assert.ok(doc(id).includes(r), `${id}: ${r}`);
-  for (const id of ["ai-context/scopes/microservices", "concepts/convention-over-configuration", "microservices/project-structure"]) for (const r of rows(SPRING_LAYERED_CONVENTION, "<package>")) assert.ok(doc(id).includes(r), `${id}: ${r}`);
-  for (const id of ["ai-context/scopes/orchestrator", "ai-context/scopes/microservices", "concepts/convention-over-configuration", "microservices/project-structure"]) assert.doesNotMatch(doc(id), /\{\{facts:conventions/, `${id} renders the official tables, not the 0.1 conventions`);
+  for (const id of ["ai-context/scopes/microservices", "concepts/convention-over-configuration", "backends/spring/project-structure"]) for (const r of rows(SPRING_LAYERED_CONVENTION, "<package>")) assert.ok(doc(id).includes(r), `${id}: ${r}`);
+  for (const id of ["ai-context/scopes/orchestrator", "ai-context/scopes/microservices", "concepts/convention-over-configuration", "backends/spring/project-structure"]) assert.doesNotMatch(doc(id), /\{\{facts:conventions/, `${id} renders the official tables, not the 0.1 conventions`);
 });

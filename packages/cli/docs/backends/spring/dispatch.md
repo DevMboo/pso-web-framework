@@ -1,10 +1,10 @@
 ---
 title: Dispatch configuration
 description: The pso.dispatch.* settings, the provider starters and the Spring Boot API for events.
-order: 9
+order: 50
 status: implemented
 keywords: [dispatch, pso.dispatch, redis, rabbitmq, kafka, outbox, idempotency, pso-dispatch-api, PsoEventHandler]
-related: [dispatch/overview, dispatch/reliability, dispatch/outbox, spring/configuration]
+related: [dispatch/overview, dispatch/reliability, dispatch/outbox, backends/spring/configuration]
 ---
 Every generated service carries the dispatch settings, **disabled**:
 

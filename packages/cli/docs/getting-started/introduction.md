@@ -39,7 +39,7 @@ internet (client)
 | validate request bodies | `@Body(Dto)` with declarative rules and RFC 9457 errors | [Validate request bodies](/orchestrator/dto-validation) |
 | be secure by default | deny by default; JWT checked in the gateway **and** in every service | [Security by default](/concepts/security-by-default) |
 | run everything locally | `pso dev`: dependency order, health waiting, logs, graceful stop | [Running the environment](/getting-started/running) |
-| store data | Spring Boot with PostgreSQL and Flyway, a tested CRUD example | [PostgreSQL CRUD](/spring/postgresql-crud) |
+| store data | Spring Boot with PostgreSQL and Flyway, a tested CRUD example | [PostgreSQL CRUD](/backends/spring/postgresql-crud) |
 | exchange events | Dispatch over Redis Streams, RabbitMQ or Kafka, with a transactional outbox | [Event dispatch](/dispatch/overview) |
 | see what is happening | readable logs, metrics, traces, Studio | [Logging](/devops/logging), [Observability](/devops/observability) |
 | ship it | Docker, deployment descriptors, signed packages and an installer | [Build and deploy](/devops/build-and-deploy), [Distribution](/devops/distribution-and-installation) |

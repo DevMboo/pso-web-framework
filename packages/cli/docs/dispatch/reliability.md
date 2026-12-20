@@ -38,7 +38,7 @@ Opt-in. The default, `inline`, is the behaviour every earlier version had. With 
 | `dispatch.retry.delays` | none | delays after attempt 1, 2, ... (the last one repeats). Without it, the backoff numbers: `initialDelay * multiplier^(n-1)`, capped by `maxDelay`. Used by the delayed mode only |
 | `dispatch.retry.maxAttempts` | `3` | attempts in total, the first one included, in both modes |
 
-A consumer can declare its own policy: `@DispatchConsumer("orders.placed", { retry: { mode: "delayed", delays: ["30s"] } })` (or the `retry` option of `registerFunction`). The consumers of one channel and group share deliveries, so they must declare the same policy; start-up fails otherwise. Spring uses `pso.dispatch.retry.mode` and `pso.dispatch.retry.delays` ([Spring Dispatch](/spring/dispatch)); the native runtimes use `PSO_DISPATCH_RETRY_MODE` and `PSO_DISPATCH_RETRY_DELAYS` ([native runtimes](/dispatch/native-runtimes)).
+A consumer can declare its own policy: `@DispatchConsumer("orders.placed", { retry: { mode: "delayed", delays: ["30s"] } })` (or the `retry` option of `registerFunction`). The consumers of one channel and group share deliveries, so they must declare the same policy; start-up fails otherwise. Spring uses `pso.dispatch.retry.mode` and `pso.dispatch.retry.delays` ([Spring Dispatch](/backends/spring/dispatch)); the native runtimes use `PSO_DISPATCH_RETRY_MODE` and `PSO_DISPATCH_RETRY_DELAYS` ([native runtimes](/dispatch/native-runtimes)).
 
 What happens in the delayed mode:
 

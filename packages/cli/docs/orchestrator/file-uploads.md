@@ -4,7 +4,7 @@ description: Receive multipart uploads in the orchestrator, bind them to a DTO w
 order: 9
 status: implemented
 keywords: [upload, download, multipart, FileField, FilesField, PsoUploadedFile, forwardUpload, forwardDownload, file, mime, signature, MAX_UPLOAD_BYTES, make:dto, storage]
-related: [orchestrator/dto-validation, orchestrator/upstream-clients, spring/storage, security/attack-prevention, reference/error-standard]
+related: [orchestrator/dto-validation, orchestrator/upstream-clients, backends/spring/storage, security/attack-prevention, reference/error-standard]
 ---
 ## What it is
 
@@ -15,7 +15,7 @@ The orchestrator receives `multipart/form-data`, binds files and ordinary fields
 | authenticate, authorize (scopes), rate limit | before the body is read | orchestrator |
 | parse, bound, spool to private temporary files, validate | `@Body(Dto)` | orchestrator |
 | rebuild a clean multipart request and stream it | `Upstream.forwardUpload` | orchestrator |
-| business authorization, storage, metadata | the Spring service ([Storage](/spring/storage)) | the service |
+| business authorization, storage, metadata | the Spring service ([Storage](/backends/spring/storage)) | the service |
 
 ## 1. The upload DTO
 
@@ -82,7 +82,7 @@ pso make:route documents download --method GET --path /:id/documents/:fileId --s
   --upstream hr-service --download --max-download 50MB --service gw
 ```
 
-`make:dto` refuses a file field without `mime=` (it never generates a field that accepts any file) and refuses types it cannot verify. `make:route` with a DTO that has file fields requires `--upstream`: the orchestrator forwards, the service stores. The Spring side is `pso make:files` ([Storage](/spring/storage)).
+`make:dto` refuses a file field without `mime=` (it never generates a field that accepts any file) and refuses types it cannot verify. `make:route` with a DTO that has file fields requires `--upstream`: the orchestrator forwards, the service stores. The Spring side is `pso make:files` ([Storage](/backends/spring/storage)).
 
 ## 3. Run it and see what happens
 
@@ -150,5 +150,5 @@ The client closing the connection mid-upload cannot be answered; the partial fil
 
 ## Next steps
 
-- [Storage in Spring Boot services](/spring/storage): where the files go and who may read them.
+- [Storage in Spring Boot services](/backends/spring/storage): where the files go and who may read them.
 - [Validate request bodies with DTOs](/orchestrator/dto-validation) and [Upstream clients](/orchestrator/upstream-clients).

@@ -4,7 +4,7 @@ description: One error format for the TypeScript orchestrator and every Spring s
 order: 12
 status: implemented
 keywords: [problem details, rfc 9457, application/problem+json, error codes, PSO_, correlationId]
-related: [orchestrator/upstream-clients, security/authentication, spring/security-and-cors, spring/overview]
+related: [orchestrator/upstream-clients, security/authentication, backends/spring/security-and-cors, backends/spring/overview]
 ---
 Every error the framework itself produces (not your application's domain errors) is `application/problem+json` with the same members in TypeScript and Java. The catalog is a language-neutral contract; both runtimes have tests that fail when their catalog differs from it.
 
@@ -47,7 +47,7 @@ Every error the framework itself produces (not your application's domain errors)
 | `PSO_HTTP_NOT_FOUND` | 404 | no such route (undeclared routes do not exist) |
 | `PSO_HTTP_METHOD_NOT_ALLOWED` | 405 | Spring services; the `Allow` header is kept |
 | `PSO_HTTP_PAYLOAD_TOO_LARGE` | 413 | body over the limit |
-| `PSO_FILE_TOO_LARGE` | 413 | an uploaded file over its declared `maxSize` (orchestrator) or the service upload limit ([file uploads](/orchestrator/file-uploads), [storage](/spring/storage)) |
+| `PSO_FILE_TOO_LARGE` | 413 | an uploaded file over its declared `maxSize` (orchestrator) or the service upload limit ([file uploads](/orchestrator/file-uploads), [storage](/backends/spring/storage)) |
 | `PSO_HTTP_UNSUPPORTED_MEDIA_TYPE` / `PSO_HTTP_MULTIPART_DISABLED` | 415 | wrong content type / multipart not enabled |
 | `PSO_RATE_LIMITED` | 429 | rate limit; see `Retry-After` |
 | `PSO_HTTP_HEADERS_TOO_LARGE` | 431 | request headers over the limit |
@@ -109,7 +109,7 @@ When the orchestrator (`UpstreamClient`) or a Spring service (`PsoHttpClient`) c
 | `upstream_rejected` | 502 | `PSO_UPSTREAM_REJECTED` | the upstream answered another 4xx (or a redirect): it refused a request this service made |
 | `bad_gateway` | 502 | `PSO_UPSTREAM_BAD_GATEWAY` | the upstream answered 5xx or something that could not be read |
 
-`Upstream.forward` is different by design: it relays the upstream's status and body to the client unchanged. To give a downstream outcome a meaning of your own, catch `UpstreamCallError` ([upstream clients](/orchestrator/upstream-clients)) or `PsoHttpException` ([HTTP client](/spring/http-client)) and raise your own error.
+`Upstream.forward` is different by design: it relays the upstream's status and body to the client unchanged. To give a downstream outcome a meaning of your own, catch `UpstreamCallError` ([upstream clients](/orchestrator/upstream-clients)) or `PsoHttpException` ([HTTP client](/backends/spring/http-client)) and raise your own error.
 
 ## Common mistakes
 

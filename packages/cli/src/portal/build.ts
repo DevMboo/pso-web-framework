@@ -9,7 +9,7 @@ import type { Command } from "../commands.ts";
 import { NOT_IMPLEMENTED } from "../unimplemented.ts";
 import { API_DOCS, FORMAT_HEADERS, BLOCK_END, BLOCK_START, buildScopes, composeContext, estimateTokens, expandFacts, resolveSelection, wrapFormat, type AiMeta, type Scope } from "./ai.ts";
 import { CLI_NOTES } from "./cli-notes.ts";
-import { CLI_VERSION, DOCS_ROOT, PORTAL_ASSETS, SECTIONS, loadWrittenPages, slugify, sortPages, type DocPage } from "./content.ts";
+import { CLI_VERSION, DOCS_ROOT, MOVED, PORTAL_ASSETS, SECTIONS, loadWrittenPages, slugify, sortPages, type DocPage } from "./content.ts";
 import { DIAGRAMS, renderDiagram } from "./diagrams.ts";
 import { codeBlock, esc, renderMarkdown, type RenderContext } from "./render.ts";
 import { spriteFor, usedIcons } from "./icons.ts";
@@ -193,6 +193,14 @@ export function buildSite(outDir: string, commands: Record<string, Command>, opt
   htmlPages.push({ rel: "index.html", html: homeHtml({ root: "", version: CLI_VERSION, versions, ...(opts.repository ? { repository: opts.repository } : {}), pages, codeHtml: homeCode, diagrams: { discovery: renderDiagram("discovery"), lifecycle: renderDiagram("lifecycle"), distributed: renderDiagram("distributed") } }) });
   const sprite = spriteFor([...usedIcons(), ...SECTIONS.map((s) => s.icon), "search", "menu", "sun", "moon", "chevron-right", "copy", "check", "arrow-left", "arrow-right", "bot", "download", "x", "circle-check", "circle-dashed", "info", "lightbulb", "triangle-alert", "octagon-alert", "git-branch", "rocket", "layers", "terminal", "blocks", "shield-check", "network", "workflow", "container"]);
   for (const h of htmlPages) write(outDir, h.rel, h.html.replace("__SPRITE__", sprite), files);
+  // the old address of each moved page sends the reader on (a static host has no redirects: a page with a refresh and a link, no script)
+  for (const [from, to] of Object.entries(MOVED)) {
+    if (!ids.has(to)) throw new Error(`MOVED: "${from}" points to "${to}", which is not a page`);
+    if (ids.has(from)) throw new Error(`MOVED: "${from}" is a page again: remove it from MOVED`);
+    const up = "../".repeat(from.split("/").length - 1), href = `${up}${to}.html`;
+    const title = esc(pages.find((p) => p.id === to)!.title);
+    write(outDir, `${from}.html`, `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title} (moved) · PSO Web ${CLI_VERSION}</title><meta name="pso-docs-version" content="${CLI_VERSION}"><meta name="robots" content="noindex"><link rel="canonical" href="${href}"><meta http-equiv="refresh" content="0; url=${href}"></head><body><h1>${title}</h1><p>This page moved to <a href="${href}">${title}</a>.</p></body></html>\n`, files);
+  }
 
   // 4. assets, favicon, JS data
   const copyAssets = (dir: string, rel = "") => {

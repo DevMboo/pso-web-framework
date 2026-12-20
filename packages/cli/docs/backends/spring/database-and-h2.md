@@ -1,9 +1,9 @@
 ---
 title: Database selection and H2
 description: pso.database.provider, database-free start-up, the opt-in H2 profile and PostgreSQL with Flyway.
-order: 8
+order: 21
 keywords: [database, h2, postgresql, flyway, jpa, pso.database.provider, database:enable, profile]
-related: [spring/configuration, microservices/persistence, spring/overview]
+related: [backends/spring/configuration, backends/spring/persistence, backends/spring/overview]
 ---
 ```yaml
 pso:
@@ -38,11 +38,11 @@ It adds `pso-data-spring-boot-starter` (JPA, Flyway, driver), sets the provider,
 
 Tests against the embedded PostgreSQL run real Flyway migrations. A connection to a separately running PostgreSQL server was **not** exercised in the framework's own test run.
 
-See [Persistence](/microservices/persistence) for migrations and the outbox table.
+See [Persistence](/backends/spring/persistence) for migrations and the outbox table.
 
 ## What you see with PostgreSQL
 
-The real start-up of a service with PostgreSQL (Hikari, Flyway, JPA) and the resulting tables are on [PostgreSQL CRUD](/spring/postgresql-crud). The decision between ORM and SQL is [JPA or JDBC?](/decisions/jpa-or-jdbc).
+The real start-up of a service with PostgreSQL (Hikari, Flyway, JPA) and the resulting tables are on [PostgreSQL CRUD](/backends/spring/postgresql-crud). The decision between ORM and SQL is [JPA or JDBC?](/decisions/jpa-or-jdbc).
 
 ## Common mistakes
 
@@ -52,5 +52,5 @@ The real start-up of a service with PostgreSQL (Hikari, Flyway, JPA) and the res
 
 ## Next steps
 
-- [PostgreSQL CRUD](/spring/postgresql-crud)
-- [Persistence](/microservices/persistence)
+- [PostgreSQL CRUD](/backends/spring/postgresql-crud)
+- [Persistence](/backends/spring/persistence)

@@ -3,7 +3,7 @@ title: Validate in the gateway or in the service?
 description: Where input validation should live when a request crosses the orchestrator and a Spring service - what each layer is responsible for, what it costs to duplicate, and a decision flow.
 order: 31
 keywords: [decision, validation, gateway, spring, jakarta, dto, authoritative]
-related: [orchestrator/dto-validation, spring/postgresql-crud, reference/error-standard, decisions/controller-or-service]
+related: [orchestrator/dto-validation, backends/spring/postgresql-crud, reference/error-standard, decisions/controller-or-service]
 ---
 ## The question
 
@@ -56,4 +56,4 @@ The two are different implementations; messages differ in wording, and Jakarta's
 
 ## Related
 
-[Validate request bodies](/orchestrator/dto-validation) · [PostgreSQL CRUD](/spring/postgresql-crud) · [Error standard](/reference/error-standard)
+[Validate request bodies](/orchestrator/dto-validation) · [PostgreSQL CRUD](/backends/spring/postgresql-crud) · [Error standard](/reference/error-standard)

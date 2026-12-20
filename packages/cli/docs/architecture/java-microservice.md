@@ -4,7 +4,7 @@ description: The official layered structure of a PSO Spring Boot microservice - 
 order: 3
 status: implemented
 keywords: [spring boot, java, layered, application, infrastructure, shared, controller, service, repository, entity, flyway, jpa, transactions, validation, records, lombok]
-related: [architecture/overview, architecture/reference-crud, spring/postgresql-crud, spring/security-and-cors, spring/database-and-h2, architecture/generators]
+related: [architecture/overview, architecture/reference-crud, backends/spring/postgresql-crud, backends/spring/security-and-cors, backends/spring/database-and-h2, architecture/generators]
 ---
 > [!STATUS]
 > **Implemented and verified.** `pso create service <name>` generates this structure with the reference Product CRUD; its generated tests pass against a real (embedded) PostgreSQL with the real Flyway migration, real JWT validation and the real HTTP layer (16 tests; 24 after `pso make:crud order`).

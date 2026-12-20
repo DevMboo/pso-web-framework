@@ -5,7 +5,7 @@ order: 5
 status: implemented
 keywords: [install, portable, Windows, Java, java:install, npm link, update, repair, rollback]
 prerequisites: ["Windows 10/11 x64 for the portable build; Node.js 24 for a source checkout", "JDK 21 or newer for Spring services"]
-related: [downloads/index, getting-started/requirements, spring/maven-bom, infrastructure/release-integrity-and-signing]
+related: [downloads/index, getting-started/requirements, backends/spring/maven-bom, infrastructure/release-integrity-and-signing]
 ---
 > [!STATUS]
 > **Distribution:** the Windows files are **not Authenticode-signed** (no code-signing certificate yet), and the `@pso/*` npm packages and `com.pso` Maven artifacts are not on public registries: they come with the release or from a checkout. See [Release integrity and signing](/infrastructure/release-integrity-and-signing).
@@ -40,7 +40,7 @@ cd .\catalog
 .\mvnw.cmd test
 ```
 
-If your distribution provides the Maven file repository separately, use `pso java:install --from <maven-repository-dir>`. The source-checkout workflow below uses its own Java version; do not mix its SNAPSHOT artifacts with a release candidate. See [Maven BOM and versions](/spring/maven-bom).
+If your distribution provides the Maven file repository separately, use `pso java:install --from <maven-repository-dir>`. The source-checkout workflow below uses its own Java version; do not mix its SNAPSHOT artifacts with a release candidate. See [Maven BOM and versions](/backends/spring/maven-bom).
 
 ### Maintain and update
 

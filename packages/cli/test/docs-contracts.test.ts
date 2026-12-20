@@ -35,7 +35,7 @@ test("make:resource writes both contract copies, drift is detected and --force r
   const svc = await pso(ws, "make:service", "pricing", "--service", "catalog");
   assert.ok(svc.out.includes("created    src/main/java/com/pso/catalog/application/service/PricingService.java"));
   const java = readFileSync(join(ws, "services/catalog/src/main/java/com/pso/catalog/application/service/PricingService.java"), "utf8").replaceAll("\r\n", "\n");
-  const lombok = doc("spring/lombok");
+  const lombok = doc("backends/spring/lombok");
   for (const l of java.split("\n").filter((x) => x.trim() !== "")) assert.ok(lombok.includes(l), `the Lombok page shows: ${l}`);
   assert.ok(!/@Data|@ToString/.test(java), "generated services do not use @Data or @ToString");
 });

@@ -4,7 +4,7 @@ description: Declare WebSocket channels with decorators, register them in MODULE
 order: 10
 status: implemented
 keywords: [channels, websocket, realtime, "@Channel", OnSubscribe, OnEvent, ChannelParam, Payload, presence, ChannelPublish, PsoChannelPublisher, createPsoChannels, usePsoChannel, make:channel, channels:enable, PSO_CHANNELS_BUS]
-related: [orchestrator/dto-validation, orchestrator/module, security/authorization, dispatch/overview, dispatch/outbox, spring/dispatch, reference/environment-variables]
+related: [orchestrator/dto-validation, orchestrator/module, security/authorization, dispatch/overview, dispatch/outbox, backends/spring/dispatch, reference/environment-variables]
 ---
 ## What it is
 

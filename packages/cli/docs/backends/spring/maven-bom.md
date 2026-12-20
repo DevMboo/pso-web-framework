@@ -1,10 +1,10 @@
 ---
 title: Maven BOM and Java versions
 description: How the distributed and source-checkout CLIs select matching PSO Java artifacts, and how Maven builds resolve them.
-order: 2
+order: 13
 status: implemented
 keywords: [bom, pso-bom, snapshot, java:install, maven, version, release, dependencyManagement]
-related: [spring/overview, microservices/maven-dependencies, devops/docker]
+related: [backends/spring/overview, backends/spring/maven-dependencies, devops/docker]
 ---
 Generated services import one bill of materials and then declare starters without individual versions. The **installed `0.2.0-rc.8` CLI** sets `pso.version` to `0.2.0-rc.8`; the **framework checkout** reads the current `dependency/java/pom.xml`, which is `0.3.0-SNAPSHOT` in this checkout. The CLI selects a matching Java version instead of adopting whichever artifacts happen to be on the machine:
 
@@ -49,10 +49,10 @@ Production builds must use an immutable version: set `pso.version` to a release,
 ## Common mistakes
 
 - Overriding a Spring Boot-managed version next to the PSO BOM.
-- Building in a container without a repository that has the `com.pso` artifacts ([Maven dependencies](/microservices/maven-dependencies)).
+- Building in a container without a repository that has the `com.pso` artifacts ([Maven dependencies](/backends/spring/maven-dependencies)).
 - Deploying a `-SNAPSHOT` `pso.version` (refused by `pso deploy`).
 
 ## Next steps
 
-- [Maven dependencies](/microservices/maven-dependencies)
+- [Maven dependencies](/backends/spring/maven-dependencies)
 - [Build and deploy](/devops/build-and-deploy)

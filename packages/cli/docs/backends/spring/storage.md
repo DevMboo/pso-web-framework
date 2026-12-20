@@ -1,10 +1,10 @@
 ---
 title: Storage
 description: PSO Storage for Spring Boot services - one API over the local filesystem, Amazon S3 and Azure Blob Storage, with opaque identifiers, ownership, upload validation, safe downloads and audit events.
-order: 8
+order: 23
 status: implemented
 keywords: [storage, file, upload, download, s3, azure blob, local filesystem, PsoStorageService, StorageAccess, ContentScanner, signed url, pso.storage, storage:enable, make:files, multipart]
-related: [orchestrator/file-uploads, spring/configuration, spring/limits, security/attack-prevention, reference/error-standard, spring/overview]
+related: [orchestrator/file-uploads, backends/spring/configuration, backends/spring/limits, security/attack-prevention, reference/error-standard, backends/spring/overview]
 ---
 ## What it is
 
@@ -132,7 +132,7 @@ The caller comes from the Spring Security context (the PSO JWT subject and autho
 | errors | `StorageProblemAdvice` answers with fixed catalog texts; provider messages (buckets, accounts, paths) stay in the server log |
 | audit | a `StorageAuditEvent` for every operation, allowed or denied: operation, file id, subject, outcome, reason; never content, names or paths. Listen with `@EventListener` |
 | malware | **no scanning engine is included.** Register a `ContentScanner` bean to scan after the write and before the file becomes addressable (infected or undecidable uploads are deleted, fail closed); `scan.required: true` refuses to start without one |
-| rate limiting | uploads pass through the same per-address, per-principal and per-route limits as every request ([limits](/spring/limits)) |
+| rate limiting | uploads pass through the same per-address, per-principal and per-route limits as every request ([limits](/backends/spring/limits)) |
 
 ## 5. What the providers guarantee
 
@@ -168,4 +168,4 @@ The caller comes from the Spring Security context (the PSO JWT subject and autho
 ## Next steps
 
 - [File uploads and downloads in the orchestrator](/orchestrator/file-uploads)
-- [Spring configuration reference](/spring/configuration) and [request limits](/spring/limits)
+- [Spring configuration reference](/backends/spring/configuration) and [request limits](/backends/spring/limits)

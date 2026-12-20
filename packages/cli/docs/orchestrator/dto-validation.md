@@ -4,7 +4,7 @@ description: Declare the shape of a request once with @Dto fields, bind it with 
 order: 8
 status: implemented
 keywords: [dto, validation, "@Body", "@Dto", Required, Optional, StringField, Email, Validate, problem details, 400, make:dto, unknown properties]
-related: [orchestrator/dtos, orchestrator/controllers, reference/error-standard, spring/postgresql-crud, devops/logging]
+related: [orchestrator/dtos, orchestrator/controllers, reference/error-standard, backends/spring/postgresql-crud, devops/logging]
 ---
 ## What it is
 
@@ -328,7 +328,7 @@ Everything about it (options, errors, forwarding to a service, the CLI generator
 
 ## 12. Spring Boot services: the equivalent
 
-Spring services use **Jakarta Validation** (`@NotBlank`, `@Size`, `@Email`, `@Valid`), which the starter activates, and the same Problem Details contract. The two mechanisms are different implementations with a deliberately similar result: a `400` `application/problem+json` with `code: PSO_VALIDATION_FAILED`, a `correlationId`, and an `errors` list of `{ field, message }`. Message wording follows each library. See [PostgreSQL CRUD in Spring](/spring/postgresql-crud) for a complete example with validation, persistence and tests.
+Spring services use **Jakarta Validation** (`@NotBlank`, `@Size`, `@Email`, `@Valid`), which the starter activates, and the same Problem Details contract. The two mechanisms are different implementations with a deliberately similar result: a `400` `application/problem+json` with `code: PSO_VALIDATION_FAILED`, a `correlationId`, and an `errors` list of `{ field, message }`. Message wording follows each library. See [PostgreSQL CRUD in Spring](/backends/spring/postgresql-crud) for a complete example with validation, persistence and tests.
 
 ## Next steps
 

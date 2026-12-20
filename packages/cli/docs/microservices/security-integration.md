@@ -3,9 +3,9 @@ title: Security integration in services
 description: How each Spring Boot service validates tokens and scopes on its own, through the PSO security starter - the settings, what a missing setting does, the generated checks, and how to test and troubleshoot it.
 order: 6
 keywords: [spring security, jwt, resource server, scopes, PreAuthorize, pso-security-spring-boot-starter, 401, 403]
-related: [spring/security-and-cors, security/authentication, security/authorization, concepts/security-by-default]
+related: [backends/spring/security-and-cors, security/authentication, security/authorization, concepts/security-by-default]
 ---
-Every generated service is its own security boundary. It does not trust the orchestrator to have checked anything. The enforcement lives in `pso-security-spring-boot-starter`; the service only declares settings ([details](/spring/security-and-cors)).
+Every generated service is its own security boundary. It does not trust the orchestrator to have checked anything. The enforcement lives in `pso-security-spring-boot-starter`; the service only declares settings ([details](/backends/spring/security-and-cors)).
 
 | Setting | Environment variable | Meaning |
 |---|---|---|
@@ -98,5 +98,5 @@ The generated tests sign real tokens with a throwaway key and verify them agains
 
 ## Next steps
 
-- [Spring security and CORS](/spring/security-and-cors)
+- [Spring security and CORS](/backends/spring/security-and-cors)
 - [Authorization](/security/authorization)

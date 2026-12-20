@@ -4,7 +4,7 @@ description: Eleven real mistakes in modules, routes, services and security, the
 order: 6
 status: implemented
 keywords: [pso validate, diagnostics, PSO_MODULE_003, PSO_ROUTE_001, PSO_ROUTE_002, PSO_ROUTE_004, PSO_ROUTE_005, PSO_ROUTE_008, PSO_ROUTE_010, PSO_PORT_CONFLICT, PSO_MISPLACED_RESOURCE, security:validate]
-related: [reference/troubleshooting, orchestrator/routes, orchestrator/module, concepts/module-composition, microservices/project-structure, security/security-configuration]
+related: [reference/troubleshooting, orchestrator/routes, orchestrator/module, concepts/module-composition, backends/spring/project-structure, security/security-configuration]
 ---
 `pso validate` reads your sources without running them and refuses anything that would expose an endpoint by accident. This page shows what it says when you get something wrong. Each mistake below was **made on purpose** in a generated workspace (`gateway` with an `orders` module, plus a `catalog` service) and the output was copied from the run. A test repeats these mistakes and checks that the same codes come back, so the page cannot drift from the CLI.
 
@@ -219,7 +219,7 @@ ERROR   PSO_MISPLACED_RESOURCE services/catalog/src/main/java/com/pso/catalog/mi
         hint: Move it, or generate it with `pso make:mapper` which places it correctly
 ```
 
-**Why.** The owning directory decides the kind of a class ([project structure](/microservices/project-structure)). That is what lets tools and people find things without reading every file. **Fix.** Move the file and its `package` declaration.
+**Why.** The owning directory decides the kind of a class ([project structure](/backends/spring/project-structure)). That is what lets tools and people find things without reading every file. **Fix.** Move the file and its `package` declaration.
 
 ## Security errors
 

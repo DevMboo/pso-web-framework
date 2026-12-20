@@ -3,7 +3,7 @@ title: Transactional outbox or direct publish?
 description: When publishing straight to the broker is enough and when the event must be stored in the same database transaction - the failure it prevents, what it costs, and why the Node orchestrator has no outbox.
 order: 34
 keywords: [decision, outbox, dispatch, transaction, publish, consistency, at-least-once]
-related: [dispatch/outbox, dispatch/reliability, decisions/why-no-typescript-outbox, spring/postgresql-crud, decisions/http-or-dispatch]
+related: [dispatch/outbox, dispatch/reliability, decisions/why-no-typescript-outbox, backends/spring/postgresql-crud, decisions/http-or-dispatch]
 ---
 ## The question
 
@@ -69,4 +69,4 @@ A broker outage no longer fails the request: rows wait with their attempts and t
 
 ## Related
 
-[Transactional outbox](/dispatch/outbox) · [Reliability](/dispatch/reliability) · [PostgreSQL CRUD](/spring/postgresql-crud) · [HTTP or Dispatch](/decisions/http-or-dispatch)
+[Transactional outbox](/dispatch/outbox) · [Reliability](/dispatch/reliability) · [PostgreSQL CRUD](/backends/spring/postgresql-crud) · [HTTP or Dispatch](/decisions/http-or-dispatch)

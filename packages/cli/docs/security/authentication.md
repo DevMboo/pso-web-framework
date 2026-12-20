@@ -240,7 +240,7 @@ invalid security configuration:
  - PSO_SEC_INTROSPECTION_CLIENT (security.authentication.introspection.clientSecret): the client secret is required: PSO_JWT_INTROSPECTION_CLIENT_SECRET (environment) or PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE
 ```
 
-`pso security:validate` reports the same issues before anything runs. Introspection adds a network call to the first request of each token, so keep `cacheTtlSeconds` short (a revoked token stays accepted for at most that long) and use the revocation list for immediate effect. Spring services have the same checks under `pso.security.jwt.introspection.*` and `pso.security.jwt.revocation.*` ([Spring security](/spring/security-and-cors#revocation-and-introspection)).
+`pso security:validate` reports the same issues before anything runs. Introspection adds a network call to the first request of each token, so keep `cacheTtlSeconds` short (a revoked token stays accepted for at most that long) and use the revocation list for immediate effect. Spring services have the same checks under `pso.security.jwt.introspection.*` and `pso.security.jwt.revocation.*` ([Spring security](/backends/spring/security-and-cors#revocation-and-introspection)).
 
 ## Not in scope
 

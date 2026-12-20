@@ -1,10 +1,10 @@
 ---
 title: Request and upload limits
 description: Declarative body, multipart, header, timeout, rate and concurrency limits and exactly where each one is enforced.
-order: 6
+order: 12
 status: implemented
 keywords: [limits, body size, multipart, upload, rate limit, concurrency, timeout, 413, 429, 503]
-related: [spring/configuration, security/rate-limiting, security/attack-prevention]
+related: [backends/spring/configuration, security/rate-limiting, security/attack-prevention]
 ---
 ```yaml
 pso:
@@ -20,7 +20,7 @@ pso:
 | Limit | Enforced by | Result |
 |---|---|---|
 | `body.max-size` | a servlet filter that counts the bytes **actually read** (so chunked bodies and a lying `Content-Length` cannot bypass it) and answers a declared oversize body before reading it | `413` |
-| `multipart.*` (uploads through [PSO Storage](/spring/storage) need `enabled: true` and sizes at least as large as `pso.storage.upload.max-size`) | `multipart.enabled=false` rejects `multipart/form-data` before any controller; when enabled the container's multipart limits apply (per file and per request, mapped to `spring.servlet.multipart.*`) | `415` / `413` |
+| `multipart.*` (uploads through [PSO Storage](/backends/spring/storage) need `enabled: true` and sizes at least as large as `pso.storage.upload.max-size`) | `multipart.enabled=false` rejects `multipart/form-data` before any controller; when enabled the container's multipart limits apply (per file and per request, mapped to `spring.servlet.multipart.*`) | `415` / `413` |
 | `header.max-size` | the servlet container (`server.max-http-request-header-size`) | `431` or `400` |
 | `timeouts.connection` | the container (`server.tomcat.connection-timeout`): slow-client protection | connection closed |
 | `timeouts.async-request` | `spring.mvc.async.request-timeout` | `503` |
@@ -37,7 +37,7 @@ The declarative limits are translated into the real Spring Boot properties at th
 
 ## Inbound and outbound
 
-These limits apply to **inbound** HTTP to this service. Outbound calls have their own limits (timeouts, retries and response size) in [PsoHttpClient](/spring/http-client).
+These limits apply to **inbound** HTTP to this service. Outbound calls have their own limits (timeouts, retries and response size) in [PsoHttpClient](/backends/spring/http-client).
 
 ## Common mistakes
 
@@ -58,4 +58,4 @@ These limits apply to **inbound** HTTP to this service. Outbound calls have thei
 ## Next steps
 
 - [Rate limiting](/security/rate-limiting)
-- [Spring configuration](/spring/configuration)
+- [Spring configuration](/backends/spring/configuration)

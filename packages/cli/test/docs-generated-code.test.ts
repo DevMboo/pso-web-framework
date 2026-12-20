@@ -6,7 +6,7 @@ import { pso, tmp } from "./helpers.ts";
 
 // The CRUD pages show the generated code itself: every block titled with a generated file (services/catalog/... or orchestrators/gateway/...) must be that
 // file's text, line for line and in order ("..." lines mark an omission). A template change that the pages do not follow fails here.
-const PAGES = ["tutorials/crud-api", "spring/postgresql-crud", "architecture/reference-crud", "architecture/java-microservice", "architecture/typescript-orchestrator"];
+const PAGES = ["tutorials/crud-api", "backends/spring/postgresql-crud", "architecture/reference-crud", "architecture/java-microservice", "architecture/typescript-orchestrator"];
 const dirs: string[] = [];
 after(() => { for (const d of dirs) { try { rmSync(d, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); } catch { /* OS reaps temp */ } } });
 const doc = (id: string) => readFileSync(resolve(import.meta.dirname, "..", "docs", id + ".md"), "utf8").replaceAll("\r\n", "\n");

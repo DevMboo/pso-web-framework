@@ -3,7 +3,7 @@ title: HTTP call or Dispatch event?
 description: When one service should call another and wait, and when it should publish an event and move on - the consequences for coupling, failure, consistency and testing.
 order: 32
 keywords: [decision, http, dispatch, events, synchronous, asynchronous, coupling, at-least-once]
-related: [dispatch/overview, dispatch/reliability, orchestrator/upstream-clients, spring/http-client, decisions/sync-or-async, decisions/outbox-or-direct-publish]
+related: [dispatch/overview, dispatch/reliability, orchestrator/upstream-clients, backends/spring/http-client, decisions/sync-or-async, decisions/outbox-or-direct-publish]
 ---
 ## The question
 

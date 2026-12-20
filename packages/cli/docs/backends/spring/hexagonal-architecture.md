@@ -3,7 +3,7 @@ title: "0.1 hexagonal layout (compatibility)"
 description: The simplified ports-and-adapters layout of 0.1 Java services, kept for existing projects - what each layer owns, a worked port-and-adapter example, and how it maps to the mandatory layered structure of new services.
 order: 90
 keywords: [hexagonal, ports, adapters, domain, dependency direction]
-related: [microservices/project-structure, decisions/controller-or-service, spring/postgresql-crud]
+related: [backends/spring/project-structure, decisions/controller-or-service, backends/spring/postgresql-crud]
 ---
 > [!NOTE]
 > This page describes the **0.1 legacy Java structure**, which existing projects retain. New services use the [official layered structure](/architecture/java-microservice) (`application/`, `infrastructure/`, `shared/`); `make:port` and `make:adapter` are legacy generators and are refused in a layered service.
@@ -51,7 +51,7 @@ class PaymentGatewayAdapter implements PaymentGatewayPort {
 }
 ```
 
-What this buys you: `OrderService` is tested with a fake port and no network; replacing the provider changes one class; the secure-client rules (declared destinations, no redirects) live in one adapter ([Spring HTTP client](/spring/http-client)).
+What this buys you: `OrderService` is tested with a fake port and no network; replacing the provider changes one class; the secure-client rules (declared destinations, no redirects) live in one adapter ([Spring HTTP client](/backends/spring/http-client)).
 
 ## When not to add a port
 
@@ -70,7 +70,7 @@ Generated services start with controllers, configuration and DTOs only. Add `por
 | controller | MockMvc with real JWT validation (the generated tests) |
 | service | a unit test with fake ports |
 | adapter | a test against a local fake server |
-| persistence | the embedded PostgreSQL ([PostgreSQL CRUD](/spring/postgresql-crud)) |
+| persistence | the embedded PostgreSQL ([PostgreSQL CRUD](/backends/spring/postgresql-crud)) |
 
 ## Common mistakes
 
@@ -80,5 +80,5 @@ Generated services start with controllers, configuration and DTOs only. Add `por
 
 ## Next steps
 
-- [Java project structure](/microservices/project-structure)
+- [Java project structure](/backends/spring/project-structure)
 - [Controller or service?](/decisions/controller-or-service)

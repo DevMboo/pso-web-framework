@@ -4,7 +4,7 @@ description: Generate a Spring Boot service in the layered structure with the re
 order: 9
 keywords: [spring boot, microservice, maven wrapper, layered, crud, jwt, tests, flyway]
 prerequisites: [A workspace, JDK 21 or newer]
-related: [microservices/spring-boot-integration, microservices/project-structure, spring/postgresql-crud, devops/logging]
+related: [backends/spring/spring-boot-integration, backends/spring/project-structure, backends/spring/postgresql-crud, devops/logging]
 ---
 ## 1. Command
 
@@ -100,7 +100,7 @@ public ResponseEntity<ProductResponse> create(@Valid @RequestBody CreateProductR
 }
 ```
 
-There is no security code in the project: the [security starter](/spring/security-and-cors) provides a deny-by-default chain. Only the health endpoints are public; every other route needs a valid JWT, and scopes become `SCOPE_*` authorities for `@PreAuthorize`. The controller maps `/products` and PSO serves it under the [service prefix](/spring/service-prefix) (`/catalog/products`). Without `PSO_JWT_*` settings every token is rejected.
+There is no security code in the project: the [security starter](/backends/spring/security-and-cors) provides a deny-by-default chain. Only the health endpoints are public; every other route needs a valid JWT, and scopes become `SCOPE_*` authorities for `@PreAuthorize`. The controller maps `/products` and PSO serves it under the [service prefix](/backends/spring/service-prefix) (`/catalog/products`). Without `PSO_JWT_*` settings every token is rejected.
 
 > [!NOTE]
 > The service resolves the PSO Java artifacts (`com.pso:*`) from your local Maven repository. If you have not done it on this machine yet, run `pso java:install` once before the next step ([installation](/getting-started/installation)); otherwise Maven stops with `Non-resolvable import POM: com.pso:pso-bom`.
@@ -177,5 +177,5 @@ The first row was reproduced while writing [Build a CRUD API](/tutorials/crud-ap
 ## Next steps
 
 - [First endpoint](/getting-started/first-endpoint)
-- [PostgreSQL CRUD](/spring/postgresql-crud)
-- [Project structure](/microservices/project-structure)
+- [PostgreSQL CRUD](/backends/spring/postgresql-crud)
+- [Project structure](/backends/spring/project-structure)

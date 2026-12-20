@@ -1,9 +1,9 @@
 ---
 title: Lombok conventions
 description: How Lombok is configured in generated services and which annotations belong where.
-order: 10
+order: 60
 keywords: [lombok, getter, setter, builder, requiredargsconstructor, record, dto, entity, annotation processing]
-related: [spring/overview, microservices/project-structure]
+related: [backends/spring/overview, backends/spring/project-structure]
 ---
 Every generated Spring service includes Lombok. The version is the one Spring Boot manages, compiled with `release 21`. The `pom.xml` declares the dependency as `provided`, configures the annotation processor path explicitly and excludes Lombok from the packaged jar; `lombok.config` marks generated code so tools can skip it.
 
@@ -55,5 +55,5 @@ Add your dependencies as `private final` fields and the generated constructor in
 
 ## Next steps
 
-- [Java project structure](/microservices/project-structure)
-- [PostgreSQL CRUD](/spring/postgresql-crud) (entities written by hand, no `@Data`)
+- [Java project structure](/backends/spring/project-structure)
+- [PostgreSQL CRUD](/backends/spring/postgresql-crud) (entities written by hand, no `@Data`)

@@ -3,7 +3,7 @@ title: Spring Data JPA or JDBC?
 description: Choosing between an ORM and plain SQL in a PSO Spring service - what each costs, where each fits, and how to use both in the same service.
 order: 35
 keywords: [decision, jpa, jdbc, jdbctemplate, hibernate, sql, flyway, repository]
-related: [spring/postgresql-crud, spring/database-and-h2, microservices/persistence, dispatch/outbox]
+related: [backends/spring/postgresql-crud, backends/spring/database-and-h2, backends/spring/persistence, dispatch/outbox]
 ---
 ## The question
 
@@ -49,4 +49,4 @@ Most services end up with **JPA for writes and simple reads, JDBC for reports**.
 
 ## Related
 
-[PostgreSQL CRUD (JPA)](/spring/postgresql-crud) · [Database selection](/spring/database-and-h2) · [Persistence](/microservices/persistence)
+[PostgreSQL CRUD (JPA)](/backends/spring/postgresql-crud) · [Database selection](/backends/spring/database-and-h2) · [Persistence](/backends/spring/persistence)

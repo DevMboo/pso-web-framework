@@ -264,7 +264,7 @@ services:
 | transport | encrypted, with verification: `sslmode=verify-full` in the JDBC URL, `amqps://`, `rediss://`. Certificate verification is never switched off |
 | credentials | one account per service with the rights that service needs, delivered by the platform's secret store or `.env`; never in the image, in `application.yml` or in the repository |
 | network | the containers must be able to reach the address: the generated network `internal` is an ordinary bridge with outbound access. No inbound port is needed for infrastructure |
-| migrations | Flyway runs the service's `db/migration` files when it starts, with the account in `DB_USER`; PSO never drops tables or data ([migrations](/microservices/persistence)) |
+| migrations | Flyway runs the service's `db/migration` files when it starts, with the account in `DB_USER`; PSO never drops tables or data ([migrations](/backends/spring/persistence)) |
 | start order | there is no `depends_on` for something outside the project: a service that cannot reach its database fails its health check and is restarted until it can |
 | other targets | the same variables apply to the descriptors of `pso deploy:init` and to a native deployment: only the place where they are set changes ([environment configuration](/devops/environment-configuration)) |
 

@@ -1,16 +1,16 @@
 ---
 title: "Persistence: PostgreSQL and Flyway"
 description: A service that owns its database, migrations tested against a real PostgreSQL, and the template's outbox table - what --db postgres adds, what you run, what you see, and where to go for a full CRUD example.
-order: 7
+order: 20
 keywords: [postgresql, flyway, migration, outbox, database, make:migration, database:enable]
-related: [spring/postgresql-crud, microservices/hexagonal-architecture, dispatch/outbox, decisions/jpa-or-jdbc]
+related: [backends/spring/postgresql-crud, backends/spring/hexagonal-architecture, dispatch/outbox, decisions/jpa-or-jdbc]
 ---
 ```bash
 pso create service orders --db postgres
 pso make:migration add-orders-table --service orders
 ```
 
-For a complete, tested example with entity, repository, DTOs, transactions and tests, read [PostgreSQL CRUD in a Spring service](/spring/postgresql-crud). This page covers what the generator adds and the rules around ownership and migrations.
+For a complete, tested example with entity, repository, DTOs, transactions and tests, read [PostgreSQL CRUD in a Spring service](/backends/spring/postgresql-crud). This page covers what the generator adds and the rules around ownership and migrations.
 
 ## What `--db postgres` adds
 
@@ -25,7 +25,7 @@ For a complete, tested example with entity, repository, DTOs, transactions and t
 
 Verified file list for `pso create service catalog --db postgres` (database-related files): `src/dev/java/com/pso/catalog/DevDatabaseConfig.java`, `src/main/resources/db/migration/.gitkeep`, `src/test/java/com/pso/catalog/DatabaseMigrationTests.java`, `src/test/java/com/pso/catalog/TestDatabaseConfig.java`.
 
-Each service owns its data. **Databases are never shared between services by default.** An existing service can opt in later with `pso database:enable postgresql`; without a chosen provider no database starts ([Database selection and H2](/spring/database-and-h2)).
+Each service owns its data. **Databases are never shared between services by default.** An existing service can opt in later with `pso database:enable postgresql`; without a chosen provider no database starts ([Database selection and H2](/backends/spring/database-and-h2)).
 
 ## Migrations
 
@@ -89,6 +89,6 @@ DROP TABLE outbox_event;
 
 ## Next steps
 
-- [PostgreSQL CRUD](/spring/postgresql-crud)
+- [PostgreSQL CRUD](/backends/spring/postgresql-crud)
 - [JPA or JDBC?](/decisions/jpa-or-jdbc)
-- [Database selection and H2](/spring/database-and-h2)
+- [Database selection and H2](/backends/spring/database-and-h2)

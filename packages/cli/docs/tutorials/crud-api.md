@@ -5,7 +5,7 @@ order: 2
 status: implemented
 keywords: [tutorial, crud, products, postgresql, flyway, jpa, validation, pagination, filtering, orchestrator, provider, upstream, jwt, make:crud]
 prerequisites: [Node 24 or newer, JDK 21, Docker, the pso CLI]
-related: [architecture/reference-crud, architecture/overview, architecture/typescript-orchestrator, architecture/java-microservice, architecture/generators, spring/postgresql-crud]
+related: [architecture/reference-crud, architecture/overview, architecture/typescript-orchestrator, architecture/java-microservice, architecture/generators, backends/spring/postgresql-crud]
 ---
 New PSO projects start with a complete, tested Product API: a Spring Boot microservice that owns the data in PostgreSQL, and the
 orchestrator module that publishes it. This tutorial creates it, follows one request through every layer, calls the API, and then
@@ -203,6 +203,6 @@ without a restart. `./mvnw test` and `npm test` run the generated tests of both 
 ## Next steps
 
 - [The reference CRUD](/architecture/reference-crud): every file, removal, the recorded requests and answers.
-- [PostgreSQL, JPA and Flyway](/spring/postgresql-crud) in the generated service.
+- [PostgreSQL, JPA and Flyway](/backends/spring/postgresql-crud) in the generated service.
 - [Generators](/architecture/generators) and the `--fields` options of `make:crud`.
 - Projects that keep the 0.1 layout: [a CRUD by hand in the 0.1 layout](/architecture/manual-crud-0-1).

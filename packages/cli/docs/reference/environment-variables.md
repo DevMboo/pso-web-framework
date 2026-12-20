@@ -132,14 +132,14 @@ Spring settings are `pso.*` properties; these placeholders in the generated `app
 |---|---|
 | `PSO_JWT_ISSUER`, `PSO_JWT_AUDIENCE`, `PSO_JWT_JWKS_URI`, `PSO_JWT_ALGORITHMS` | `pso.security.jwt.*` |
 | `PSO_RATE_LIMIT_PER_MINUTE` | `pso.limits.requests.per-minute` |
-| `PSO_JWT_JWKS_PRIVATE_HOSTS`, `PSO_JWT_JWKS_CA_FILE` | `pso.security.jwt.private-hosts`, `pso.security.jwt.ca-file`: an identity provider on a private network, or with a private certificate authority. The same two variables configure the orchestrator ([Spring security](/spring/security-and-cors)) |
+| `PSO_JWT_JWKS_PRIVATE_HOSTS`, `PSO_JWT_JWKS_CA_FILE` | `pso.security.jwt.private-hosts`, `pso.security.jwt.ca-file`: an identity provider on a private network, or with a private certificate authority. The same two variables configure the orchestrator ([Spring security](/backends/spring/security-and-cors)) |
 | `PSO_CORS_ENABLED`, `PSO_CORS_ORIGINS` | `pso.security.cors.enabled`, `pso.security.cors.allowed-origins` |
-| `PSO_SECURITY_JWT_INTROSPECTION_<NAME>`, `PSO_SECURITY_JWT_REVOCATION_<NAME>` | not in the generated `application.yml`: Spring binds `pso.security.jwt.introspection.*` and `pso.security.jwt.revocation.file` from these names by itself (for example PSO_SECURITY_JWT_INTROSPECTION_URI and PSO_SECURITY_JWT_REVOCATION_FILE). Put the client secret in YAML only as `${PSO_JWT_INTROSPECTION_CLIENT_SECRET}` ([Spring security](/spring/security-and-cors#revocation-and-introspection)) |
+| `PSO_SECURITY_JWT_INTROSPECTION_<NAME>`, `PSO_SECURITY_JWT_REVOCATION_<NAME>` | not in the generated `application.yml`: Spring binds `pso.security.jwt.introspection.*` and `pso.security.jwt.revocation.file` from these names by itself (for example PSO_SECURITY_JWT_INTROSPECTION_URI and PSO_SECURITY_JWT_REVOCATION_FILE). Put the client secret in YAML only as `${PSO_JWT_INTROSPECTION_CLIENT_SECRET}` ([Spring security](/backends/spring/security-and-cors#revocation-and-introspection)) |
 | `PSO_SERVICE_PREFIX` | `pso.service.prefix` |
 | `PSO_LOG_LEVEL`, `PSO_LOG_COLOR` | root log level; `spring.output.ansi.enabled` (`detect`, `always`, `never`) |
 | `PSO_LOG_ERROR_DETAILS` | `pso.observability.error-details`: `true` logs the message and the stack trace of an unexpected exception. Off by default, set by `pso dev`, ignored with a production profile |
 | `LOGGING_STRUCTURED_FORMAT_CONSOLE` | structured log format of the prod/staging profiles (`ecs`, `logstash`, `gelf`) |
-| `DB_URL`, `DB_USER`, `DB_PASSWORD`, `DB_POOL_SIZE`, `DB_POOL_MIN_IDLE` | PostgreSQL connection and pool; see [PostgreSQL CRUD](/spring/postgresql-crud) |
+| `DB_URL`, `DB_USER`, `DB_PASSWORD`, `DB_POOL_SIZE`, `DB_POOL_MIN_IDLE` | PostgreSQL connection and pool; see [PostgreSQL CRUD](/backends/spring/postgresql-crud) |
 | `PSO_TRACING_SAMPLING`, `PSO_OTEL_EXPORT_INTERVAL_MS` | `management.tracing.sampling.probability`, metric export interval |
 
 ## Docker Compose (generated deployment)

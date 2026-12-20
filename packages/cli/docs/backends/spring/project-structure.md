@@ -1,9 +1,9 @@
 ---
 title: Java project structure
 description: The mandatory layered structure of a PSO Spring Boot service - application, infrastructure and shared packages - where each kind of class goes, what the generators write, and how 0.1 services are kept.
-order: 2
+order: 3
 keywords: [java, package, layout, layered, application, infrastructure, shared, naming, conventions, make:request, make:entity, make:crud]
-related: [architecture/java-microservice, architecture/generators, architecture/reference-crud, spring/postgresql-crud, architecture/structure-migration]
+related: [architecture/java-microservice, architecture/generators, architecture/reference-crud, backends/spring/postgresql-crud, architecture/structure-migration]
 ---
 Every new PSO Spring Boot service uses the **layered** structure. It is the standard, not a suggestion: the generators write into it,
 `pso validate` checks it, and the documentation, examples and AI context assume it. `pso create service <name>` creates it with the
@@ -134,10 +134,10 @@ Services created before 0.2 use a simplified hexagonal layout (`routes/`, `appli
 `events/`, `contracts/`, `configs/`, `security/`). They keep working, and the generators write into their layout (`make:port` and
 `make:adapter` exist only there). Never add layered packages to such a service: a service with both is refused
 (`PSO_STRUCTURE_MIXED`). [Structure migration](/architecture/structure-migration) plans the move with `pso structure:inspect`;
-[Hexagonal architecture](/microservices/hexagonal-architecture) describes the 0.1 layout.
+[Hexagonal architecture](/backends/spring/hexagonal-architecture) describes the 0.1 layout.
 
 ## Next steps
 
 - [Java microservice structure](/architecture/java-microservice): the layers, persistence, validation, errors, tests.
 - [The reference CRUD](/architecture/reference-crud), file by file.
-- [PostgreSQL CRUD](/spring/postgresql-crud)
+- [PostgreSQL CRUD](/backends/spring/postgresql-crud)

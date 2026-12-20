@@ -110,6 +110,15 @@ kbd { font-size: .72rem; padding: 1px 6px; border: 1px solid var(--border-strong
 .nav-section li a { display: flex; gap: 8px; align-items: baseline; padding: 5px 10px; margin-left: -1px; border-left: 2px solid transparent; color: var(--text-2); text-decoration: none; font-size: var(--fs-sm); line-height: 1.4; }
 .nav-section li a:hover { color: var(--text); background: var(--surface-2); }
 .nav-section li a[aria-current="page"] { color: var(--text); border-left-color: var(--accent); background: var(--surface-2); font-weight: 600; border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+/* a group inside a section (Backends: one per runtime): a nested, collapsible list headed by the runtime's mark */
+.nav-group { margin: 4px 0 2px; }
+.nav-sub > summary { display: flex; align-items: center; gap: 8px; padding: 5px 10px; margin-left: -1px; border-radius: var(--r-sm); cursor: pointer; list-style: none; color: var(--text); font-size: var(--fs-sm); font-weight: 600; user-select: none; }
+.nav-sub > summary::-webkit-details-marker { display: none; }
+.nav-sub > summary:hover { background: var(--surface-2); }
+.nav-sub > summary .nav-mark { width: 1em; height: 1em; flex: none; }
+.nav-sub > summary .chev { margin-left: auto; transition: transform var(--dur) var(--ease); color: var(--muted); }
+.nav-sub[open] > summary .chev { transform: rotate(90deg); }
+.nav-section .nav-sub ul { margin: 2px 0 var(--sp-2) 14px; padding-left: var(--sp-3); }
 .nav-status { font: .7rem var(--font-mono); color: var(--warn); }
 .nav-planned { color: var(--muted); }
 

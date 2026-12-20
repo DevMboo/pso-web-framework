@@ -48,7 +48,7 @@ const PAGE_EVIDENCE = {
   "concepts/deterministic-manifests": [["test", "packages/cli/test/docs-discovery.test.ts"]],
   "concepts/structural-discovery": [["test", "packages/cli/test/docs-discovery.test.ts"]],
   "microservices/service-contracts": [["test", "packages/cli/test/docs-contracts.test.ts"]],
-  "spring/lombok": [["test", "packages/cli/test/docs-contracts.test.ts"]],
+  "backends/spring/lombok": [["test", "packages/cli/test/docs-contracts.test.ts"]],
   "concepts/path-structure-working": [["test", "packages/cli/test/docs-cli-output.test.ts"]],
   "concepts/configuration": [["test", "packages/cli/test/docs-cli-output.test.ts"]],
   "concepts/declarative-architecture": [["test", "packages/cli/test/docs-cli-output.test.ts"]],

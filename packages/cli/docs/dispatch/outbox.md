@@ -4,7 +4,7 @@ description: Store the event in the same database transaction as your data and r
 order: 7
 status: implemented
 keywords: [outbox, transactional outbox, pso_outbox, relay, skip locked, dispatch:outbox]
-related: [dispatch/reliability, dispatch/installation, microservices/persistence]
+related: [dispatch/reliability, dispatch/installation, backends/spring/persistence]
 ---
 > [!STATUS]
 > Implemented and verified for **Spring Boot with a JDBC database** (against a real PostgreSQL and Redis) and, since 0.3.0, in the native kits: **ASP.NET Core** (EF Core), **Laravel**, **FastAPI** (SQLAlchemy) and **Django**, each in its own SDK.
@@ -157,7 +157,7 @@ does this on a generated CRUD service and runs its tests.
 
 Settings: `pso.dispatch.outbox.{enabled, poll-interval, batch-size, max-attempts, retry-backoff, retention}`. Enabling the outbox without a database, or without dispatch, stops start-up with the command to run.
 
-Services created before 2026-11-14 may contain an `outbox_event` table from an earlier service template; it is unrelated, not used by the relay and no longer generated ([what to do with it](/microservices/persistence)).
+Services created before 2026-11-14 may contain an `outbox_event` table from an earlier service template; it is unrelated, not used by the relay and no longer generated ([what to do with it](/backends/spring/persistence)).
 
 ## Verify failure recovery
 

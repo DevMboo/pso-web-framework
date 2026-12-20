@@ -9,7 +9,7 @@ import { ALL_COMMANDS } from "../src/registry.ts";
 import { NOT_IMPLEMENTED } from "../src/unimplemented.ts";
 import { buildSite, serveSite, collectPages, aiMeta, diagnosticCodes } from "../src/portal/build.ts";
 import { buildScopes, composeContext, resolveSelection, wrapFormat, estimateTokens, API_DOCS } from "../src/portal/ai.ts";
-import { CLI_VERSION, DOCS_ROOT } from "../src/portal/content.ts";
+import { CLI_VERSION, DOCS_ROOT, MOVED } from "../src/portal/content.ts";
 import { CLI_NOTES } from "../src/portal/cli-notes.ts";
 import * as http from "@pso/http";
 import * as decoratorExports from "../../http/src/decorators.ts";
@@ -32,7 +32,7 @@ test("the portal builds from the documentation sources and covers every required
   for (const id of ["getting-started/introduction", "getting-started/why-pso", "getting-started/installation", "getting-started/requirements", "getting-started/quick-start", "getting-started/first-workspace", "getting-started/first-orchestrator", "getting-started/first-microservice", "getting-started/first-endpoint", "getting-started/running", "getting-started/troubleshooting",
     "concepts/path-structure-working", "concepts/convention-over-configuration", "concepts/declarative-architecture", "concepts/structural-discovery", "concepts/deterministic-manifests", "concepts/module-composition", "concepts/runtime-lifecycle", "concepts/dependency-injection", "concepts/contracts", "concepts/configuration", "concepts/security-by-default",
     "orchestrator/bootstrap", "orchestrator/module", "orchestrator/routes", "orchestrator/controllers", "orchestrator/services-and-providers", "orchestrator/dtos", "orchestrator/guards", "orchestrator/middleware-and-filters", "orchestrator/request-lifecycle", "orchestrator/upstream-clients",
-    "microservices/spring-boot-integration", "microservices/persistence", "microservices/maven-dependencies", "microservices/service-to-service", "security/authentication", "security/keys-and-pem", "security/tls-and-mtls", "security/rate-limiting", "security/checklist",
+    "backends/spring/spring-boot-integration", "backends/spring/persistence", "backends/spring/maven-dependencies", "microservices/service-to-service", "security/authentication", "security/keys-and-pem", "security/tls-and-mtls", "security/rate-limiting", "security/checklist",
     "dispatch/overview", "dispatch/reliability", "cli/index", "devops/docker", "devops/build-and-deploy", "decisions/why-routes-pso-mandatory", "decisions/why-decorators", "ai-context/overview", "ai-context/builder", "ai-context/assistant-files", "reference/diagnostics", "reference/config", "reference/decorators"]) {
     assert.ok(pages.some((p) => p.id === id), `missing page ${id}`);
   }
@@ -402,4 +402,26 @@ test("every ```pso-example block in the documentation really works", { timeout: 
     }
   }
   assert.ok(blocks >= 5, `executed ${blocks} example blocks`);
+});
+
+test("backends: one group per runtime under Backends, in the selector's order, and the old addresses of moved pages send the reader on", () => {
+  const html = read("backends/spring/configuration.html");
+  const groups = [...html.matchAll(/<details class="nav-sub" data-group="backends\/([a-z]+)" data-tech="([a-z]+)"( open)?>/g)];
+  assert.ok(groups.length >= 1, "Backends has runtime groups");
+  for (const g of groups) assert.equal(g[1], g[2], "a group is marked with its runtime");
+  const order = ["spring", "dotnet", "laravel", "fastapi", "django"];
+  const ids = groups.map((g) => g[1]!);
+  assert.deepEqual(ids, order.filter((t) => ids.includes(t)), "groups follow the selector's order");
+  assert.equal(groups.find((g) => g[1] === "spring")?.[3], " open", "the current page's group is open");
+  assert.match(html, /<nav class="crumbs"[^>]*>.*<span>Backends<\/span><span aria-hidden="true">\/<\/span><span>Spring Boot<\/span><\/nav>/, "breadcrumb names section and runtime");
+  assert.doesNotMatch(html, /data-section="spring"/, "no Spring-only section");
+  for (const [from, to] of Object.entries(MOVED)) {
+    const stub = read(`${from}.html`);
+    const href = "../".repeat(from.split("/").length - 1) + to + ".html";
+    assert.ok(existsSync(join(site, to + ".html")), to);
+    assert.match(stub, new RegExp(`http-equiv="refresh" content="0; url=${href.replace(/[./]/g, "\\$&")}"`), from);
+    assert.match(stub, /name="robots" content="noindex"/, from);
+  }
+  assert.equal(MOVED["spring/configuration"], "backends/spring/configuration");
+  assert.equal(MOVED["microservices/project-structure"], "backends/spring/project-structure");
 });

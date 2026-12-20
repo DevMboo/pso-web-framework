@@ -261,7 +261,7 @@ The record `OrdersPlacedEvent` (package `com.pso.orders.application.event`) is t
 `@PsoEventHandler("orders.placed")` method that receives it with a `ConsumeContext`; an `application/service/` class publishes it with
 the injected `PsoDispatch`. These generators were run with the installed CLI (the service validates and compiles); the broker
 delivery shown above was run with the orchestrator only. See [Events and consumers](/dispatch/events-and-consumers) and
-[Dispatch and Spring](/spring/dispatch). To avoid losing an event between a database commit and the publish, use the
+[Dispatch and Spring](/backends/spring/dispatch). To avoid losing an event between a database commit and the publish, use the
 [transactional outbox](/tutorials/transactional-outbox).
 
 ## Variations

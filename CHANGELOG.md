@@ -12,6 +12,16 @@
 - The error pages of the edge (`502`, `503`, ... shown in front of an application) use the same palette, in both color schemes;
   their style hash in the Content-Security-Policy follows automatically.
 
+### Documentation: a Backends section, one group per runtime
+- The "Spring Boot" section becomes "Backends", with a group for each runtime in the order of the technology selector: Spring Boot,
+  ASP.NET Core, Laravel, FastAPI and Django. Each new group has the same pages: overview, configuration, database, security, calls to
+  other services, events and testing. The sidebar shows a group as a nested list with the runtime's mark, opens the group of the
+  reader's chosen backend, and the breadcrumb names the runtime.
+- The Java-specific pages of "Microservices" (project structure, Spring Boot integration, persistence, Maven dependencies, the 0.1
+  hexagonal layout) move to the Spring Boot group; "Microservices" keeps what every runtime shares.
+- Every old address (`spring/...`, the moved `microservices/...` pages) still works: the site keeps a page there that sends the reader
+  to the new one (`MOVED` in `packages/cli/src/portal/content.ts`).
+
 ### Documentation: code blocks without a horizontal scroll
 - Wide JSON is laid out when the page is built: a value stays on one line when it fits, otherwise one member per line. The Markdown
   keeps the exact text a run printed, so Verified blocks still match their evidence. JSON Lines written in a `json` fence are shown as

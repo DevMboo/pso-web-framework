@@ -48,7 +48,7 @@ void anUnknownProductIsAProblem() throws Exception {
     // Act
     var response = mvc.perform(request).andReturn().getResponse();
     // Assert
-    PsoAssert.assertProblem(response.getStatus(), response.getContentType(), response.getContentAsString(), 404, "PSO_NOT_FOUND");
+    PsoAssert.assertProblem(response.getStatus(), response.getContentType(), response.getContentAsString(), 404, "PSO_HTTP_NOT_FOUND");
 }
 ```
 
@@ -62,7 +62,7 @@ public async Task AnUnknownProductIsAProblem()
     // Act
     var response = await _http.SendAsync(request);
     // Assert
-    await PsoAssert.ProblemAsync(response, HttpStatusCode.NotFound, "PSO_NOT_FOUND");
+    await PsoAssert.ProblemAsync(response, HttpStatusCode.NotFound, "PSO_HTTP_NOT_FOUND");
 }
 ```
 
@@ -86,7 +86,7 @@ def test_an_unknown_product_is_a_problem(client) -> None:
     # Act
     response = client.get(f"/intelligence/products/{uuid4()}", headers=headers)
     # Assert
-    assert_problem(response, status=404, code="PSO_NOT_FOUND")
+    assert_problem(response, status=404, code="PSO_HTTP_NOT_FOUND")
 ```
 
 ```python tech="django" title="products/tests/test_api.py"
@@ -97,7 +97,7 @@ def test_an_unknown_product_is_a_problem(client) -> None:
     # Act
     response = client.get(f"{BASE}/{uuid4()}", **headers)
     # Assert
-    assert_problem(response, status=404, code="PSO_NOT_FOUND")
+    assert_problem(response, status=404, code="PSO_HTTP_NOT_FOUND")
 ```
 
 The Python libraries are one package for both frameworks: `IDP.headers` builds the headers of an HTTP client (FastAPI's `TestClient`),
@@ -110,7 +110,7 @@ The `pso` pytest plugin is registered by the wheel: it declares the `integration
 ```typescript title="tests/products/product.provider.test.ts"
 test("a 404 from the catalog service becomes an HttpError", async () => {
   // Arrange
-  const upstream = fakeUpstreams().on("catalog", "GET", "/products/p-1").problem(404, { code: "PSO_NOT_FOUND", title: "Not Found" });
+  const upstream = fakeUpstreams().on("catalog", "GET", "/products/p-1").problem(404, { code: "PSO_HTTP_NOT_FOUND", title: "Not Found" });
   const provider = new ProductProvider(upstream.asClient());
   // Act
   const error = await provider.find("p-1").catch((e: unknown) => e);

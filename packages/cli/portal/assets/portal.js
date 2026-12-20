@@ -46,6 +46,15 @@
     if (!d.open && openSections[id]) d.open = true;
     d.addEventListener("toggle", function () { openSections[id] = d.open; store.set("pso-nav", JSON.stringify(openSections)); });
   });
+  // the runtime groups of Backends: each remembers whether it is open; with none open, the reader's chosen backend is
+  $$(".nav-sub").forEach(function (d) {
+    var id = d.getAttribute("data-group");
+    if (!d.open && openSections[id]) d.open = true;
+    d.addEventListener("toggle", function () { openSections[id] = d.open; store.set("pso-nav", JSON.stringify(openSections)); });
+  });
+  var backendPref = null;
+  try { backendPref = new URLSearchParams(location.search).get("backend") || store.get("pso-docs-backend"); } catch (e) { backendPref = null; }
+  if (backendPref && !$(".nav-sub[open]")) { var mine = $('.nav-sub[data-tech="' + backendPref + '"]'); if (mine) mine.open = true; }
   var current = $('.sidebar a[aria-current="page"]');
   if (current && current.scrollIntoView) current.scrollIntoView({ block: "center" });
 

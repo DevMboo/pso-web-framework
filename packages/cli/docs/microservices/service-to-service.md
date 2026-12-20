@@ -4,7 +4,7 @@ description: What PSO provides for calls between services - the gateway path, th
 order: 9
 status: implemented
 keywords: [service to service, communication, mtls, token propagation, PsoHttpClient, dispatch, upstream]
-related: [orchestrator/upstream-clients, security/service-identity, spring/http-client, decisions/http-or-dispatch]
+related: [orchestrator/upstream-clients, security/service-identity, backends/spring/http-client, decisions/http-or-dispatch]
 ---
 > [!STATUS]
 > Gateway forwarding, synchronous clients in every runtime, Dispatch events, bounded retries and an opt-in per-upstream circuit breaker in every runtime's outbound calls, and typed clients generated from a service's contract (`pso make:client`) for every runtime are implemented and verified.
@@ -59,7 +59,7 @@ from pso_django.apps import service
 customer = SyncServiceClient(service().settings).request("customers", "GET", f"/customers/{quote(customer_id)}").json()
 ```
 
-The first argument must be a declared service (`pso.http.client.services` in Spring Boot, `PSO_UPSTREAM_<NAME>` in the native runtimes); anything else is refused before any network I/O. Redirects are never followed; plain `http` to a non-loopback host is refused unless explicitly allowed; the caller's bearer token is forwarded only to services configured with `forward-bearer: true`, and only when the audience matches. Full reference: [Spring HTTP client](/spring/http-client).
+The first argument must be a declared service (`pso.http.client.services` in Spring Boot, `PSO_UPSTREAM_<NAME>` in the native runtimes); anything else is refused before any network I/O. Redirects are never followed; plain `http` to a non-loopback host is refused unless explicitly allowed; the caller's bearer token is forwarded only to services configured with `forward-bearer: true`, and only when the audience matches. Full reference: [Spring HTTP client](/backends/spring/http-client).
 
 For back-channel calls that are not on behalf of a user, give the caller its **own** credentials (a service identity: a client certificate with mTLS, or its own token with a dedicated audience and scopes) and let the callee validate it like any other. Do not rely on network location for trust ([service identity](/security/service-identity)).
 
@@ -70,7 +70,7 @@ Every runtime applies the same rules to its calls (orchestrator `forward()` and 
 - **Retries**, 2 attempts in total by default: only GET, HEAD, OPTIONS, PUT and DELETE (POST and PATCH only with an `Idempotency-Key` header **and** the upstream's non-idempotent retry switch), only after a connection failure, a timeout before an answer or a `502`/`503`/`504` answer, never with a body that is a stream, never once the answer started reaching the client. Exponential backoff with full jitter; a `Retry-After` replaces it; one deadline bounds all the attempts of a call.
 - **Circuit breaker**, opt-in per upstream: consecutive failures (no answer, or a `5xx` answer) open it, then calls fail at once with `503 upstream_unavailable` and `Retry-After` until a probe succeeds (half-open). The state is per process.
 
-Configuration: `PSO_UPSTREAM_<NAME>_RETRY_*` and `PSO_UPSTREAM_<NAME>_CIRCUIT_*` in the orchestrator (also `http.upstreams.<name>.retry` / `.circuitBreaker` in `pso.config.json`) and in the .NET, Laravel and Python SDKs; `pso.http.client.services.<name>.retry` and `.circuit-breaker` in Spring Boot. Details and defaults: [upstream clients](/orchestrator/upstream-clients#retries-and-circuit-breaker), [Spring HTTP client](/spring/http-client#circuit-breaker), [environment variables](/reference/environment-variables). Retries multiply the load on a service that is already struggling; keep `max-attempts` low on deep call chains, and let the breaker shed the load.
+Configuration: `PSO_UPSTREAM_<NAME>_RETRY_*` and `PSO_UPSTREAM_<NAME>_CIRCUIT_*` in the orchestrator (also `http.upstreams.<name>.retry` / `.circuitBreaker` in `pso.config.json`) and in the .NET, Laravel and Python SDKs; `pso.http.client.services.<name>.retry` and `.circuit-breaker` in Spring Boot. Details and defaults: [upstream clients](/orchestrator/upstream-clients#retries-and-circuit-breaker), [Spring HTTP client](/backends/spring/http-client#circuit-breaker), [environment variables](/reference/environment-variables). Retries multiply the load on a service that is already struggling; keep `max-attempts` low on deep call chains, and let the breaker shed the load.
 
 ## Generated clients
 
@@ -200,6 +200,6 @@ A call between services is a dependency; record it:
 
 ## Next steps
 
-- [Spring HTTP client](/spring/http-client)
+- [Spring HTTP client](/backends/spring/http-client)
 - [Service identity and mTLS](/security/service-identity)
 - [Event dispatch](/dispatch/overview)

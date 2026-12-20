@@ -1,10 +1,10 @@
 ---
 title: Spring configuration reference
 description: Every pso.* key with defaults and environment overrides, the profiles and how misspelled keys are handled.
-order: 3
+order: 10
 status: implemented
 keywords: [application.yml, pso.service, pso.security, pso.limits, pso.http, pso.database, pso.dispatch, profiles, configuration properties]
-related: [spring/service-prefix, spring/security-and-cors, spring/limits, spring/http-client, spring/database-and-h2, spring/dispatch]
+related: [backends/spring/service-prefix, backends/spring/security-and-cors, backends/spring/limits, backends/spring/http-client, backends/spring/database-and-h2, backends/spring/dispatch]
 ---
 Every generated service has a complete `application.yml`. The values below are the defaults; `${VAR:default}` shows which environment variable overrides them. Binding uses `@ConfigurationProperties` with Jakarta Bean Validation, and **unknown `pso.*` keys stop start-up**. Environment variables are free-form, so `PSO_JWT_ISSUER` works without being a property.
 
@@ -18,26 +18,26 @@ pso security:validate      # focuses on JWT, CORS, rules, prefix, database and d
 | Key | Default | Notes |
 |---|---|---|
 | `pso.service.name` | service name | kebab-case |
-| `pso.service.prefix` | `${PSO_SERVICE_PREFIX:/<name>}` | [authoritative prefix](/spring/service-prefix); `/` disables it |
+| `pso.service.prefix` | `${PSO_SERVICE_PREFIX:/<name>}` | [authoritative prefix](/backends/spring/service-prefix); `/` disables it |
 | `pso.security.enabled` | `true` | `false` removes the starter's chain (you must provide your own) |
 | `pso.security.jwt.jwks-uri` / `issuer` / `audience` | `${PSO_JWT_*}` | all three or none |
 | `pso.security.jwt.algorithms` | `ES256,RS256` | asymmetric only |
 | `pso.security.jwt.clock-skew` | `30s` | 0 to 5 minutes |
 | `pso.security.jwt.roles-claim` | `roles` | dotted path allowed |
-| `pso.security.cors.*` | disabled | [CORS](/spring/security-and-cors) |
+| `pso.security.cors.*` | disabled | [CORS](/backends/spring/security-and-cors) |
 | `pso.security.rules[]` | empty | explicit authorization rules |
 | `pso.security.headers.*`, `pso.security.actuator.health-public` | on, `true` | |
-| `pso.http.client.services.<name>.*` | none | [HTTP client](/spring/http-client) |
-| `pso.limits.requests.enabled` / `per-minute` | `true` / `${PSO_RATE_LIMIT_PER_MINUTE:600}` | [limits](/spring/limits) |
+| `pso.http.client.services.<name>.*` | none | [HTTP client](/backends/spring/http-client) |
+| `pso.limits.requests.enabled` / `per-minute` | `true` / `${PSO_RATE_LIMIT_PER_MINUTE:600}` | [limits](/backends/spring/limits) |
 | `pso.limits.body.max-size` | `2MB` | |
 | `pso.limits.multipart.enabled` / `max-file-size` / `max-request-size` | `false` / `5MB` / `10MB` | |
 | `pso.limits.header.max-size` | `16KB` | |
 | `pso.limits.timeouts.connection` / `async-request` | `10s` / `30s` | |
 | `pso.limits.concurrency.max-requests` | `0` (unlimited) | |
-| `pso.dispatch.enabled` / `provider` | `false` / `none` | [dispatch](/spring/dispatch) |
-| `pso.database.provider` | `none` | `none`, `h2`, `postgresql` ([database](/spring/database-and-h2)) |
+| `pso.dispatch.enabled` / `provider` | `false` / `none` | [dispatch](/backends/spring/dispatch) |
+| `pso.database.provider` | `none` | `none`, `h2`, `postgresql` ([database](/backends/spring/database-and-h2)) |
 | `pso.channels.enabled` / `dispatch-event` / `max-payload` | `false` / `channels.publish` / `32KB` | publishing to [Channels](/orchestrator/channels) over Dispatch |
-| `pso.storage.provider` | unset (storage off) | `local`, `s3`, `azure`; the whole `pso.storage.*` group is on [Storage](/spring/storage) |
+| `pso.storage.provider` | unset (storage off) | `local`, `s3`, `azure`; the whole `pso.storage.*` group is on [Storage](/backends/spring/storage) |
 | `pso.observability.correlation.enabled` / `header` | `true` / `X-Correlation-ID` | |
 
 ## Profiles
@@ -73,7 +73,7 @@ The autoconfigure artifact runs Spring Boot's configuration processor, so IDEs o
 | SPR009 | H2 in the base, staging or prod configuration |
 | SPR010 / SPR011 | HTTP client: plain http, literal TLS password |
 | SPR013 | `pso.service.prefix` differs from `pso.workspace.json` |
-| SPR016 | token introspection: literal `client-secret`, plain-http `uri`, unknown `on-failure` ([Spring security](/spring/security-and-cors#revocation-and-introspection)) |
+| SPR016 | token introspection: literal `client-secret`, plain-http `uri`, unknown `on-failure` ([Spring security](/backends/spring/security-and-cors#revocation-and-introspection)) |
 
 ## What a misspelled key looks like (expected)
 

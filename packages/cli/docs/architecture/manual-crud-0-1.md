@@ -5,7 +5,7 @@ order: 9
 status: implemented
 keywords: [tutorial, crud, postgresql, flyway, jpa, validation, transactions, orchestrator, routes, jwt, curl]
 prerequisites: [Node 24 or newer, JDK 21, Docker, the pso CLI]
-related: [architecture/reference-crud, architecture/structure-migration, tutorials/crud-api, spring/postgresql-crud, orchestrator/routes, orchestrator/dto-validation, decisions/gateway-or-service-validation, decisions/jpa-or-jdbc, reference/error-standard]
+related: [architecture/reference-crud, architecture/structure-migration, tutorials/crud-api, backends/spring/postgresql-crud, orchestrator/routes, orchestrator/dto-validation, decisions/gateway-or-service-validation, decisions/jpa-or-jdbc, reference/error-standard]
 ---
 By the end of this page you will have a **products API** running on your machine: a Spring Boot service that stores products in PostgreSQL, behind a PSO orchestrator that checks who is calling. You will create, list, read, update and delete products, look at the rows in the database after each step, and provoke every common error on purpose.
 
@@ -33,7 +33,7 @@ client (client)
 | `PUT /products/:id` | `PUT /catalog/products/{id}` | `products:write` | `200` and the updated product |
 | `DELETE /products/:id` | `DELETE /catalog/products/{id}` | `products:write` | `204` |
 
-The `/catalog` prefix is added once, by PSO, on the way to the service ([service prefix](/spring/service-prefix)).
+The `/catalog` prefix is added once, by PSO, on the way to the service ([service prefix](/backends/spring/service-prefix)).
 
 ### Why it is built in layers
 
@@ -324,7 +324,7 @@ Three records describe what crosses the API. None of them is the entity.
 
 ### Where each file goes
 
-`pso validate` checks the layout, and it fails if a class is in the wrong directory: a mapper must live in `adapters/`, a repository in `persistence/`, services in `application/`, controllers in `routes/` and request or response records in `contracts/`. The example follows that layout, and its test runs `pso validate` before it compiles anything. The entity sits in `domain/`. See [Java project structure](/microservices/project-structure).
+`pso validate` checks the layout, and it fails if a class is in the wrong directory: a mapper must live in `adapters/`, a repository in `persistence/`, services in `application/`, controllers in `routes/` and request or response records in `contracts/`. The example follows that layout, and its test runs `pso validate` before it compiles anything. The entity sits in `domain/`. See [Java project structure](/backends/spring/project-structure).
 
 Delete the example `PingController`, `PingService`, `PingDto`, `PingRequest` and their tests if you do not want them; the tutorial does not depend on them.
 
@@ -999,7 +999,7 @@ The PSO-specific rows (the JWKS message, `401`/`403`, `make:route` and the valid
 
 ## Next steps
 
-- [PostgreSQL CRUD reference](/spring/postgresql-crud): the same example, organised by topic
+- [PostgreSQL CRUD reference](/backends/spring/postgresql-crud): the same example, organised by topic
 - [Validate request bodies](/orchestrator/dto-validation)
 - [Protect an API with JWT scopes](/tutorials/authentication)
 - [Make an event follow a database commit](/tutorials/transactional-outbox)

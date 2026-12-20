@@ -3,7 +3,7 @@ title: Controller or service?
 description: What belongs in a controller and what in a service or provider, in the orchestrator and in Spring - with a rule of thumb, a worked example and the consequences of getting it wrong.
 order: 30
 keywords: [decision, controller, service, provider, responsibilities, transaction]
-related: [orchestrator/services-and-providers, orchestrator/controllers, spring/postgresql-crud, decisions/gateway-or-service-validation]
+related: [orchestrator/services-and-providers, orchestrator/controllers, backends/spring/postgresql-crud, decisions/gateway-or-service-validation]
 ---
 ## The question
 
@@ -45,7 +45,7 @@ public ProductResponse create(@Valid @RequestBody ProductRequest r) { return ser
 @Service class ProductService { @Transactional public ProductResponse create(ProductRequest r) { /* ... */ } }
 ```
 
-The complete Spring example, with tests, is [PostgreSQL CRUD](/spring/postgresql-crud).
+The complete Spring example, with tests, is [PostgreSQL CRUD](/backends/spring/postgresql-crud).
 
 ## Trade-offs
 

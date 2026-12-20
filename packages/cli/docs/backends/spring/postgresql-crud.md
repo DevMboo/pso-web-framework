@@ -1,10 +1,10 @@
 ---
 title: PostgreSQL CRUD in a Spring service
 description: How the generated layered service persists its data - datasource and pool, the Flyway migration, the JPA entity, the repository and database-level filters, transactions and the 409 for duplicates, pagination limits, the tests against a real PostgreSQL - and how to add a table or a resource.
-order: 9
+order: 22
 status: implemented
 keywords: [postgresql, spring data jpa, flyway, hikari, crud, repository, entity, specification, transaction, pagination, migration, outbox, database:enable, make:crud]
-related: [architecture/java-microservice, architecture/reference-crud, tutorials/crud-api, spring/database-and-h2, dispatch/outbox, reference/error-standard]
+related: [architecture/java-microservice, architecture/reference-crud, tutorials/crud-api, backends/spring/database-and-h2, dispatch/outbox, reference/error-standard]
 ---
 `pso create service catalog` generates a service whose Product CRUD persists in PostgreSQL. This page reads its persistence layer
 file by file, with the code exactly as generated. The same pattern is what `pso make:crud` writes for every new resource.
@@ -208,6 +208,6 @@ Delivery is at-least-once, so consumers must tolerate a repeated event. Details:
 ## Next steps
 
 - [The reference CRUD](/architecture/reference-crud) and [Build a CRUD API](/tutorials/crud-api)
-- [Database selection and H2](/spring/database-and-h2)
+- [Database selection and H2](/backends/spring/database-and-h2)
 - [Transactional outbox](/dispatch/outbox)
 - Projects that keep the 0.1 layout: [a CRUD by hand in the 0.1 layout](/architecture/manual-crud-0-1)

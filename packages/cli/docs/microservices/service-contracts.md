@@ -3,7 +3,7 @@ title: Service contracts
 description: Versioned JSON contracts mirrored into each service and checked for drift - what is generated, what is validated, how to change one safely, and what contracts deliberately do not cover.
 order: 4
 keywords: [contract, json, drift, make:resource, version, PSO_CONTRACT_DRIFT]
-related: [concepts/contracts, getting-started/first-endpoint, orchestrator/dto-validation, spring/postgresql-crud]
+related: [concepts/contracts, getting-started/first-endpoint, orchestrator/dto-validation, backends/spring/postgresql-crud]
 ---
 `pso make:resource customer --service catalog --route /customers` creates the contract in two places:
 

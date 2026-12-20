@@ -4,7 +4,7 @@ description: The first-party Maven artifacts behind every generated Spring Boot 
 order: 1
 status: implemented
 keywords: [starter, pso-spring-boot-starter, autoconfigure, bom, maven, spring boot, lombok]
-related: [spring/maven-bom, spring/configuration, spring/security-and-cors, spring/http-client, microservices/spring-boot-integration]
+related: [backends/spring/maven-bom, backends/spring/configuration, backends/spring/security-and-cors, backends/spring/http-client, backends/spring/spring-boot-integration]
 ---
 > [!STATUS]
 > **Distribution:** the `com.pso` artifacts are not on Maven Central; `pso java:install` installs them into your local Maven repository.
@@ -14,14 +14,14 @@ A generated service contains your code and a short `application.yml`. Security, 
 | Artifact | Purpose | Status |
 |---|---|---|
 | `pso-channels-spring-boot-starter` | `PsoChannelPublisher` and `@ChannelPublish`: typed real-time events to browsers over Dispatch ([Channels](/orchestrator/channels)) | implemented; tested with Dispatch's in-memory adapter, not a broker |
-| `pso-storage-spring-boot-starter` | provider-independent file storage (local, S3, Azure Blob): [Storage](/spring/storage) | implemented; cloud adapters verified against mocks only |
+| `pso-storage-spring-boot-starter` | provider-independent file storage (local, S3, Azure Blob): [Storage](/backends/spring/storage) | implemented; cloud adapters verified against mocks only |
 | `pso-bom` | compatible versions of every artifact below | implemented |
-| `pso-spring-boot-autoconfigure` | typed and validated `pso.*` configuration, [service prefix](/spring/service-prefix), [request limits](/spring/limits), correlation id, database and dispatch selection | implemented |
+| `pso-spring-boot-autoconfigure` | typed and validated `pso.*` configuration, [service prefix](/backends/spring/service-prefix), [request limits](/backends/spring/limits), correlation id, database and dispatch selection | implemented |
 | `pso-spring-boot-starter` | the artifact services depend on: autoconfigure + web + actuator + validation | implemented |
-| `pso-security-spring-boot-starter` | [JWT resource server, authorization rules, CORS, security headers](/spring/security-and-cors) | implemented |
-| `pso-http-spring-boot-starter` | [`PsoHttpClient`](/spring/http-client): secure outbound HTTP to named services | implemented |
-| `pso-data-spring-boot-starter` | [persistence](/spring/database-and-h2): JPA, Flyway, PostgreSQL driver (never H2) | implemented |
-| `pso-dispatch-api` | provider-independent event contracts, runtime and `@PsoEventHandler` ([dispatch](/spring/dispatch)) | implemented |
+| `pso-security-spring-boot-starter` | [JWT resource server, authorization rules, CORS, security headers](/backends/spring/security-and-cors) | implemented |
+| `pso-http-spring-boot-starter` | [`PsoHttpClient`](/backends/spring/http-client): secure outbound HTTP to named services | implemented |
+| `pso-data-spring-boot-starter` | [persistence](/backends/spring/database-and-h2): JPA, Flyway, PostgreSQL driver (never H2) | implemented |
+| `pso-dispatch-api` | provider-independent event contracts, runtime and `@PsoEventHandler` ([dispatch](/backends/spring/dispatch)) | implemented |
 | `pso-test` | a local JWKS endpoint and token signer so tests run real JWT validation | implemented |
 | `pso-dispatch-redis-starter`, `-rabbitmq-starter`, `-kafka-starter` | independent broker providers, installed with `pso dispatch:install` | implemented (verified against real brokers) |
 | `pso-observability-starter` | Micrometer tracing and OTLP metrics/traces export, a Dispatch metrics binder, an observed `PsoHttpClient`; off unless an OTLP endpoint is set ([observability](/devops/observability)) | implemented (verified against a local OTLP receiver) |
@@ -37,11 +37,11 @@ A generated service contains your code and a short `application.yml`. Security, 
 
 ## Lombok and conventions
 
-Generated services include Lombok with explicit annotation processing. See [Lombok conventions](/spring/lombok).
+Generated services include Lombok with explicit annotation processing. See [Lombok conventions](/backends/spring/lombok).
 
 ## Development workflow
 
-The artifacts are not published to Maven Central. Install them once into your local Maven repository with `pso java:install`: an installed release copies its bundled `com.pso` repository (`com.pso:*:0.3.0-rc.1` for the current release), a framework checkout builds its own `SNAPSHOT` (see [Maven BOM and Java versions](/spring/maven-bom)).
+The artifacts are not published to Maven Central. Install them once into your local Maven repository with `pso java:install`: an installed release copies its bundled `com.pso` repository (`com.pso:*:0.3.0-rc.1` for the current release), a framework checkout builds its own `SNAPSHOT` (see [Maven BOM and Java versions](/backends/spring/maven-bom)).
 
 ## Not implemented
 
@@ -59,5 +59,5 @@ The artifacts are not published to Maven Central. Install them once into your lo
 
 ## Next steps
 
-- [Spring Boot integration](/microservices/spring-boot-integration)
-- [Configuration](/spring/configuration)
+- [Spring Boot integration](/backends/spring/spring-boot-integration)
+- [Configuration](/backends/spring/configuration)

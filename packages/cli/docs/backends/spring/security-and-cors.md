@@ -1,10 +1,10 @@
 ---
 title: Spring security and CORS
 description: YAML-driven JWT validation, authorization rules, CORS and security headers, all deny-by-default.
-order: 5
+order: 30
 status: implemented
 keywords: [spring security, jwt, jwks, cors, rules, pso.security, resource server, headers, preauthorize]
-related: [spring/configuration, security/authentication, security/authorization, microservices/security-integration]
+related: [backends/spring/configuration, security/authentication, security/authorization, microservices/security-integration]
 ---
 > [!STATUS]
 > Revocation lists and token introspection are configured under `pso.security.jwt.*` (see [Revocation and introspection](#revocation-and-introspection)). Token exchange and client credentials are listed on [Service identity](/security/service-identity).
@@ -31,7 +31,7 @@ Validated: signature (asymmetric algorithms only), issuer, audience, expiry and 
 
 ## Authorization
 
-Only `/actuator/health` (and its probes) is public. Everything else needs a valid token. Add requirements with method security, or declaratively; paths are relative to the [service prefix](/spring/service-prefix):
+Only `/actuator/health` (and its probes) is public. Everything else needs a valid token. Add requirements with method security, or declaratively; paths are relative to the [service prefix](/backends/spring/service-prefix):
 
 ```yaml
 pso:

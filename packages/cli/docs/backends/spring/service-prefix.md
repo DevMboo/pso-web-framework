@@ -1,9 +1,9 @@
 ---
 title: Service prefix
 description: The one authoritative prefixing strategy between the orchestrator and Spring services, and how duplicates are prevented.
-order: 4
+order: 11
 keywords: [prefix, pso.service.prefix, context-path, routing, gateway, users-service]
-related: [spring/configuration, orchestrator/routes, concepts/contracts]
+related: [backends/spring/configuration, orchestrator/routes, concepts/contracts]
 ---
 A request to `GET /customers` on the orchestrator reaches the service as `GET /users/customers`. The prefix is added in exactly **one place on each side** and nowhere else:
 
@@ -92,5 +92,5 @@ They are opposites: `@RepeatsServicePrefix` keeps the prefix and accepts the rep
 
 ## Next steps
 
-- [Spring configuration](/spring/configuration)
+- [Spring configuration](/backends/spring/configuration)
 - [Routing](/orchestrator/routes)

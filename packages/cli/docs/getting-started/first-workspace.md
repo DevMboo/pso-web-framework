@@ -70,7 +70,7 @@ You never have to write it by hand: `pso create orchestrator gateway` and `pso c
 | `services[].runtime` | `node` or `spring-boot`. |
 | `services[].role` | `orchestrator` is the single public entry point (exactly one per workspace); everything else is a `service`. |
 | `services[].port` | Unique, 1024 to 65535. Duplicates fail validation (`PSO_PORT_CONFLICT`). |
-| `services[].prefix` | endpoint prefix of a Spring service (`/catalog`), applied once by PSO ([service prefix](/spring/service-prefix)). |
+| `services[].prefix` | endpoint prefix of a Spring service (`/catalog`), applied once by PSO ([service prefix](/backends/spring/service-prefix)). |
 | `services[].dependsOn` | Start-up order. Cycles and unknown names fail validation. |
 | `services[].health` | Path probed by `pso dev` and `pso services:health`. |
 | `services[].db` | `postgres` when the service owns a database. |

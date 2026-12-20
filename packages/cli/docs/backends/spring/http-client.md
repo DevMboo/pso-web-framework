@@ -1,10 +1,10 @@
 ---
 title: PsoHttpClient
 description: Secure outbound HTTP to named services: destination policy, timeouts, size limits, TLS and mTLS, retries, bearer forwarding and error mapping.
-order: 7
+order: 40
 status: implemented
 keywords: [PsoHttpClient, http client, outbound, retry, tls, mtls, timeout, RestClient, pso-http-spring-boot-starter]
-related: [spring/configuration, microservices/service-to-service, spring/security-and-cors]
+related: [backends/spring/configuration, microservices/service-to-service, backends/spring/security-and-cors]
 ---
 > [!STATUS]
 > **By design:** destinations are the services you declare (an environment-specific `base-url`), not a discovery registry. A circuit breaker is listed on [Service-to-service communication](/microservices/service-to-service), client credentials on [Service identity](/security/service-identity).

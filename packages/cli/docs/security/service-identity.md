@@ -4,10 +4,10 @@ description: Verified TLS and optional mutual TLS from the orchestrator to its u
 order: 10
 status: implemented
 keywords: [mtls, mutual tls, tls, client certificate, service identity, trust store, certificate rotation, credential forwarding, audience]
-related: [orchestrator/upstream-clients, security/authentication, reference/error-standard, spring/http-client]
+related: [orchestrator/upstream-clients, security/authentication, reference/error-standard, backends/spring/http-client]
 ---
 > [!STATUS]
-> Implemented and verified for the **TypeScript orchestrator** with a local certificate authority and real TLS servers, and for **Spring** (`PsoHttpClient`) with real TLS: mutual TLS, mandatory validation, certificate **rotation without restart**, **audience-bound** forwarding and an extra service-identity pin (`tls.server-name`, stricter than the host name check rather than a replacement for it; see [Spring HTTP client](/spring/http-client)).
+> Implemented and verified for the **TypeScript orchestrator** with a local certificate authority and real TLS servers, and for **Spring** (`PsoHttpClient`) with real TLS: mutual TLS, mandatory validation, certificate **rotation without restart**, **audience-bound** forwarding and an extra service-identity pin (`tls.server-name`, stricter than the host name check rather than a replacement for it; see [Spring HTTP client](/backends/spring/http-client)).
 >
 > **Service credentials** are implemented in the orchestrator, Spring and the .NET, PHP and Python SDKs, opt-in per upstream: **OAuth 2.0 client credentials** (RFC 6749 §4.4) and **token exchange** (RFC 8693), verified against a real local token endpoint (request shape, cache and renewal before expiry, a `503` without calling the upstream when no token is issued, refused unsafe configuration).
 >
@@ -103,7 +103,7 @@ The orchestrator authenticates itself to the token endpoint with HTTP Basic (eac
 
 - **Start-up refuses** (nothing is started, the message never contains the secret): an upstream with `auth` while `PSO_OAUTH_TOKEN_URI` is not set; a token endpoint with credentials in the URL, plain http to another host, or http to loopback in production; a private or metadata address that is not approved; a missing client secret, both a secret and a secret file, or a literal secret in `pso.config.json` (`PSO_CONFIG_PLAINTEXT_SECRET`); an invalid `auth.mode`, scope or resource; and `auth` on a plain-HTTP upstream to another host (`allowPlaintext` does not change that: a token never travels in clear text between hosts).
 
-The same variables and behaviour apply to the outbound clients of the native SDKs (`IPsoServiceClient` in .NET, `ServiceClient` in Laravel, `ServiceClient` / `SyncServiceClient` in Python), where the application passes the caller's token explicitly: it is the subject token of a `token-exchange` upstream, and passing one to a `client-credentials` upstream is refused. Spring services configure it under `pso.http.client.oauth` and `pso.http.client.services.<name>.auth` ([Spring HTTP client](/spring/http-client#service-credentials-client-credentials-and-token-exchange)).
+The same variables and behaviour apply to the outbound clients of the native SDKs (`IPsoServiceClient` in .NET, `ServiceClient` in Laravel, `ServiceClient` / `SyncServiceClient` in Python), where the application passes the caller's token explicitly: it is the subject token of a `token-exchange` upstream, and passing one to a `client-credentials` upstream is refused. Spring services configure it under `pso.http.client.oauth` and `pso.http.client.services.<name>.auth` ([Spring HTTP client](/backends/spring/http-client#service-credentials-client-credentials-and-token-exchange)).
 
 Not provided: an `actor_token` (the orchestrator is identified by its client authentication), `private_key_jwt` or mutual-TLS client authentication at the token endpoint, and requesting a token type other than an access token.
 
@@ -132,4 +132,4 @@ Verification of a specific certificate fingerprint or SPIFFE identity (use `serv
 ## Next steps
 
 - [TLS and mTLS](/security/tls-and-mtls)
-- [Spring HTTP client](/spring/http-client)
+- [Spring HTTP client](/backends/spring/http-client)

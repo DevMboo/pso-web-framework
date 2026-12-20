@@ -108,7 +108,7 @@ Module activation denied.
 - **Causes.** Pool exhausted by slow queries or a transaction left open; pool too small; database unreachable.
 - **Diagnose.** Service log; the database's active sessions; `DB_POOL_SIZE`.
 - **Resolve.** Fix the slow query or the open transaction; size the pool from the database limit divided by instances.
-- **Prevent.** Statement timeouts at the database role; metrics on pool wait time ([PostgreSQL CRUD](/spring/postgresql-crud)).
+- **Prevent.** Statement timeouts at the database role; metrics on pool wait time ([PostgreSQL CRUD](/backends/spring/postgresql-crud)).
 
 ### Flyway: checksum mismatch or missing table
 
@@ -120,7 +120,7 @@ Module activation denied.
 
 ### Maven cannot resolve `com.pso` artifacts
 
-- **Resolve.** `pso java:install` for local development; for containers or CI the artifacts must be in a repository the build can reach ([Maven dependencies](/microservices/maven-dependencies)).
+- **Resolve.** `pso java:install` for local development; for containers or CI the artifacts must be in a repository the build can reach ([Maven dependencies](/backends/spring/maven-dependencies)).
 
 ## Brokers and outbox
 

@@ -3,7 +3,7 @@ title: Choose an integration approach
 description: Decide where code belongs and when to use HTTP, Dispatch, an outbox or a broker provider.
 order: 5
 keywords: [decision guide, http versus events, redis versus rabbitmq versus kafka, outbox, gateway]
-related: [orchestrator/architecture, spring/http-client, dispatch/providers, dispatch/outbox]
+related: [orchestrator/architecture, backends/spring/http-client, dispatch/providers, dispatch/outbox]
 ---
 
 PSO offers several ways to connect capabilities. Choose from the dependency the caller actually has, then account for failure and operations.
@@ -16,7 +16,7 @@ PSO offers several ways to connect capabilities. Choose from the dependency the 
 | Work may finish later and several consumers may react | Dispatch | Publisher and consumer run independently | Duplicate delivery, broker outage, dead letters |
 | A database change must always produce an event | Spring transactional outbox plus Dispatch | Order row and event row share a transaction | Relay delay, duplicate publish after crash |
 
-HTTP is easier to reason about for reads and immediate decisions. Events are useful for notifications, projections and independent follow-up work. Do not use an event when the HTTP caller must know whether a downstream write committed before responding. [PsoHttpClient](/spring/http-client) requires named destinations and rejects arbitrary URLs; [Dispatch](/dispatch/reliability) is at least once.
+HTTP is easier to reason about for reads and immediate decisions. Events are useful for notifications, projections and independent follow-up work. Do not use an event when the HTTP caller must know whether a downstream write committed before responding. [PsoHttpClient](/backends/spring/http-client) requires named destinations and rejects arbitrary URLs; [Dispatch](/dispatch/reliability) is at least once.
 
 ## Where should logic live?
 
@@ -34,7 +34,7 @@ All three use the same PSO envelope and event declaration, but their retention, 
 
 ## Local or distributed rate limits?
 
-The TypeScript HTTP package provides local and Redis-backed limiters ([Rate limiting](/security/rate-limiting)). A local limiter is appropriate for one gateway process or a best-effort per-instance cap. Use a shared store when multiple gateway instances must enforce one budget. Spring's starter exposes a `RateLimiter` extension point, but a distributed Spring implementation is not provided ([Spring limits](/spring/limits)).
+The TypeScript HTTP package provides local and Redis-backed limiters ([Rate limiting](/security/rate-limiting)). A local limiter is appropriate for one gateway process or a best-effort per-instance cap. Use a shared store when multiple gateway instances must enforce one budget. Spring's starter exposes a `RateLimiter` extension point, but a distributed Spring implementation is not provided ([Spring limits](/backends/spring/limits)).
 
 ## When to use a custom guard
 
