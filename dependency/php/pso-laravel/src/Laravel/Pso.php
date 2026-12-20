@@ -6,8 +6,10 @@ namespace Pso\Laravel;
 
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Middleware\HandleCors;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Pso\Laravel\Http\Authenticate;
+use Pso\Laravel\Http\PsoCors;
 use Pso\Laravel\Http\PsoRequest;
 use Pso\Laravel\Http\RejectMalformedJson;
 use Pso\Laravel\Http\RequireRoles;
@@ -37,6 +39,9 @@ final class Pso
 
     public static function middleware(Middleware $m): void
     {
+        // Laravel's HandleCors allows every origin on api/* by default: the PSO policy (PSO_CORS_ALLOWED_ORIGINS) replaces it
+        $m->remove(HandleCors::class);
+        $m->prepend(PsoCors::class);
         $m->prepend(PsoRequest::class);
         $m->alias(['pso.auth' => Authenticate::class, 'pso.scopes' => RequireScopes::class, 'pso.roles' => RequireRoles::class]);
         $m->api(prepend: [Authenticate::class, RejectMalformedJson::class]);

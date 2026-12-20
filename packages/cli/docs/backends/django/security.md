@@ -159,9 +159,38 @@ To open a view, use `Public` on that view; never change the default.
 - **TLS and mutual TLS to the service** come from `PSO_TLS_CERT_FILE`, `PSO_TLS_KEY_FILE`, `PSO_TLS_CLIENT_CA_FILE` and `PSO_TLS_CLIENT_AUTH=require`; gunicorn (`pso_django.serve`) applies them. The infrastructure engine mounts the certificates ([TLS and mTLS](/security/tls-and-mtls)).
 - **Calls from the service** can carry the service's own token (client credentials or token exchange) per upstream, through `pso.http.SyncServiceClient` ([HTTP client](/backends/django/http-client#service-credentials), [service identity](/security/service-identity)).
 
+## CORS
+
+Browsers normally reach a service through the orchestrator, on the shell's own origin, so a service needs no CORS. When a browser on another origin must call the service directly, list the origins in `PSO_CORS_ALLOWED_ORIGINS`: comma-separated, exact, with the scheme (a `*` is refused at start-up). Without the variable, no origin is allowed.
+
+```text title="the service's environment" evidence="illustrative"
+PSO_CORS_ALLOWED_ORIGINS=https://app.example.com,https://admin.example.com
+```
+
+The kit then applies the same policy as every PSO runtime:
+
+- A listed origin is echoed in `Access-Control-Allow-Origin` (never `*`), with `Vary: Origin`, on every answer, problems included, so the page can read a `401` or a `403`.
+- The methods are `GET`, `POST`, `PUT`, `PATCH` and `DELETE`; the headers are `Authorization`, `Content-Type` and the correlation header. Credentials (cookies) are never allowed: the token travels in `Authorization`.
+- A preflight `OPTIONS` is answered with `204` before authentication, because a browser sends it without a token. An unlisted origin, method or header gets no CORS headers, and the browser blocks the real call.
+- `PsoMiddleware` applies it: keep it first in `MIDDLEWARE`, and add no other CORS middleware.
+
+```http title="a preflight from a listed origin" evidence="expected"
+OPTIONS /billing/invoices HTTP/1.1
+Origin: https://app.example.com
+Access-Control-Request-Method: POST
+Access-Control-Request-Headers: authorization, content-type
+
+HTTP/1.1 204 No Content
+Access-Control-Allow-Origin: https://app.example.com
+Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE
+Access-Control-Allow-Headers: Authorization, Content-Type, X-Correlation-ID
+Vary: Origin, Access-Control-Request-Method, Access-Control-Request-Headers
+```
+
+CORS is a browser rule, not authentication: a listed origin still needs a valid token for every protected route.
+
 ## Limits
 
-- **CORS:** the Django integration answers no CORS preflight and adds no CORS headers. Browsers reach services through the orchestrator on the shell's origin. A browser that must call the service directly on another origin needs a CORS middleware you add after `PsoMiddleware`.
 - `/metrics` and the probes are not protected by a token; keep them on the internal network.
 - A Redis revocation set is supported by the orchestrator only; use the revocation file here.
 

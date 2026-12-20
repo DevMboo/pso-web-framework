@@ -134,17 +134,32 @@ Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-r
 
 ## CORS
 
-The FastAPI integration applies **no CORS policy**. `PSO_CORS_ALLOWED_ORIGINS` is read and a wildcard is refused at start-up, but no middleware uses the value. In a PSO workspace browsers reach services through the orchestrator on one origin, so a service normally needs none. If a browser must call the service directly, add Starlette's middleware after `pso.install(app)`, with exact origins:
+Browsers normally reach a service through the orchestrator, on the shell's own origin, so a service needs no CORS. When a browser on another origin must call the service directly, list the origins in `PSO_CORS_ALLOWED_ORIGINS`: comma-separated, exact, with the scheme (a `*` is refused at start-up). Without the variable, no origin is allowed.
 
-```python title="app/main.py (your addition, after pso.install(app))"
-from fastapi.middleware.cors import CORSMiddleware
-
-app.add_middleware(CORSMiddleware, allow_origins=["https://shop.example.com"],
-                   allow_methods=["GET", "POST"],
-                   allow_headers=["Authorization", "Content-Type"])
+```text title="the service's environment" evidence="illustrative"
+PSO_CORS_ALLOWED_ORIGINS=https://app.example.com,https://admin.example.com
 ```
 
-Added last, it is the outermost middleware, so a preflight `OPTIONS` is answered before the access decision and needs no token. CORS is a browser rule, not authentication.
+The kit then applies the same policy as every PSO runtime:
+
+- A listed origin is echoed in `Access-Control-Allow-Origin` (never `*`), with `Vary: Origin`, on every answer, problems included, so the page can read a `401` or a `403`.
+- The methods are `GET`, `POST`, `PUT`, `PATCH` and `DELETE`; the headers are `Authorization`, `Content-Type` and the correlation header. Credentials (cookies) are never allowed: the token travels in `Authorization`.
+- A preflight `OPTIONS` is answered with `204` before authentication, because a browser sends it without a token. An unlisted origin, method or header gets no CORS headers, and the browser blocks the real call.
+
+```http title="a preflight from a listed origin" evidence="expected"
+OPTIONS /billing/invoices HTTP/1.1
+Origin: https://app.example.com
+Access-Control-Request-Method: POST
+Access-Control-Request-Headers: authorization, content-type
+
+HTTP/1.1 204 No Content
+Access-Control-Allow-Origin: https://app.example.com
+Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE
+Access-Control-Allow-Headers: Authorization, Content-Type, X-Correlation-ID
+Vary: Origin, Access-Control-Request-Method, Access-Control-Request-Headers
+```
+
+CORS is a browser rule, not authentication: a listed origin still needs a valid token for every protected route.
 
 ## Inbound TLS and mutual TLS
 
@@ -161,7 +176,7 @@ Calls this service makes to others carry the caller's token only when you pass i
 | `401` with a token that looks valid | issuer, audience or algorithm differ from the `PSO_JWT_*` values; or none of them is set |
 | `403` | the token lacks a scope, or none of the roles (check `PSO_JWT_ROLES_CLAIM`) |
 | `401` instead of `404` for a wrong path | no token: unmatched paths are denied to anonymous callers |
-| a browser call fails with a CORS error | the integration has no CORS policy (see above) |
+| a browser call fails with a CORS error | the page's origin is not in `PSO_CORS_ALLOWED_ORIGINS` (exact match, with the scheme), or it sends a header outside the list ([CORS](#cors)) |
 
 ## Common mistakes
 

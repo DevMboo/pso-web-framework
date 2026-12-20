@@ -11,6 +11,7 @@ import time
 from typing import Any, Awaitable, Callable
 
 from pso import canonical
+from pso.cors import Cors
 from pso.observability import accept_correlation_id, correlation_id_var, current_traceparent, traceparent_var
 from pso.tracing import finish_server_span, server_span
 from pso.problems import CONTENT_TYPE, problem_body
@@ -52,6 +53,8 @@ class PsoMiddleware:
         self.app = app
         self.pso = pso
         self.cid_header = pso.settings.correlation_header.lower().encode()
+        # PSO_CORS_ALLOWED_ORIGINS: only the listed origins (no list: none); the preflight is answered here, before the access decision
+        self.cors = Cors(pso.settings.cors_origins, pso.settings.correlation_header)
         # the access rule of the route a request matches (see security.access_of): decided here, before the body is read
         self.access = access
 
@@ -68,8 +71,25 @@ class PsoMiddleware:
         t1 = correlation_id_var.set(cid)
         t2 = traceparent_var.set(current_traceparent())
         status_holder = {"status": 500}
+        origin = _header(scope, b"origin")
+        cors_headers = [(k.lower().encode(), v.encode()) for k, v in self.cors.actual(origin).items()]
+        raw_send = send
+        if cors_headers:
+            # every answer to a listed origin carries it, problems included, so the browser lets the page read the problem
+            async def send(msg: dict[str, Any]) -> None:  # noqa: F811 - the same send, with the CORS headers of a listed origin
+                if msg["type"] == "http.response.start":
+                    msg = {**msg, "headers": [*msg.get("headers", []), *cors_headers]}
+                await raw_send(msg)
         try:
             settings = self.pso.settings
+            if Cors.is_preflight(method, origin, _header(scope, b"access-control-request-method")):
+                # a preflight carries no token: answered before authentication; an unlisted origin gets no CORS headers
+                allowed = self.cors.preflight(origin, _header(scope, b"access-control-request-method") or "", _header(scope, b"access-control-request-headers"))
+                await raw_send({"type": "http.response.start", "status": 204, "headers": [(b"x-correlation-id", cid.encode()), *SECURITY_HEADERS,
+                                                                                          *((k.lower().encode(), v.encode()) for k, v in allowed.items())]})
+                await raw_send({"type": "http.response.body", "body": b""})
+                status_holder["status"] = 204
+                return
             if self.pso.draining and path not in UNLIMITED:
                 await send_problem(send, "server_busy", cid, path, [(b"retry-after", b"1"), (b"connection", b"close")])
                 status_holder["status"] = 503

@@ -65,3 +65,22 @@ def test_revoked_token_is_the_ordinary_401(tmp_path) -> None:
     finally:
         svc.verifier = previous
     assert Client().get("/reports/reports", **H).status_code == 200
+
+
+def test_cors_only_the_listed_origins() -> None:
+    # PSO_CORS_ALLOWED_ORIGINS=https://app.example (conftest): Django itself applies no CORS
+    c = Client(raise_request_exception=False)
+    pre = {"HTTP_ACCESS_CONTROL_REQUEST_METHOD": "GET", "HTTP_ACCESS_CONTROL_REQUEST_HEADERS": "authorization"}
+    # the preflight carries no token: answered before authentication
+    r = c.options("/reports/reports", HTTP_ORIGIN="https://app.example", **pre)
+    assert r.status_code == 204 and r["Access-Control-Allow-Origin"] == "https://app.example"
+    assert r["Access-Control-Allow-Methods"] == "GET, POST, PUT, PATCH, DELETE" and "Access-Control-Allow-Credentials" not in r
+    assert r["X-Content-Type-Options"] == "nosniff"
+    r = c.options("/reports/reports", HTTP_ORIGIN="https://evil.example", **pre)
+    assert r.status_code == 204 and "Access-Control-Allow-Origin" not in r
+    r = c.get("/reports/status", HTTP_ORIGIN="https://app.example")
+    assert r.status_code == 200 and r["Access-Control-Allow-Origin"] == "https://app.example" and r["Vary"] == "Origin"
+    assert "Access-Control-Allow-Origin" not in c.get("/reports/status", HTTP_ORIGIN="https://evil.example")
+    # a problem for a listed origin carries it too, so the page can read it
+    r = c.get("/reports/reports", HTTP_ORIGIN="https://app.example")
+    assert r.status_code == 401 and r["Access-Control-Allow-Origin"] == "https://app.example"

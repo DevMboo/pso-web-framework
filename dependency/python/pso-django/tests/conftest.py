@@ -12,7 +12,8 @@ FIX = Path(__file__).resolve().parents[4] / "support" / "fixtures" / "contracts"
 JWT = json.loads((FIX / "jwt" / "cases.json").read_text(encoding="utf-8"))
 
 os.environ.update({"PSO_SERVICE_NAME": "reports", "PSO_SERVICE_PREFIX": "/reports", "PSO_JWT_ISSUER": JWT["issuer"], "PSO_JWT_AUDIENCE": JWT["audience"],
-                   "PSO_JWT_JWKS_URI": "https://idp.test/jwks", "PSO_JWT_ALGORITHMS": "ES256", "PSO_RATE_LIMIT_BURST": "1000", "PSO_HTTP_MAX_BODY_BYTES": "4096"})
+                   "PSO_JWT_JWKS_URI": "https://idp.test/jwks", "PSO_JWT_ALGORITHMS": "ES256", "PSO_RATE_LIMIT_BURST": "1000", "PSO_HTTP_MAX_BODY_BYTES": "4096",
+                   "PSO_CORS_ALLOWED_ORIGINS": "https://app.example"})
 
 settings.configure(
     DEBUG=False, SECRET_KEY="test-only", ALLOWED_HOSTS=["testserver"], ROOT_URLCONF="demo.urls", USE_TZ=True, TIME_ZONE="UTC",

@@ -127,25 +127,33 @@ Every response gets `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-refe
 
 ## CORS
 
-Browsers normally reach a Laravel service through the orchestrator, on the shell's own origin, so no CORS headers are needed. The kit validates `PSO_CORS_ALLOWED_ORIGINS` (a `*` is refused at start-up) but, unlike the ASP.NET Core kit, it does not add CORS headers from it. What runs is Laravel's own `HandleCors` middleware with Laravel's configuration. Without a `config/cors.php` in the service, that is the framework default: any origin, but only for paths matching `api/*`. Under the prefix `/billing` no route matches, so no CORS headers are sent. If browsers must call the service directly, publish an explicit configuration:
+Browsers normally reach a service through the orchestrator, on the shell's own origin, so a service needs no CORS. When a browser on another origin must call the service directly, list the origins in `PSO_CORS_ALLOWED_ORIGINS`: comma-separated, exact, with the scheme (a `*` is refused at start-up). Without the variable, no origin is allowed.
 
-```php title="config/cors.php"
-<?php
-
-// Only the origins that really call this service directly; never '*' with credentials.
-return [
-    'paths' => ['billing/*'],
-    'allowed_methods' => ['GET', 'POST', 'PUT', 'DELETE'],
-    'allowed_origins' => ['https://app.example.com'],
-    'allowed_origins_patterns' => [],
-    'allowed_headers' => ['Authorization', 'Content-Type', 'X-Correlation-ID'],
-    'exposed_headers' => ['X-Correlation-ID'],
-    'max_age' => 600,
-    'supports_credentials' => false,
-];
+```text title="the service's environment" evidence="illustrative"
+PSO_CORS_ALLOWED_ORIGINS=https://app.example.com,https://admin.example.com
 ```
 
-Choose a prefix other than `/api`: with the default configuration, a service whose routes live under `api/` would answer every origin.
+The kit then applies the same policy as every PSO runtime:
+
+- A listed origin is echoed in `Access-Control-Allow-Origin` (never `*`), with `Vary: Origin`, on every answer, problems included, so the page can read a `401` or a `403`.
+- The methods are `GET`, `POST`, `PUT`, `PATCH` and `DELETE`; the headers are `Authorization`, `Content-Type` and the correlation header. Credentials (cookies) are never allowed: the token travels in `Authorization`.
+- A preflight `OPTIONS` is answered with `204` before authentication, because a browser sends it without a token. An unlisted origin, method or header gets no CORS headers, and the browser blocks the real call.
+- Laravel's own `HandleCors` middleware is removed from the stack: its default configuration allows every origin on `api/*`, so a PSO service never runs it, and a `config/cors.php` has no effect. `PSO_CORS_ALLOWED_ORIGINS` is the only policy.
+
+```http title="a preflight from a listed origin" evidence="expected"
+OPTIONS /billing/invoices HTTP/1.1
+Origin: https://app.example.com
+Access-Control-Request-Method: POST
+Access-Control-Request-Headers: authorization, content-type
+
+HTTP/1.1 204 No Content
+Access-Control-Allow-Origin: https://app.example.com
+Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE
+Access-Control-Allow-Headers: Authorization, Content-Type, X-Correlation-ID
+Vary: Origin, Access-Control-Request-Method, Access-Control-Request-Headers
+```
+
+CORS is a browser rule, not authentication: a listed origin still needs a valid token for every protected route.
 
 ## TLS, mutual TLS and service identity
 
@@ -162,4 +170,4 @@ A service that calls another one authenticates as itself with OAuth client crede
 | validation errors for an anonymous caller | impossible by design: authentication runs first. Check that the route is not opened with `withoutMiddleware('pso.auth')` |
 | a public route by accident | search `routes/api.php` for `withoutMiddleware('pso.auth')`; every hit should be deliberate |
 | authorization in a Form Request's `authorize()` | keep access rules on the route (`pso.scopes`, `pso.roles`), where they are visible and run first |
-| CORS errors in the browser | the browser is calling the service directly; go through the orchestrator or publish `config/cors.php` |
+| CORS errors in the browser | the page's origin is not in `PSO_CORS_ALLOWED_ORIGINS` (exact match, with the scheme), or it sends a header outside the list; or go through the orchestrator |

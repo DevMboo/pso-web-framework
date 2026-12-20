@@ -12,6 +12,16 @@
 - The error pages of the edge (`502`, `503`, ... shown in front of an application) use the same palette, in both color schemes;
   their style hash in the Content-Security-Policy follows automatically.
 
+### Security: CORS in the native kits, a Laravel version Composer accepts
+- The Laravel, FastAPI and Django kits validated `PSO_CORS_ALLOWED_ORIGINS` but never applied it. They now apply the policy the
+  ASP.NET Core kit has: only listed origins (exact, echoed, never `*`), the methods `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, the headers
+  `Authorization`, `Content-Type` and the correlation header, no credentials, and a preflight answered before authentication. Without
+  the variable no origin is allowed. One policy class per language (`Pso\Http\Cors`, `pso.cors`) holds the rule.
+- Laravel: the kit removes Laravel's own `HandleCors` middleware, whose default configuration allowed every origin on `api/*`; a
+  service with the prefix `/api` answered any origin.
+- New Laravel services pin `laravel/framework` 13.48.0. Composer 2.9 refused to lock 13.44.1 (published advisories, fixed in
+  13.46.0), so `pso create service --runtime laravel` could not lock and `pso test` ran no test.
+
 ### Documentation: a Backends section, one group per runtime
 - The "Spring Boot" section becomes "Backends", with a group for each runtime in the order of the technology selector: Spring Boot,
   ASP.NET Core, Laravel, FastAPI and Django. Each new group has the same pages: overview, configuration, database, security, calls to

@@ -16,6 +16,7 @@ from django.http import Http404, HttpRequest, HttpResponse
 from django.urls import Resolver404, resolve
 
 from pso import canonical
+from pso.cors import Cors
 from pso.http import UpstreamError
 from pso.observability import accept_correlation_id, correlation_id_var, current_traceparent, traceparent_var
 from pso.tracing import finish_server_span, server_span
@@ -58,8 +59,17 @@ class PsoMiddleware:
                 _dechunk(request, s.max_body_bytes)
             except _TooLarge:
                 response = problem_response(request, "payload_too_large")
+            # PSO_CORS_ALLOWED_ORIGINS: only the listed origins (no list: none)
+            cors = Cors(s.cors_origins, s.correlation_header)
+            origin = request.headers.get("Origin")
+            preflight = Cors.is_preflight(request.method or "GET", origin, request.headers.get("Access-Control-Request-Method"))
             if response is not None:
                 pass
+            elif preflight:
+                # a preflight carries no token: answered before authentication; an unlisted origin gets no CORS headers
+                response = HttpResponse(status=204)
+                for k, v in cors.preflight(origin, request.headers.get("Access-Control-Request-Method") or "", request.headers.get("Access-Control-Request-Headers")).items():
+                    response[k] = v
             elif svc.draining and request.path not in UNLIMITED:
                 response = problem_response(request, "server_busy", headers={"Retry-After": "1", "Connection": "close"})
             elif (request.META.get("CONTENT_LENGTH") or "0").isdigit() and int(request.META.get("CONTENT_LENGTH") or 0) > s.max_body_bytes:
@@ -82,6 +92,10 @@ class PsoMiddleware:
                     # Django's own error pages (no matching URL, an error outside a DRF view) become problems too
                     response = problem_response(request, "not_found" if response.status_code == 404 else "internal_error")
             response[s.correlation_header] = cid
+            if not preflight:
+                # every answer to a listed origin carries it, problems included, so the browser lets the page read the problem
+                for k, v in cors.actual(origin).items():
+                    response[k] = v
             for k, v in SECURITY_HEADERS.items():
                 if k not in response:
                     response[k] = v

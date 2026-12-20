@@ -209,3 +209,28 @@ def test_introspection_inactive_token_is_the_ordinary_401(tmp_path: Path) -> Non
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_cors_only_the_listed_origins(tmp_path: Path) -> None:
+    pre = {"Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization"}
+    # no list: no origin is allowed (FastAPI applies no CORS of its own either)
+    app, _ = make_app(tmp_path)
+    with TestClient(app) as c:
+        r = c.options("/catalog/products", headers={"Origin": "https://app.example", **pre})
+        assert r.status_code == 204 and "access-control-allow-origin" not in r.headers
+        assert "access-control-allow-origin" not in c.get("/catalog/products/status/public", headers={"Origin": "https://app.example"}).headers
+    app, _ = make_app(tmp_path, PSO_CORS_ALLOWED_ORIGINS="https://app.example,https://admin.example")
+    with TestClient(app) as c:
+        # the preflight carries no token: answered before the access decision
+        r = c.options("/catalog/products", headers={"Origin": "https://app.example", **pre})
+        assert r.status_code == 204 and r.headers["access-control-allow-origin"] == "https://app.example"
+        assert r.headers["access-control-allow-methods"] == "GET, POST, PUT, PATCH, DELETE" and "access-control-allow-credentials" not in r.headers
+        assert r.headers["x-content-type-options"] == "nosniff"
+        r = c.options("/catalog/products", headers={"Origin": "https://evil.example", **pre})
+        assert r.status_code == 204 and "access-control-allow-origin" not in r.headers
+        r = c.get("/catalog/products/status/public", headers={"Origin": "https://app.example"})
+        assert r.status_code == 200 and r.headers["access-control-allow-origin"] == "https://app.example" and r.headers["vary"] == "Origin"
+        assert "access-control-allow-origin" not in c.get("/catalog/products/status/public", headers={"Origin": "https://evil.example"}).headers
+        # a problem for a listed origin carries it too, so the page can read it
+        r = c.get("/catalog/products", headers={"Origin": "https://app.example"})
+        assert r.status_code == 401 and r.headers["access-control-allow-origin"] == "https://app.example"

@@ -119,7 +119,6 @@ Because this module imports `pso` from `app.main`, include it at the end of `app
 |---|---|
 | `invalid PSO configuration:` at start-up | read every line: each names the variable to fix |
 | routes answer without the prefix | `PSO_SERVICE_PREFIX` is not set for this process (for example `pso dev` without `pso.infra.json`); set it in `services/billing/.env` |
-| `PSO_CORS_ALLOWED_ORIGINS` has no effect | the setting is validated (a wildcard is refused) but the FastAPI integration applies no CORS policy ([Security](/backends/fastapi/security#cors)) |
 | a value in a project `.env` is ignored in a container | the files are a development mechanism; containers get their variables from the platform |
 | `413` for a normal request | the body is over `PSO_HTTP_MAX_BODY_BYTES`; raise it deliberately, per service |
 

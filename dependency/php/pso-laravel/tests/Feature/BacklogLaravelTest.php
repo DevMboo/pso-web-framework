@@ -63,7 +63,8 @@ final class BacklogLaravelTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach (glob($this->app->basePath('dispatch/*.json')) ?: [] as $f) {
+        // skipped without a broker: setUp stopped before the application existed
+        foreach (($this->app === null ? [] : (glob($this->app->basePath('dispatch/*.json')) ?: [])) as $f) {
             @unlink($f);
         }
         parent::tearDown();
