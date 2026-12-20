@@ -97,7 +97,7 @@ export async function deployEnvironment(ctx: Ctx): Promise<number> {
   const c = d.target === "docker" ? composeTarget(root, t) : undefined;
   if (c) {
     ctx.print("building images ...");
-    const b = await compose(c, ["build", ...t.services.map((s) => s.name)], { onLine: (l) => ctx.print(`  ${redact(l)}`) });
+    const b = await compose(c, ["build", ...(ctx.flags["no-pull"] === true ? [] : ["--pull"]), ...t.services.map((s) => s.name)], { onLine: (l) => ctx.print(`  ${redact(l)}`) }); // fresh base images (security updates)
     if (b !== 0) throw new CliError(`the image build failed (exit ${b})`, "Nothing was deployed");
   }
   const images: Record<string, string> = {};

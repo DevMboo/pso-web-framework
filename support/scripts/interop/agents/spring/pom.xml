@@ -3,11 +3,11 @@
      auto-configuration a generated Spring service uses (pso-spring-boot-starter + the provider starters, @PsoEventHandler, the PsoDispatch bean). -->
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
-  <parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId><version>3.5.6</version><relativePath/></parent>
+  <parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId><version>3.5.16</version><relativePath/></parent>
   <groupId>com.pso.interop</groupId>
   <artifactId>pso-interop-agent</artifactId>
   <version>1.0.0</version>
-  <properties><java.version>21</java.version><pso.version>0.3.0-SNAPSHOT</pso.version></properties>
+  <properties><java.version>21</java.version><pso.version>0.3.0-SNAPSHOT</pso.version><jackson-bom.version>2.21.10</jackson-bom.version><log4j2.version>2.25.6</log4j2.version></properties>
   <dependencies>
     <dependency><groupId>com.pso</groupId><artifactId>pso-spring-boot-starter</artifactId><version>${pso.version}</version></dependency>
     <dependency><groupId>com.pso</groupId><artifactId>pso-dispatch-redis-starter</artifactId><version>${pso.version}</version></dependency>

@@ -185,6 +185,23 @@ const scalar = (v: Y): string => (typeof v === "string" ? q(v) : v === null ? "n
 const DEFAULT_LIMITS: Record<string, ResourceLimits> = { ...Object.fromEntries(SERVICE_RUNTIMES.map((r) => [r, RUNTIMES[r].limits])), nginx: { memory: "128m", cpus: "0.5" }, postgres: { memory: "512m", cpus: "1.0" }, keycloak: { memory: "1g", cpus: "1.5" }, redis: { memory: "256m", cpus: "0.5" } };
 const up = (n: string) => n.toUpperCase().replace(/-/g, "_");
 const dbName = (s: string) => s.replace(/-/g, "_");
+/** The superuser password: random at every start, never stored, so no one logs in as the superuser over the network. */
+export const POSTGRES_ENTRYPOINT = "export POSTGRES_PASSWORD=\"$(od -An -N32 -tx1 /dev/urandom | tr -d ' \\n')\"; exec docker-entrypoint.sh postgres";
+/**
+ * Runs once, when the volume is initialised: the application role (the name and the password the service already uses), without
+ * SUPERUSER, CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS, owner of its own database only. Sourced by the image entrypoint, which
+ * stops on the first error (psql ON_ERROR_STOP).
+ */
+export const dbInitScript = (db: string): string => [
+  "# PSO: the application role of this database (not a superuser). Runs once, on an empty volume.",
+  `psql -v ON_ERROR_STOP=1 --username postgres --dbname ${db} --set=pw="$(cat /run/secrets/DB_PASSWORD)" <<'SQL'`,
+  `CREATE ROLE ${db} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'pw';`,
+  `ALTER DATABASE ${db} OWNER TO ${db};`,
+  `REVOKE ALL ON DATABASE ${db} FROM PUBLIC;`,
+  `GRANT CONNECT, TEMPORARY ON DATABASE ${db} TO ${db};`,
+  "SQL",
+  "",
+].join("\n");
 const jwksTrusted = (issuer: string, jwks: string): string => { const a = new URL(issuer).hostname, b = new URL(jwks).hostname; return a === b ? "" : b; };
 
 export interface ComposeSecret { name: string; target: string }
@@ -211,6 +228,7 @@ export function renderCompose(t: Topology, c: InfraContract, mode: "stack" | "de
   const services: Record<string, Y> = {};
   const secrets: Record<string, Y> = {};
   const volumes: Record<string, Y> = {};
+  const configs: Record<string, Y> = {};
   const lim = (kind: string, own?: ResourceLimits) => { const l = { ...DEFAULT_LIMITS[kind], ...(c.docker?.resources ?? {}), ...(own ?? {}) }; return { resources: { limits: { ...(l.memory ? { memory: l.memory } : {}), ...(l.cpus ? { cpus: l.cpus } : {}) } } }; };
   const logging = { driver: "json-file", options: { "max-size": t.logs.maxSize, "max-file": String(t.logs.maxFile) } };
   const hardening = { read_only: true, cap_drop: ["ALL"], security_opt: ["no-new-privileges:true"] };
@@ -233,10 +251,17 @@ export function renderCompose(t: Topology, c: InfraContract, mode: "stack" | "de
     const n = `${s.name}-db`;
     addSecret(`db-${s.name}`);
     volumes[`${n}-data`] = {};
+    // The service connects as its own role, which is NOT a superuser (pentest J05: a superuser can run operating-system commands with
+    // COPY ... PROGRAM). The bootstrap superuser is "postgres" with a random password made at every start and never stored: nothing can
+    // log in as it over the network; administer with \`docker exec <container> psql -U postgres\` (local socket). A volume initialised before
+    // this change keeps its old owner role until it is migrated (packages/cli/docs: infrastructure, "Database roles").
+    configs[`${n}-init`] = { content: dbInitScript(dbName(s.name)) };
     services[n] = {
       image: t.images.postgres, restart: "unless-stopped",
-      environment: { POSTGRES_DB: dbName(s.name), POSTGRES_USER: dbName(s.name), POSTGRES_PASSWORD_FILE: "/run/secrets/DB_PASSWORD" },
+      entrypoint: ["/bin/sh", "-c", POSTGRES_ENTRYPOINT],
+      environment: { POSTGRES_DB: dbName(s.name), POSTGRES_USER: "postgres" },
       secrets: [{ source: `db-${s.name}`, target: "DB_PASSWORD" }],
+      configs: [{ source: `${n}-init`, target: "/docker-entrypoint-initdb.d/10-pso-app-role.sh" }],
       volumes: [`${n}-data:/var/lib/postgresql/data`],
       healthcheck: { test: ["CMD-SHELL", `pg_isready -U ${dbName(s.name)} -d ${dbName(s.name)}`], interval: "5s", timeout: "3s", retries: 20 },
       networks: ["internal"], ...(deps ? { ports: [`127.0.0.1:${dbPort(t, s.name)}:5432`] } : {}),
@@ -423,6 +448,7 @@ export function renderCompose(t: Topology, c: InfraContract, mode: "stack" | "de
     networks: { internal: { driver: "bridge", internal: !dev }, ...(deps ? {} : { edge: { driver: "bridge" } }) },
     ...(Object.keys(volumes).length ? { volumes } : {}),
     ...(Object.keys(secrets).length ? { secrets } : {}),
+    ...(Object.keys(configs).length ? { configs } : {}),
   };
   return [header("#", deps
     ? `Infrastructure dependencies of environment "${t.env}" (databases, identity provider) for \`pso dev --with-dependencies\`: published on loopback only.`

@@ -5,7 +5,7 @@
  * PSO artifacts it builds against (`<pso.version>`, used by the imported com.pso:pso-bom and so by every com.pso dependency). The
  * release rule is about the last two, and about any dependency pinned to a SNAPSHOT: a SNAPSHOT is a moving build, so two builds of
  * the "same" release can differ. The parent's version says nothing about that (reading it was the defect: a service on
- * pso.version 0.1.0-SNAPSHOT was accepted because Spring Boot 3.5.6 is not a SNAPSHOT).
+ * pso.version 0.1.0-SNAPSHOT was accepted because Spring Boot 3.5.16 is not a SNAPSHOT).
  *
  * The file is read as text, without running Maven: `${property}` references are resolved from `<properties>` (and `${project.version}`);
  * what cannot be resolved that way is reported as unresolved instead of being assumed to be a release.

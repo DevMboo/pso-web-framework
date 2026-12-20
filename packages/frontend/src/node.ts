@@ -603,7 +603,10 @@ export async function meiConfig(dir: string, overrides: { env?: NodeJS.ProcessEn
     plugins: [
       ...extra,
       ...(production ? [new rspack.SubresourceIntegrityPlugin({ hashFuncNames: ["sha384"], htmlPlugin: false })] : []),
-      new rspack.DefinePlugin({ ...defines, ...(fw === "angular" ? ANGULAR_DEFINES(production) : {}), __PSO_DEV__: JSON.stringify(!production), __PSO_MEI__: JSON.stringify(def.name), __PSO_HOST__: JSON.stringify(def.host) }),
+      new rspack.DefinePlugin({ ...defines, ...(fw === "angular" ? ANGULAR_DEFINES(production) : {}), __PSO_DEV__: JSON.stringify(!production), __PSO_MEI__: JSON.stringify(def.name), __PSO_HOST__: JSON.stringify(def.host),
+        // the shell code a MEI bundles (standalone host, shared fallback) reads it too: never leave it to a page global, which an injected
+        // element (DOM clobbering: <a id="__PSO_ALLOW_DEV_TOKEN__">) could make truthy. The same rule as the FEI.
+        __PSO_ALLOW_DEV_TOKEN__: JSON.stringify(!production || overrides.env?.["PSO_ALLOW_DEV_TOKEN"] === "1" || process.env["PSO_ALLOW_DEV_TOKEN"] === "1") }),
       ...(standalone ? [new rspack.HtmlRspackPlugin({ templateContent: `<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>${def.name} (standalone)</title><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${encodeURIComponent(PSO_FAVICON_SVG)}"/></head><body><div id="root"></div></body></html>` } as Record<string, unknown>)] : []),
       new ModuleFederationPlugin({ name: ident(def.name), filename: "remoteEntry.js", exposes, shared: sharedConfig(dir, false), manifest: true, dts: false }),
     ],

@@ -170,7 +170,7 @@ test("static security commands evaluate the sources the application runs with, f
 test("release versions are read from the right places of a real generated pom.xml", () => {
   const template = readFileSync(join(TEMPLATES_DIR, "service-spring", "pom.xml"), "utf8").replaceAll("{{name}}", "orders").replaceAll("{{pkg}}", "com.pso.orders").replaceAll("{{dbDeps}}", "").replaceAll("{{dbTestDeps}}", "");
   const withPso = (v: string): string => template.replaceAll("{{psoVersion}}", v);
-  // the default generated service: its own version is fixed, the PSO artifacts are a SNAPSHOT. The parent (Spring Boot 3.5.6) is not what matters
+  // the default generated service: its own version is fixed, the PSO artifacts are a SNAPSHOT. The parent (Spring Boot 3.5.16) is not what matters
   const dev = pomVersions(withPso("0.1.0-SNAPSHOT"));
   assert.equal(dev.project, "0.1.0"); assert.equal(dev.pso, "0.1.0-SNAPSHOT");
   assert.deepEqual(dev.snapshots, ["the PSO artifacts are 0.1.0-SNAPSHOT (<pso.version>): a local development build of com.pso:*"]);
@@ -183,7 +183,7 @@ test("release versions are read from the right places of a real generated pom.xm
   assert.match(pomVersions(withPso("1.2.0").replace("<version>0.1.0</version>", "<version>${undefined.property}</version>")).snapshots.join("|"), /cannot be resolved without running Maven/);
   const pinned = withPso("1.2.0").replace("</dependencies>", "  <dependency><groupId>com.acme</groupId><artifactId>billing-client</artifactId><version>2.0-SNAPSHOT</version></dependency>\n  </dependencies>");
   assert.deepEqual(pomVersions(pinned).snapshots, ["dependency com.acme:billing-client is 2.0-SNAPSHOT"]);
-  assert.match(pomVersions(withPso("1.2.0").replace("<version>3.5.6</version>", "<version>3.6.0-SNAPSHOT</version>")).snapshots.join("|"), /parent org\.springframework\.boot:spring-boot-starter-parent is 3\.6\.0-SNAPSHOT/);
+  assert.match(pomVersions(withPso("1.2.0").replace("<version>3.5.16</version>", "<version>3.6.0-SNAPSHOT</version>")).snapshots.join("|"), /parent org\.springframework\.boot:spring-boot-starter-parent is 3\.6\.0-SNAPSHOT/);
   assert.deepEqual(pomVersions(withPso("1.2.0").replace("<properties>", "<!-- <version>9.9.9-SNAPSHOT</version> -->\n  <properties>")).snapshots, []);
 });
 
@@ -204,4 +204,15 @@ test("other programs are started with an executable and an argument array, never
   assert.deepEqual(cmd.args.slice(3), ["mvn", "-B", "--version"]);
   for (const hostile of ["a & del x", "x | y", "%PATH%", "a > b", 'say "hi"', "^caret", "two\nlines"]) assert.throws(() => viaCmd("npm", ["install", hostile]), /shell metacharacter/, hostile);
   assert.deepEqual(programInvocation("java", ["-version"], "win32"), { command: "java", args: ["-version"] }, "a real executable is started directly");
+});
+
+test("generated Spring services use the Spring Boot parent and the security pins of the PSO Java kit (pentest J07)", () => {
+  const facts = (pom: string) => ({
+    parent: /<artifactId>spring-boot-starter-parent<\/artifactId>\s*<version>([^<]+)<\/version>/.exec(pom)?.[1],
+    jackson: /<jackson-bom\.version>([^<]+)</.exec(pom)?.[1],
+    log4j: /<log4j2\.version>([^<]+)</.exec(pom)?.[1],
+  });
+  const kit = facts(readFileSync(join(TEMPLATES_DIR, "..", "..", "..", "dependency", "java", "pom.xml"), "utf8"));
+  assert.ok(kit.parent && kit.jackson && kit.log4j, "the kit pins its Spring Boot parent, jackson and log4j");
+  for (const t of ["service-spring", "service-spring-layered"]) assert.deepEqual(facts(readFileSync(join(TEMPLATES_DIR, t, "pom.xml"), "utf8")), kit, t);
 });

@@ -39,7 +39,7 @@ The orchestrator terminates TLS itself (0.2.0: `PSO_HTTP_TLS_CERT_FILE`, `PSO_HT
 
 ## Secrets
 
-Generated configuration contains **references**, never values. A service receives a secret as a file under `/run/secrets` (Compose secrets); Spring reads it as a configuration property through `configtree`, Postgres through `POSTGRES_PASSWORD_FILE`, Keycloak through a start script that reads the file. No value appears in the compose file, the environment section, an image or a log. One provider per environment:
+Generated configuration contains **references**, never values. A service receives a secret as a file under `/run/secrets` (Compose secrets); Spring reads it as a configuration property through `configtree`, the database start script reads it for the service role, Keycloak through a start script that reads the file. No value appears in the compose file, the environment section, an image or a log. One provider per environment:
 
 | Provider | Value lives in | Allowed in |
 |---|---|---|
@@ -48,6 +48,18 @@ Generated configuration contains **references**, never values. A service receive
 | `file` | `<secrets.dir>/<name>`, a mounted secret file | all |
 
 For local processes, `.infra/env/<env>/<service>.env` holds `DB_PASSWORD=secret://db-catalog`; `pso dev` resolves the reference into the child's environment at start.
+
+## Database roles
+
+Each service with `db` gets its own Postgres container, and the service connects as its own role (named after the service, password from `db-<service>`). That role owns its own database and nothing else: it is **not** a superuser and cannot create roles or databases, replicate or bypass row security. A superuser can run operating-system commands in the database container (`COPY ... FROM PROGRAM`), so a SQL injection or code running in the service would otherwise reach the container and the internal network.
+
+The superuser is `postgres`, with a random password created at every start and never stored: no one can log in as it over the network. Administer the database through the container's local socket:
+
+```bash evidence="illustrative"
+docker exec -it <project>-catalog-db-1 psql -U postgres -d catalog
+```
+
+The role is created when the volume is initialised. A volume created by an earlier PSO version keeps its old setup, where the service's role is the superuser that initialised it: Postgres does not let that role give up its superuser rights. To adopt the new setup, dump the database, remove its volume (`pso docker:down --volumes` removes them all) and restore the dump into the new one. Development data can simply be recreated.
 
 ## What the edge reveals
 

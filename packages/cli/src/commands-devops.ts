@@ -191,7 +191,7 @@ export const DEVOPS_COMMANDS: Record<string, Command> = {
   },
 
   "docker:build": {
-    usage: "pso docker:build [--service name] [--json]",
+    usage: "pso docker:build [--service name] [--no-pull] [--json]",
     summary: "Build the images with docker compose (requires a running Docker daemon)",
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
@@ -201,7 +201,7 @@ export const DEVOPS_COMMANDS: Record<string, Command> = {
       const svc = str(ctx.flags["service"]);
       if (svc && !config.services.some((s) => s.name === svc)) throw new CliError(`Unknown service "${svc}"`);
       const env = { ...process.env };
-      const r = spawnSync("docker", ["compose", "build", ...(svc ? [svc] : [])], { cwd: root, stdio: "inherit", env: { PSO_JWT_ISSUER: "build", PSO_JWT_AUDIENCE: "build", PSO_JWT_JWKS_URI: "https://build.invalid/jwks", ...env } });
+      const r = spawnSync("docker", ["compose", "build", ...(ctx.flags["no-pull"] === true ? [] : ["--pull"]), ...(svc ? [svc] : [])], { cwd: root, stdio: "inherit", env: { PSO_JWT_ISSUER: "build", PSO_JWT_AUDIENCE: "build", PSO_JWT_JWKS_URI: "https://build.invalid/jwks", ...env } });
       return r.status ?? 1;
     },
   },
@@ -293,7 +293,7 @@ export const DEVOPS_COMMANDS: Record<string, Command> = {
   },
 
   "deploy": {
-    usage: "pso deploy --target native --dir <path> [--release 1.0.0] [--health-url url ...] [--health-timeout 30] [--allow-snapshot] --yes [--json] | --target compose --yes [--json] | --env <name> [--dry-run] [--timeout 300] [--yes] [--json]",
+    usage: "pso deploy --target native --dir <path> [--release 1.0.0] [--health-url url ...] [--health-timeout 30] [--allow-snapshot] --yes [--json] | --target compose --yes [--json] | --env <name> [--dry-run] [--timeout 300] [--no-pull] [--yes] [--json]",
     summary: "Apply a deployment (requires --yes); verifies checksums and health, rolls back on failed verification. --env deploys an environment of pso.infra.json (Docker target: build, record, start, verify through the edge, automatic rollback; bundle target: a reviewable bundle for the operator); --dry-run only plans",
     async run(ctx) {
       if (str(ctx.flags["env"]) !== undefined) { if (ctx.flags["target"] !== undefined) throw new CliError("--env and --target are two kinds of deployment: use one"); return deployEnvironment(ctx); }

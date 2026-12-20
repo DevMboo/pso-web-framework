@@ -206,7 +206,7 @@ export const DOCKER_COMMANDS: Record<string, Command> = {
     },
   },
   "docker:build": {
-    usage: "pso docker:build [--env <name>] [--service <name>] [--vendor] [--json]",
+    usage: "pso docker:build [--env <name>] [--service <name>] [--vendor] [--no-pull] [--json]",
     summary: "Build the service images. With pso.infra.json: for the environment's generated topology (Dockerfiles are created when missing, never overwritten; --vendor copies the framework packages into the services). Without it: the 0.1 behaviour (docker-compose.yml from pso docker:init)",
     async run(ctx) {
       const { root } = requireWorkspace(ctx);
@@ -220,7 +220,8 @@ export const DOCKER_COMMANDS: Record<string, Command> = {
       const only = str(ctx.flags["service"]) ? [str(ctx.flags["service"])!] : undefined;
       if (only) { checkNames(t, only); if (!t.services.some((s) => s.name === only[0])) throw new CliError(`${only[0]} is not built: it runs a published image`, "Only services are built"); }
       for (const n of prepareBuildContexts(ctx, root, t, only)) ctx.print(n);
-      const code = await compose(composeTarget(root, t), ["build", ...(only ?? t.services.map((s) => s.name))], { onLine: (l) => ctx.print(redact(l)) });
+      // --pull: the base images are fetched again, so a rebuild picks up their security updates (pentest J07); --no-pull for offline work
+      const code = await compose(composeTarget(root, t), ["build", ...(ctx.flags["no-pull"] === true ? [] : ["--pull"]), ...(only ?? t.services.map((s) => s.name))], { onLine: (l) => ctx.print(redact(l)) });
       emit(ctx, { environment: t.env, built: code === 0, services: only ?? t.services.map((s) => s.name) }, code === 0 ? `built ${(only ?? t.services.map((s) => s.name)).map((n) => `${t.project}-${n}:${t.env}`).join(", ")}` : `build failed (exit ${code})`);
       return code === 0 ? 0 : 1;
     },

@@ -108,6 +108,20 @@
     than that publisher. The event goes to `<channel>.dlq` with `PSO_DISPATCH_UNTRUSTED:not-producer`. `pso dispatch:validate` reports
     a `from` that names a service which does not publish the event (`PSO_DISPATCH_016`) and suggests `from` where exactly one service
     publishes a consumed event (`PSO_DISPATCH_017`). Add `"from": "<publisher>"` to every consumed event to close the gap fully.
+  - Generated databases: the service no longer connects as a Postgres superuser. With the old setup, the service's own credential could
+    run operating-system commands in the database container (`COPY ... FROM PROGRAM`). The service's role (same name, same password)
+    now owns only its database, without SUPERUSER, CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS. The superuser is `postgres`,
+    with a random password made at every start and never stored, so it cannot log in over the network (`docker exec ... psql -U
+    postgres` still administers it). Only new volumes get the new roles: an existing volume keeps its superuser role until it is
+    dumped and restored into a new one (Security model > Database roles).
+  - Spring Boot 3.5.16 (was 3.5.6) in generated services and in the Java kit, with `jackson-bom.version` 2.21.10 and `log4j2.version`
+    2.25.6 pinned above what that parent manages. This fixes known vulnerabilities in Jackson, Spring Framework, Spring Data, Logback
+    and Log4j. Two critical Spring Framework advisories (XSLT views and SSE rendering, features PSO does not use) are fixed only in
+    Spring Framework 7 (Spring Boot 4). Existing services: set the parent to 3.5.16 and add the two properties.
+  - `pso docker:build` and `pso deploy --env` build with `--pull`, so a rebuild picks up the security updates of the base images
+    (`--no-pull` for offline work).
+  - Microfrontend builds now replace `__PSO_ALLOW_DEV_TOKEN__` at build time, as the shell build does. The shell code a microfrontend
+    bundles read it as a page global, which an injected element (`<a id="__PSO_ALLOW_DEV_TOKEN__">`) could have made truthy.
 
 ### Fixed (found by the chat fixtures)
 - `pso frontend:dev` gave the shell no microfrontend in the standard layout: the development runtime configuration looked for MEIs

@@ -248,3 +248,35 @@ test("the generated compose file is valid for the real Docker Compose", { skip: 
   assert.ok(!JSON.stringify(model).includes(read(root, ".infra/secrets/local/db-catalog")), "no secret value in the effective compose model");
   assert.match(model.services["idp"]!.environment?.["KC_HOSTNAME"] ?? "", /auth\.pso\.localhost:8443/);
 });
+
+test("a generated database: the service's role is not a superuser and the superuser cannot log in over the network (pentest J05)", { skip: spawnSync("docker", ["compose", "version"], { encoding: "utf8" }).status !== 0 ? "docker compose is not available" : false, timeout: 240_000 }, () => {
+  const { root, hooks } = workspace({ infra: LOCAL });
+  apply(root, { hooks });
+  const file = join(root, ".infra", "docker", "local", "compose.deps.yml");
+  const project = `pso-j05-${Date.now().toString(36)}`;
+  const dc = (...a: string[]) => spawnSync("docker", ["compose", "-p", project, "-f", file, "--project-directory", root, ...a], { encoding: "utf8" });
+  // password !== undefined: over the network from another container, as a service (or an attacker inside the network) connects; otherwise the
+  // local socket inside the database container (docker exec), which the image trusts
+  const psql = (user: string, sql: string, password?: string) => password === undefined
+    ? spawnSync("docker", ["compose", "-p", project, "-f", file, "--project-directory", root, "exec", "-T", "catalog-db", "psql", "-U", user, "-d", "catalog", "-Atc", sql], { encoding: "utf8" })
+    : spawnSync("docker", ["run", "--rm", "--network", `${project}_internal`, "-e", `PGPASSWORD=${password}`, "-e", "PGCONNECT_TIMEOUT=5", "postgres:17-alpine", "psql", "-h", "catalog-db", "-U", user, "-d", "catalog", "-Atc", sql], { encoding: "utf8" });
+  try {
+    const up = dc("up", "-d", "--wait", "catalog-db");
+    assert.equal(up.status, 0, up.stderr);
+    const password = read(root, ".infra/secrets/local/db-catalog");
+    // the application connects as before: same role name, same password, over the network
+    const role = psql("catalog", "select rolsuper, rolcreaterole, rolcreatedb from pg_roles where rolname = current_user; select pg_catalog.pg_get_userbyid(datdba) from pg_database where datname = 'catalog'", password);
+    assert.equal(role.status, 0, role.stderr);
+    assert.deepEqual(role.stdout.trim().split("\n"), ["f|f|f", "catalog"], "a plain role that owns its own database");
+    assert.equal(psql("catalog", "create table t(id int); insert into t values (1); select count(*) from t", password).stdout.trim().split("\n").pop(), "1", "it can still create and use its own tables (migrations)");
+    // what a superuser could do, this role cannot
+    const program = psql("catalog", "create temp table o(x text); copy o from program 'id'", password);
+    assert.notEqual(program.status, 0); assert.match(program.stderr, /permission denied|must be superuser|pg_execute_server_program/i);
+    // the superuser exists for administration through the local socket only: no password works over the network
+    for (const p of ["postgres", password, ""]) assert.notEqual(psql("postgres", "select 1", p).status, 0, `postgres/${p ? "…" : "(empty)"} over the network`);
+    assert.equal(psql("postgres", "select rolsuper from pg_roles where rolname = 'postgres'").stdout.trim(), "t", "docker exec psql -U postgres still administers it");
+  } finally {
+    dc("down", "-v", "--remove-orphans");
+    rmSync(root, { recursive: true, force: true });
+  }
+});

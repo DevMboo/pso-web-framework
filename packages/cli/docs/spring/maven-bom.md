@@ -25,7 +25,7 @@ Generated services import one bill of materials and then declare starters withou
 </dependencyManagement>
 ```
 
-The `pso.version` property is the only place a PSO version appears. Spring Boot itself stays managed by `spring-boot-starter-parent` 3.5.6 (Java 21 target).
+The `pso.version` property is the only place a PSO version appears. Spring Boot itself stays managed by `spring-boot-starter-parent` 3.5.16 (Java 21 target); the generated pom also pins `jackson-bom.version` and `log4j2.version` above the versions that parent manages, for known vulnerabilities.
 
 ## Install the matching artifacts
 

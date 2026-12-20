@@ -1,6 +1,6 @@
 # PSO Java ecosystem
 
-The Spring Boot SDK of PSO Web: starters and auto-configuration for PSO Web microservices (group `com.pso`, Java 21, Spring Boot 3.5.6).
+The Spring Boot SDK of PSO Web: starters and auto-configuration for PSO Web microservices (group `com.pso`, Java 21, Spring Boot 3.5.16).
 
 The source tree carries the development version `0.3.0-SNAPSHOT`. A release never builds it as is: `node support/scripts/release-maven.mjs`
 sets the release version (for example `0.3.0-rc.1`) on a temporary copy and refuses any SNAPSHOT artifact, so services always depend on a
