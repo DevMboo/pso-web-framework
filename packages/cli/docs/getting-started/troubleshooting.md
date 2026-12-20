@@ -44,7 +44,7 @@ Verified: a decorated `@Delete` that is absent from the registry answers `404` w
 ## 503, 502 or 504 from the orchestrator
 
 - **Meaning.** `503` the upstream could not be reached; `504` it did not answer in time; `502` unknown service or an invalid answer.
-- **Diagnose.** `pso services:health`; the service's own log (`.pso/logs/<service>.log`) with the same correlation id; the `metadata.service` of the route versus the services in `pso.workspace.json`.
+- **Diagnose.** `pso services:health`; the service's own log (`.infra/work/logs/<service>.log`) with the same correlation id; the `metadata.service` of the route versus the services in `pso.workspace.json`.
 - **Fix.** Start or repair the service, correct its port or health path, or raise a justified timeout (`http.limits.upstreamTimeoutMs`).
 - **Verify.** `pso services:health` exits 0; repeat the request.
 

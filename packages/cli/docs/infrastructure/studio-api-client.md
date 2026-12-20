@@ -43,7 +43,7 @@ The API Client runs requests on the Studio server so it can verify TLS against t
 
 ### History and collections
 
-The last 100 requests are kept in `.pso/studio/api-history.json`, readable by its owner only: method, path, masked query values and headers (`Authorization: Bearer [REDACTED]`, cookies, API keys, anything named like a token or secret), status and time; **no bodies**. Saved requests (`.pso/studio/api-collections.json`) store sensitive header values as `{{name}}` references, and variables whose name looks sensitive are kept in memory only. Response bodies are shown as received, except values PSO knows are secret (environment secrets, issued tokens, tokens typed into the client), which are masked.
+The last 100 requests are kept in `.infra/work/studio/api-history.json`, readable by its owner only: method, path, masked query values and headers (`Authorization: Bearer [REDACTED]`, cookies, API keys, anything named like a token or secret), status and time; **no bodies**. Saved requests (`.infra/work/studio/api-collections.json`) store sensitive header values as `{{name}}` references, and variables whose name looks sensitive are kept in memory only. Response bodies are shown as received, except values PSO knows are secret (environment secrets, issued tokens, tokens typed into the client), which are masked.
 
 ### Reference requests
 

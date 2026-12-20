@@ -48,7 +48,9 @@ export async function validate(root: string, o: { env?: string; probe?: boolean;
   if (!gi.split(/\r?\n/).some((l) => /^\/?\.infra\/?\*{0,2}$/.test(l.trim()))) add({ severity: "error", code: "PSO_INFRA_NOT_IGNORED", subject: ".gitignore", message: ".infra/ is not excluded from version control: keys and secrets could be committed", hint: `pso infra:apply --env ${p.environment}` });
   if (existsSync(join(root, ".git")) && existsSync(join(root, ".git", "index"))) {
     const idx = readFileSync(join(root, ".git", "index"));
-    if (idx.includes(Buffer.from(".infra/secrets/")) || idx.includes(Buffer.from(".infra/ca/"))) add({ severity: "error", code: "PSO_INFRA_COMMITTED", subject: ".git", message: "files under .infra/secrets or .infra/ca are tracked by git", hint: "git rm --cached -r .infra, then rotate every secret and certificate that was committed" });
+    // 0.3.1: .infra/custom/ and .infra/dispatch/ are committed on purpose; key material and secrets never are
+    const tracked = [".infra/secrets/", ".infra/ca/", ".infra/certs/", ".infra/identity/"].filter((d) => idx.includes(Buffer.from(d)));
+    if (tracked.length) add({ severity: "error", code: "PSO_INFRA_COMMITTED", subject: ".git", message: `files under ${tracked.map((d) => d.slice(0, -1)).join(", ")} are tracked by git`, hint: `git rm --cached -r ${tracked.join(" ")}, then rotate every secret, key and certificate that was committed` });
   }
   const probes: ProbeResult[] = o.probe ? await probe(root, p) : [];
   for (const r of probes.filter((x) => !x.ok)) add({ severity: "error", code: "PSO_INFRA_PROBE", subject: r.name, message: `${r.url}: ${r.detail}` });

@@ -45,7 +45,11 @@ test("a clean workspace is provisioned completely, and a second run changes noth
   assert.equal(read(root, ".infra/secrets/local/db-catalog"), secret, "secrets are never regenerated");
   // sensitive files are readable by their owner only
   for (const f of [".infra/ca/local/ca.key", ".infra/certs/local/edge/tls.key", ".infra/secrets/local/db-catalog"]) assert.equal(exposure(join(root, ...f.split("/"))), undefined, f);
-  assert.match(read(root, ".gitignore"), /^\.infra\/$/m);
+  // 0.3.1: an allow-list keeps everything generated out of Git and lets .infra/custom/ and .infra/dispatch/ be committed
+  assert.match(read(root, ".gitignore"), /^\.infra\/\*$/m);
+  assert.match(read(root, ".gitignore"), /^!\.infra\/custom\/$/m);
+  assert.doesNotMatch(read(root, ".gitignore"), /^\.infra\/$/m);
+  assert.match(read(root, ".infra/.gitignore"), /^\/\*$/m);
 });
 
 test("a missing or damaged resource is recovered alone; everything valid is kept", () => {

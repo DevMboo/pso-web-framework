@@ -15,7 +15,7 @@ import { pomVersions } from "./pom-versions.ts";
 import { npmInvocation } from "./proc.ts";
 import { deployEnvironment, envDeployPlan, rollbackTo, currentRelease } from "./deploy-env.ts";
 import { activate, remoteContext, remoteStatus } from "./remote-deploy.ts";
-import { plan as infraPlan } from "@pso/infra";
+import { ensureWorkDir, plan as infraPlan, workPath } from "@pso/infra";
 import { INFRA_HOOKS, engine } from "./commands-infra.ts";
 import { MAVEN_VENDOR_DIR, VENDOR_DIR, machineBoundDeps, psoVersionOfPom, vendorFramework, vendorMaven, type MavenVendorResult, type VendorResult } from "./vendor.ts";
 
@@ -52,7 +52,7 @@ const pick = (ctx: Ctx, all: ServiceDecl[]): ServiceDecl[] => {
 };
 
 interface Artifact { service: string; runtime: string; file: string; sha256: string; bytes: number }
-const ARTIFACTS = (root: string) => join(root, ".pso", "artifacts");
+const ARTIFACTS = (root: string) => workPath(root, "artifacts");
 
 function dockerReady(): { ok: boolean; reason: string } {
   const v = spawnSync("docker", ["info", "--format", "{{.ServerVersion}}"], { encoding: "utf8", timeout: 20_000 });
@@ -208,12 +208,12 @@ export const DEVOPS_COMMANDS: Record<string, Command> = {
 
   "build": {
     usage: "pso build [--service name] [--toolchain auto|native|docker] [--json]",
-    summary: "Type-check Node services and package artifacts (npm pack / Spring Boot jar) with checksums into .pso/artifacts",
+    summary: "Type-check Node services and package artifacts (npm pack / Spring Boot jar) with checksums into .infra/work/artifacts",
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
       const v = validateAll(ctx);
       if (hasErrors(v.diagnostics)) { ctx.print(v.diagnostics.map(formatDiagnostic).join("\n")); throw new CliError("Validation failed; not building"); }
-      const out = ARTIFACTS(root);
+      const out = ensureWorkDir(root, "artifacts");
       const built: Artifact[] = [];
       const targets = pick(ctx, config.services);
       const prev = existsSync(join(out, "manifest.json")) ? (JSON.parse(readFileSync(join(out, "manifest.json"), "utf8")) as Artifact[]).filter((a) => !targets.some((t) => t.name === a.service)) : [];

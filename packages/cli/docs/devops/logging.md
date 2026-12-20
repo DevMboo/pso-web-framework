@@ -187,11 +187,11 @@ curl -i http://127.0.0.1:3000/catalog/products -H "x-correlation-id: trace-me-00
 
 ## Colour in `pso dev`
 
-`pso dev` pipes each service's output so it can also be saved to `.pso/logs/<service>.log`. Piped output is not a terminal, so services would normally print plain text. `pso dev` therefore handles colour itself, with no configuration:
+`pso dev` pipes each service's output so it can also be saved to `.infra/work/logs/<service>.log`. Piped output is not a terminal, so services would normally print plain text. `pso dev` therefore handles colour itself, with no configuration:
 
 - When `pso dev` runs in a terminal, Spring services are started with `PSO_LOG_COLOR=always` (levels are coloured by Spring Boot).
 - Structured orchestrator lines (JSON) are re-formatted for the terminal: timestamp, coloured level, component, message and context.
 - Each `[service]` prefix has its own colour, so services are easy to tell apart.
-- The `.pso/logs` files never contain escape codes, and the orchestrator's JSON stays JSON, so Studio can still parse it.
+- The `.infra/work/logs` files never contain escape codes, and the orchestrator's JSON stays JSON, so Studio can still parse it.
 
 Turn it off with `NO_COLOR=1` or `PSO_LOG_COLOR=never`. Force it when output is redirected with `FORCE_COLOR=1` or `PSO_LOG_COLOR=always`.

@@ -108,7 +108,7 @@ test("Studio: authenticated, loopback-only, read-only, and shows live runtime da
       assert.deepEqual(routes.find((r: { path: string }) => r.path === "/customers").scopes, ["customers:read"]);
 
       // logs come from real files and are scrubbed
-      writeFileSync(join(root, ".pso", "logs", "gw.log"), 'got Authorization: Bearer abc.def.ghi\ntoken eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl end\npassword=hunter2\n');
+      writeFileSync(join(root, ".infra", "work", "logs", "gw.log"), 'got Authorization: Bearer abc.def.ghi\ntoken eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl end\npassword=hunter2\n');
       const logs = (await get(port, "/api/logs?service=gw", { cookie })).body;
       for (const leak of ["abc.def.ghi", "eyJhbGciOiJFUzI1NiJ9", "hunter2"]) assert.ok(!logs.includes(leak), `${leak} scrubbed`);
       assert.match(logs, /Bearer \*\*\*/);

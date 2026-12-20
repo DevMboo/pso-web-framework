@@ -56,8 +56,8 @@ export const MAX_ARGS: Readonly<Record<string, number>> = {
   "release:recover": 1, "release:logs": 1, "release:service": 3, "release:audit": 1,
   "release:url": 1, "release:endpoints": 1, "environment:network": 1, "environment:privileges": 1, "release:nginx": 1, "release:config": 1,
   "fei:register": 1, "fei:unregister": 1, "frontend:validate": 0, "frontend:inspect": 1, "frontend:routes": 0, "frontend:graph": 0, "frontend:install": 1, "frontend:make": 2, "frontend:dev": 0, "frontend:build": 1,
-  "frontend:publish": 1, "frontend:rollback": 1, "frontend:releases": 1, "frontend:config": 0, "frontend:nginx": 0, "frontend:contracts": 0, "frontend:declare": 1,
-  "infra:init": 0, "infra:plan": 0, "infra:apply": 0, "infra:repair": 0, "infra:rotate": 1, "infra:validate": 0, "infra:inspect": 1, "infra:status": 0, "infra:hosts": 0, "infra:token": 0, "infra:identity": 0,
+  "frontend:publish": 1, "frontend:rollback": 1, "frontend:prune": 1, "frontend:releases": 1, "frontend:config": 0, "frontend:nginx": 0, "frontend:contracts": 0, "frontend:declare": 1,
+  "infra:init": 0, "infra:plan": 0, "infra:apply": 0, "infra:repair": 0, "infra:consolidate": 0, "infra:rotate": 1, "infra:validate": 0, "infra:inspect": 1, "infra:status": 0, "infra:hosts": 0, "infra:token": 0, "infra:identity": 0,
   "docker:plan": 0, "docker:up": 0, "docker:down": 0, "docker:restart": 20, "docker:ps": 0, "docker:logs": 1, "docker:inspect": 1, "workspace:migrate": 0, "host:inspect": 1, "host:check": 0, "deploy:status": 0, "deploy:logs": 1, "deploy:unlock": 0,
   "signer:generate": 1, "signer:list": 0, "signer:remove": 1, "release:sign": 1, "release:verify": 1, "trust:list": 1, "trust:add": 1, "trust:revoke": 2,
 };

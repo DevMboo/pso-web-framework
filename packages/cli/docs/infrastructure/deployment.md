@@ -13,7 +13,7 @@ related: [infrastructure/containers, infrastructure/hosts-and-environments, clou
 
 ## What a release is
 
-A release of an environment is the set of service images plus the generated configuration the containers mount (compose, nginx, realm, runtime configurations). It is recorded under `.infra/deploy/<env>/releases/<id>/`: image ids, copies of the configuration and their checksums. Key material and secrets are never copied: they stay with the environment's providers.
+A release of an environment is the set of service images plus the generated configuration the containers mount (compose, nginx, realm, runtime configurations). It is recorded under `.infra/deploy/<env>/releases/<id>/`: image ids, copies of the configuration and their checksums. Key material and secrets are never copied: they stay with the environment's providers. Each environment keeps the newest **10** release records and bundles (0.3.1); older ones are removed after a successful deployment, and the active release and its predecessor always stay, since a rollback needs them.
 
 ## Target `docker`
 

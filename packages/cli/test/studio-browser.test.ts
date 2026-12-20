@@ -55,8 +55,8 @@ before(async () => {
     JSON.stringify({ ts: new Date(Date.now() - 10_000).toISOString(), level: "error", msg: `upstream failed password=hunter2 token ${TOKEN}`, correlationId: CORR, apiKey: "zzz999" }),
     "plain text line without structure",
   ].join("\n");
-  mkdirSync(join(root, ".pso", "logs"), { recursive: true });
-  writeFileSync(join(root, ".pso", "logs", "gw.log"), logs + "\n");
+  mkdirSync(join(root, ".infra", "work", "logs"), { recursive: true });
+  writeFileSync(join(root, ".infra", "work", "logs", "gw.log"), logs + "\n");
   studio = await startStudio({ root });
 
   // a second, empty workspace for empty states
@@ -398,7 +398,7 @@ test("connection failure: the UI says so and offers a retry, never stale 'connec
 });
 
 test("the page itself never injects markup from data: log text with HTML is shown as text", { skip, timeout: 60_000 }, async () => {
-  writeFileSync(join(root, ".pso", "logs", "users.log"), JSON.stringify({ ts: new Date().toISOString(), level: "info", msg: '<img src=x onerror="window.__pwned=1"><b>bold</b>' }) + "\n");
+  writeFileSync(join(root, ".infra", "work", "logs", "users.log"), JSON.stringify({ ts: new Date().toISOString(), level: "info", msg: '<img src=x onerror="window.__pwned=1"><b>bold</b>' }) + "\n");
   const { page, ctx } = await open("#/observability");
   try {
     assert.equal(await page.evaluate(() => (window as unknown as { __pwned?: number }).__pwned), undefined);

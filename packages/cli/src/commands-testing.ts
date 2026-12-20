@@ -1,12 +1,13 @@
 // PSO Testing commands: `pso test` (every project type, one canonical report), `pso test:report`, `pso test:history`.
 // `pso testing:install` and `pso make:test` live in testing/install.ts and testing/generate.ts.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { ensureWorkDir } from "@pso/infra";
 import { str } from "./args.ts";
 import { requireWorkspace, type Command } from "./commands.ts";
 import { CliError } from "./fsx.ts";
 import { defaultConcurrency, runTests, selectTargets, type RunOptions } from "./testing/engine.ts";
-import { clearHistory, lastFailed, listRunIds, loadRun, saveRun, toHtml, toJUnit } from "./testing/export.ts";
+import { REPORT_RETAIN, clearHistory, lastFailed, listRunIds, loadRun, pruneNewest, saveRun, toHtml, toJUnit } from "./testing/export.ts";
 import { renderReport, useColor } from "./testing/render.ts";
 import { CATEGORIES, EXIT_CODES, type Category, type TestReport } from "./testing/report.ts";
 import { INSTALL_TESTING_COMMANDS } from "./testing/install.ts";
@@ -27,8 +28,10 @@ function categoriesOf(v: string | boolean | undefined): Category[] {
 
 function writeExport(root: string, r: TestReport, format: string, out?: string): string {
   const text = format === "junit" ? toJUnit(r) : format === "html" ? toHtml(r) : `${JSON.stringify(r, null, 2)}\n`;
-  const file = resolve(root, out ?? `.pso/testing/reports/${r.id}.${format === "junit" ? "junit.xml" : format}`);
+  const file = out ? resolve(root, out) : join(ensureWorkDir(root, "testing", "reports"), `${r.id}.${format === "junit" ? "junit.xml" : format}`);
   mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text);
+  // 0.3.1: the reports PSO keeps for itself are bounded like the run history (a report written with --out is yours and never touched)
+  if (!out) pruneNewest(dirname(file), REPORT_RETAIN, /^\d{14}-[0-9a-f]{8}\./);
   return file;
 }
 
@@ -105,7 +108,7 @@ export const TESTING_COMMANDS: Record<string, Command> = {
   },
   "test:history": {
     usage: "pso test:history [--clear] [--yes] [--json]",
-    summary: "List the recorded test runs of this workspace (.pso/testing), or delete them",
+    summary: "List the recorded test runs of this workspace (.infra/work/testing), or delete them",
     run(ctx) {
       const { root } = requireWorkspace(ctx);
       if (ctx.flags["clear"] === true) {

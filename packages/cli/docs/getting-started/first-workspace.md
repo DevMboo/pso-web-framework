@@ -23,6 +23,7 @@ Real output (verified):
 $ pso create workspace my-platform
 created    .gitignore
 created    .infra/.gitignore
+created    .infra/custom/README.md
 created    README.md
 created    docs/README.md
 created    frontends/modules/.gitkeep

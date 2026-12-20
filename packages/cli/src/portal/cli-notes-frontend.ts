@@ -72,6 +72,12 @@ export const FRONTEND_NOTES: Record<string, CliNote> = {
     failures: ["`no FEI release is active`: publish the shell first.", "`already published with different content`: published versions are immutable; increase the version.", "A release built for another React major or shared-context major, or with a signature the site does not trust, is refused and not copied."],
     see: ["frontend/releases"],
   },
+  "frontend:prune": {
+    examples: ["pso frontend:prune --env local", "pso frontend:prune customers --env local --retain 3", "pso frontend:prune --site ./site --retain 5"],
+    effects: ["Removes old releases from site roots: each keeps the newest N (`--retain`, default 5), and always the active release and the one it replaced. Without a project, every FEI and MEI of the workspace."],
+    failures: ["`--retain` must be a number from 2 to 100.", "A MEI not hosted by any FEI of the environment is skipped and reported."],
+    see: ["frontend/releases"],
+  },
   "frontend:rollback": {
     examples: ["pso frontend:rollback customers --site ./site", "pso frontend:rollback customers --site ./site --to 0.1.0"],
     effects: ["Points one MEI back to its previous (or a chosen) published version after the same compatibility and signature checks. The shell and the other MEIs are not touched."],

@@ -61,7 +61,7 @@ A run in which nothing failed but every selected test is pending ends with `NOTH
 
 ## Reports and history
 
-Every run is recorded in `.pso/testing/runs/<run id>.json` (schema `pso.test-report/1`; the last 50 runs are kept, `PSO_TEST_HISTORY` changes the number). Each test has a stable id (the hash of project, suite and name), which is what `--failed`, the history and Studio use. The runner's own files are kept per run in `<project>/.pso/test-results/<run id>/<category>/`.
+Every run is recorded in `.infra/work/testing/runs/<run id>.json` (schema `pso.test-report/1`; the last 50 runs are kept, `PSO_TEST_HISTORY` changes the number). Each test has a stable id (the hash of project, suite and name), which is what `--failed`, the history and Studio use. The runner's own files are kept per run in `<project>/.pso/test-results/<run id>/<category>/`.
 
 - `pso test:history` lists the recorded runs; `pso test:history --clear --yes` deletes them.
 - `pso test:report [run id]` prints a recorded run; `--report json|junit|html [--out file]` exports it. The HTML page is self-contained, escapes every value and runs no script.

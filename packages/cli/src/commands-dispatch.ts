@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ServiceDecl } from "@pso/core";
+import { INFRA_DISPATCH_DIR } from "@pso/infra";
 import { describeDispatchConfig, loadDispatchConfig, type DispatchConfig } from "@pso/dispatch";
 import { CliError } from "./fsx.ts";
 import { str } from "./args.ts";
@@ -21,7 +22,7 @@ const CAPS: Record<Provider, { publishAck: string; ordering: string; redelivery:
 };
 
 const COMPOSE: Record<Provider, string> = {
-  redis: `# Local development broker for PSO Dispatch (Redis Streams). Start it with: docker compose -f infra/dispatch/redis.compose.yml up -d
+  redis: `# Local development broker for PSO Dispatch (Redis Streams). Start it with: docker compose -f .infra/dispatch/redis.compose.yml up -d
 # Then: REDIS_URL=redis://127.0.0.1:6379
 services:
   redis:
@@ -29,14 +30,14 @@ services:
     command: ["redis-server", "--appendonly", "yes"]
     ports: ["127.0.0.1:6379:6379"]
 `,
-  rabbitmq: `# Local development broker for PSO Dispatch (RabbitMQ). Start it with: docker compose -f infra/dispatch/rabbitmq.compose.yml up -d
+  rabbitmq: `# Local development broker for PSO Dispatch (RabbitMQ). Start it with: docker compose -f .infra/dispatch/rabbitmq.compose.yml up -d
 # Then: RABBITMQ_URL=amqp://guest:guest@127.0.0.1:5672   (the guest account only works from localhost; use real credentials elsewhere)
 services:
   rabbitmq:
     image: rabbitmq:3.13-alpine
     ports: ["127.0.0.1:5672:5672"]
 `,
-  kafka: `# Local development broker for PSO Dispatch (Apache Kafka, single node KRaft). Start it with: docker compose -f infra/dispatch/kafka.compose.yml up -d
+  kafka: `# Local development broker for PSO Dispatch (Apache Kafka, single node KRaft). Start it with: docker compose -f .infra/dispatch/kafka.compose.yml up -d
 # Then: KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:9092   (Redpanda is protocol compatible and can replace this service)
 services:
   kafka:
@@ -244,14 +245,18 @@ export const DISPATCH_COMMANDS: Record<string, Command> = {
         const dd = join(dir, "src", "dispatch");
         if (!existsSync(dd)) { writes.push([join(dd, ".gitkeep"), ""]); changes.push("src/dispatch/: modules go here, each with an EVENTS.pso.ts"); }
       }
-      const composeFile = join(root, "infra", "dispatch", `${provider}.compose.yml`);
-      if (!existsSync(composeFile)) { writes.push([composeFile, COMPOSE[provider]]); changes.push(`infra/dispatch/${provider}.compose.yml: a local development broker (not started by PSO)`); }
+      // the broker file lives in the workspace's one infrastructure folder (.infra/dispatch/, committed). A copy written by a version before
+      // 0.3.1 in infra/dispatch/ is kept and used: no second copy is made (pso infra:consolidate moves it)
+      const brokerRel = `${INFRA_DISPATCH_DIR}/${provider}.compose.yml`, oldRel = `infra/dispatch/${provider}.compose.yml`;
+      const notes: string[] = [];
+      if (existsSync(join(root, ...oldRel.split("/")))) { if (!existsSync(join(root, ...brokerRel.split("/")))) notes.push(`note: the broker file ${oldRel} (written before 0.3.1) is kept; pso infra:consolidate moves it to ${brokerRel}`); }
+      else if (!existsSync(join(root, ...brokerRel.split("/")))) { writes.push([join(root, ...brokerRel.split("/")), COMPOSE[provider]]); changes.push(`${brokerRel}: a local development broker (not started by PSO)`); }
       if (!dry) for (const [f, c] of writes) { mkdirSync(join(f, ".."), { recursive: true }); writeFileSync(f, c); }
       if (!dry && relock) relockNative(ctx, dir, svc.runtime as NativeRuntime, changes);
       const next = !changes.length ? "" : isNativeRuntime(svc.runtime)
         ? `\nNext: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_${provider.toUpperCase()}_${provider === "kafka" ? "BROKERS" : "URL"}). See /docs/dispatch/overview.`
         : `\nNext: declare your events, then set pso.dispatch.enabled=true (and the broker URL) to activate. See /docs/dispatch/overview.`;
-      emit(ctx, { service: svc.name, provider, dryRun: dry, changes }, changes.length ? `${dry ? "[dry-run] " : ""}${changes.join(`\n${dry ? "[dry-run] " : ""}`)}${next}` : `${svc.name} already has ${provider} installed: nothing to change`);
+      emit(ctx, { service: svc.name, provider, dryRun: dry, changes, ...(notes.length ? { notes } : {}) }, (changes.length ? `${dry ? "[dry-run] " : ""}${changes.join(`\n${dry ? "[dry-run] " : ""}`)}${next}` : `${svc.name} already has ${provider} installed: nothing to change`) + notes.map((n) => `\n${n}`).join(""));
       return 0;
     },
   },

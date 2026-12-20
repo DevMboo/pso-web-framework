@@ -53,7 +53,7 @@ test("when enabled: the guards of Studio still apply (cookie, host, origin, head
   assert.equal((await post(s, c, { action: "publish", project: "mei-customers", confirm: "yes" })).status, 400);
   assert.equal((await post(s, c, { action: "rollback", project: "mei-customers", confirm: "publish mei-customers" })).status, 400, "the confirmation names the action AND the project");
   assert.equal((await post(s, c, { action: "publish" })).status, 400, "publish needs a project");
-  assert.ok(!existsSync(join(root, ".pso", "studio-site")), "nothing was written by a refused request");
+  assert.ok(!existsSync(join(root, ".infra", "work", "studio-site")), "nothing was written by a refused request");
 });
 
 test("validate, publish and rollback are the real CLI commands: output and exit codes come from them, and the local site registry shows what is active", async () => {
@@ -76,7 +76,7 @@ test("validate, publish and rollback are the real CLI commands: output and exit 
   const meiPub = await post(s, c, { action: "publish", project: "mei-customers", confirm: "publish mei-customers" }); assert.equal(meiPub.body.ok, true, meiPub.body.output);
   const st = (await call(s, "GET", "/api/frontend/ops", { cookie: c })).body;
   assert.equal(st.releases.fei.active, "1.0.0"); assert.deepEqual(st.releases.meis.map((m: { name: string; active: string }) => [m.name, m.active]), [["mei-customers", "1.0.0"]]);
-  assert.equal(st.last.action, "publish"); assert.equal(st.siteRoot, ".pso/studio-site");
+  assert.equal(st.last.action, "publish"); assert.equal(st.siteRoot, ".infra/work/studio-site");
 
   const rb = await post(s, c, { action: "rollback", project: "mei-customers", confirm: "rollback mei-customers" });
   assert.equal(rb.body.ok, false, "there is no earlier release: the CLI refuses and nothing changes"); assert.match(rb.body.output, /no earlier release/);

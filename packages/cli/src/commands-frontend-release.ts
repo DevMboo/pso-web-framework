@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import type { FrontendDecl, WorkspaceConfig } from "@pso/core";
 import { formatDiagnostic, frontendContractPath } from "@pso/core";
 import {
-  FEI_FILE, ReleaseRefused, activeFei, activePointer, history, loadFrontends, renderSiteServer, publicKeyRaw, publishFei, publishMei, readRuntimeConfig, rollbackMei, versions, feiOf,
+  FEI_FILE, ReleaseRefused, activeFei, activePointer, history, loadFrontends, renderSiteServer, publicKeyRaw, publishFei, publishMei, pruneFei, pruneMei, readRuntimeConfig, rollbackMei, versions, feiOf,
   writeRuntimeConfig, validateEcosystem,
 } from "@pso/frontend/node";
 import type { Command, Ctx } from "./commands.ts";
@@ -111,12 +111,27 @@ const refuse = (e: unknown): never => {
   if (e instanceof ReleaseRefused) throw new CliError(e.message, e.reasons.length ? e.reasons.map((r) => `- ${r}`).join("\n") : undefined);
   throw e;
 };
+/**
+ * How many releases a site keeps (0.3.1). A site PSO manages (--env: .infra/sites/<env>/<fei>) keeps the newest 5 by default, so local
+ * publishing does not grow without bound; a site you manage yourself (--site) keeps everything unless --retain is given. --retain all
+ * keeps everything. The active release and the one it replaced (the rollback target) always stay, whatever the number.
+ */
+function retainOf(ctx: Ctx, managed: boolean): number | undefined {
+  const r = ctx.flags["retain"];
+  if (r === undefined) return managed ? DEFAULT_RETAIN : undefined;
+  if (r === "all") return undefined;
+  const n = Number(r);
+  if (!Number.isInteger(n) || n < 2 || n > 100) throw new CliError(`Invalid --retain "${String(r)}"`, "Use a number from 2 to 100 (the active and the previous release always stay), or all");
+  return n;
+}
+export const DEFAULT_RETAIN = 5;
+const retentionLine = (removed: string[]): string => (removed.length ? `\nretention: removed ${removed.join(", ")} (the active and the previous release always stay)` : "");
 const versionOf = (dir: string, flag: string | undefined): string => flag ?? (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { version: string }).version;
 
 export const FRONTEND_RELEASE_COMMANDS: Record<string, Command> = {
   "frontend:publish": {
-    usage: "pso frontend:publish <project> --site <dir> | --env <name> [--version 1.2.0] [--base-path /commerce/] [--stage] [--json] | --all --env <name> [--json]",
-    summary: "Publish a built FEI or MEI release to a site root: immutable versioned files, compatibility and integrity checks, then one atomic activation (nothing already published is overwritten or deleted)",
+    usage: "pso frontend:publish <project> --site <dir> | --env <name> [--version 1.2.0] [--base-path /commerce/] [--stage] [--retain 5|all] [--json] | --all --env <name> [--retain 5|all] [--json]",
+    summary: "Publish a built FEI or MEI release to a site root: immutable versioned files, compatibility and integrity checks, then one atomic activation (nothing already published is overwritten). With --env, releases older than the newest 5 (--retain) are removed from the site; the active and the previous release always stay",
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
       if (ctx.flags["all"] === true) {
@@ -135,6 +150,7 @@ export const FRONTEND_RELEASE_COMMANDS: Record<string, Command> = {
       const dist = join(dir, "dist");
       if (!existsSync(dist)) throw new CliError(`${f.name} has no dist/`, `Build it first: pso frontend:build ${f.name}`);
       const version = versionOf(dir, str(ctx.flags["version"]));
+      const retain = retainOf(ctx, str(ctx.flags["env"]) !== undefined);
       mkdirSync(site, { recursive: true });
       try {
         if (f.kind === "fei") {
@@ -148,13 +164,38 @@ export const FRONTEND_RELEASE_COMMANDS: Record<string, Command> = {
           const rel = publishFei({ site, dist, by: process.env["USERNAME"] ?? process.env["USER"] ?? "unknown" });
           if (rel.basePath !== basePath) throw new CliError(`The FEI was built for base path ${rel.basePath}, not ${basePath}`, "Pass the base path the FEI was built with, or rebuild");
           const cfg = readRuntimeConfig(site);
-          emit(ctx, { published: rel.name, version, activated: true, runtimeConfig: cfg !== undefined }, `${rel.name} ${version} is active (${rel.files.length} files, host contract ${rel.contract})${cfg ? "" : "\nnote: this site has no pso-runtime-config.json yet: run `pso frontend:config --site ...` before opening the application"}`);
+          const pruned = retain === undefined ? [] : pruneFei(site, retain);
+          emit(ctx, { published: rel.name, version, activated: true, runtimeConfig: cfg !== undefined, pruned }, `${rel.name} ${version} is active (${rel.files.length} files, host contract ${rel.contract})${cfg ? "" : "\nnote: this site has no pso-runtime-config.json yet: run `pso frontend:config --site ...` before opening the application"}${retentionLine(pruned)}`);
           return 0;
         }
         const r = publishMei({ site, dist, stage: ctx.flags["stage"] === true, by: process.env["USERNAME"] ?? process.env["USER"] ?? "unknown" });
-        emit(ctx, { published: r.manifest.name, version: r.manifest.version, activated: r.activated, previous: r.previous, signed: r.manifest.signature !== undefined }, `${r.manifest.name} ${r.manifest.version} ${r.activated ? `is active (previous: ${r.previous ?? "none"}; ${r.manifest.signature ? "signed by " + r.manifest.signature.keyId : "unsigned"})` : "was staged and is NOT active"}\nother microfrontends were not touched; browsers that already loaded ${r.previous ?? "the previous release"} keep working until they reload`);
+        const pruned = retain === undefined || !r.activated ? [] : pruneMei(site, r.manifest.name, retain);
+        emit(ctx, { published: r.manifest.name, version: r.manifest.version, activated: r.activated, previous: r.previous, signed: r.manifest.signature !== undefined, pruned }, `${r.manifest.name} ${r.manifest.version} ${r.activated ? `is active (previous: ${r.previous ?? "none"}; ${r.manifest.signature ? "signed by " + r.manifest.signature.keyId : "unsigned"})` : "was staged and is NOT active"}\nother microfrontends were not touched; browsers that already loaded ${r.previous ?? "the previous release"} keep working until they reload${retentionLine(pruned)}`);
         return 0;
       } catch (e) { return refuse(e); }
+    },
+  },
+  "frontend:prune": {
+    usage: "pso frontend:prune [<project>] --env <name> | --site <dir> [--retain 5] [--json]",
+    summary: "Remove old published releases from site roots: keeps the newest N (--retain, default 5), and always the active release and the one it replaced. Without a project: every FEI and MEI of the workspace in the environment's sites",
+    run(ctx) {
+      const { config } = requireWorkspace(ctx);
+      const retain = retainOf(ctx, true);
+      if (retain === undefined) throw new CliError("--retain all keeps everything: nothing to prune", "Give a number from 2 to 100");
+      const list = ctx.positionals[0] ? [pick(config, ctx.positionals[0])] : [...frontends(config).filter((x) => x.kind === "fei"), ...frontends(config).filter((x) => x.kind === "mei")];
+      const rows: Array<{ project: string; site: string; removed: string[]; skipped?: string }> = [];
+      for (const f of list) {
+        let site: string;
+        try { site = siteFor(ctx, f.name).site; } catch (e) { rows.push({ project: f.name, site: "", removed: [], skipped: e instanceof CliError ? e.message : String(e) }); continue; }
+        if (!existsSync(site)) { rows.push({ project: f.name, site, removed: [], skipped: "nothing published yet" }); continue; }
+        rows.push({ project: f.name, site, removed: f.kind === "fei" ? pruneFei(site, retain) : pruneMei(site, f.name, retain) });
+      }
+      const total = rows.reduce((n, r) => n + r.removed.length, 0);
+      emit(ctx, { retain, projects: rows, removed: total }, [
+        ...rows.map((r) => `${r.project.padEnd(20)} ${r.skipped ? `skipped: ${r.skipped}` : r.removed.length ? `removed ${r.removed.join(", ")}` : "nothing to remove"}`),
+        `${total} release(s) removed; each site keeps the newest ${retain}, plus the active and the previous release`,
+      ].join("\n"));
+      return 0;
     },
   },
   "frontend:rollback": {

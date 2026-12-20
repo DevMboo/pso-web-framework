@@ -21,11 +21,11 @@ package.json: + @pso/dispatch
 package.json: + ioredis
 pso.config.json: dispatch.provider = redis (enabled stays false; secrets are ${env:...} references)
 src/dispatch/: modules go here, each with an EVENTS.pso.ts
-infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
 Next: declare your events, then set pso.dispatch.enabled=true (and the broker URL) to activate. See /docs/dispatch/overview.
 ```
 
-Dispatch stays **disabled** until you enable it, and PSO never starts the broker: `infra/dispatch/redis.compose.yml` is a file for you to run (`docker compose -f infra/dispatch/redis.compose.yml up -d`).
+Dispatch stays **disabled** until you enable it, and PSO never starts the broker: `.infra/dispatch/redis.compose.yml` is a file for you to run (`docker compose -f .infra/dispatch/redis.compose.yml up -d`).
 
 The contract and the consumer, in `src/dispatch/orders/`:
 
@@ -151,7 +151,7 @@ Read it: one event published (`orders.confirmed`), one successfully consumed, th
 
 ## Try it yourself
 
-1. Start Redis (`docker compose -f infra/dispatch/redis.compose.yml up -d`).
+1. Start Redis (`docker compose -f .infra/dispatch/redis.compose.yml up -d`).
 2. Declare events as above, `pso dispatch:validate`.
 3. Run the orchestrator with `PSO_DISPATCH_ENABLED=true`, `REDIS_URL=redis://127.0.0.1:6379` (your URL, kept in the environment) and a diagnostics token.
 4. Add entries with `redis-cli XADD <channel> '*' envelope '<json>'`, watch the terminal, then inspect `<channel>.dlq` and `/_pso/telemetry`.

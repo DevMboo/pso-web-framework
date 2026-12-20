@@ -62,7 +62,7 @@ The first refusal is because the folder `billing` had not been created: register
 
 ## Runtime registry in development
 
-`pso dev` writes `.pso/registry.json` with each service's lifecycle state, process id and last health result, updates it every 5 seconds and mirrors logs to `.pso/logs/`. Studio and `pso services:health` show the same facts.
+`pso dev` writes `.infra/work/registry.json` with each service's lifecycle state, process id and last health result, updates it every 5 seconds and mirrors logs to `.infra/work/logs/`. Studio and `pso services:health` show the same facts.
 
 ## Production
 

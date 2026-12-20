@@ -17,7 +17,7 @@ import { applySpringSecurity, planSpringSecurity } from "./migrate-spring-securi
  *   2. a valid development TLS directory (tls/ from `pso tls:init --dev`) is ADOPTED: the authority and the certificates are copied into
  *      .infra/ and recorded as PSO-owned, so they are reused instead of regenerated (tls/ itself is left as it is: the 0.1 compose file uses it)
  *   3. the development identity key of `pso idp:dev` is adopted the same way (tokens keep verifying against the same key)
- *   4. .infra/ is excluded from version control, then the local environment is provisioned (only what is still missing is generated)
+ *   4. .infra/ is kept out of version control (except .infra/custom/ and .infra/dispatch/), then the local environment is provisioned (only what is still missing is generated)
  *
  * Without --apply nothing is written: the report says exactly what would happen. Files the 0.1 tools generated (docker-compose.yml,
  * tls/, idp/) keep working with the 0.1 commands; they are reported, not removed.
@@ -62,7 +62,7 @@ function inspect(root: string, ws: WorkspaceConfig, identityFlag?: string): { st
     steps.push({ id: "adopt:identity", action: "adopt", detail: `development signing key idp/keys/${idpCfg.kid}.private.pem is reused (its issuer becomes https://auth.${contract.environments["local"]!.domain}:8443)` });
   }
   if (existsSync(join(root, "docker-compose.yml"))) notes.push("docker-compose.yml (pso docker:init) is kept and still works with `pso deploy --target compose`; the 0.2 topology is generated in .infra/docker/<env>/compose.yml and used by pso docker:*");
-  steps.push({ id: "ignore", action: "update", detail: ".gitignore excludes .infra/ (keys, secrets, state, generated configuration)" });
+  steps.push({ id: "ignore", action: "update", detail: ".gitignore keeps .infra/ out of version control (keys, secrets, state, generated configuration), except .infra/custom/ and .infra/dispatch/" });
   steps.push({ id: "provision", action: "apply", detail: "pso infra:apply --env local: only what is still missing is generated (development authority, certificates, secrets, nginx, compose, runtime configurations)" });
   return { steps, notes, blockers, contract, adopt: adoptions };
 }

@@ -102,7 +102,18 @@ They are errors, not warnings, because each one would produce an environment tha
 
 ## The `.infra` directory
 
-`.infra/` is managed by PSO and excluded from version control (`pso infra:apply` adds `.infra/` to `.gitignore` and writes `.infra/.gitignore`). Everything in it can be regenerated from the declarations, except development key material and secrets, which are reused on purpose.
+`.infra/` is the workspace's **only** infrastructure folder (0.3.1). What PSO generates there stays out of version control: it can be regenerated from the declarations, except development key material and secrets, which are reused on purpose. Two sub-folders are committed: `custom/`, for the workspace's own infrastructure files, and `dispatch/`, for the local development brokers.
+
+Version control follows an **allow-list**, written in both `.gitignore` and `.infra/.gitignore` (`pso create workspace` and `pso infra:apply` keep both up to date). Everything under `.infra/` is ignored except `.gitignore`, `custom/` and `dispatch/`. A folder PSO adds in a later version is therefore ignored from the start, and the key material stays out of Git even if one of the two files is deleted:
+
+```text evidence="illustrative"
+.infra/*
+!.infra/.gitignore
+!.infra/custom/
+!.infra/dispatch/
+```
+
+Before 0.3.1 the rule was `.infra/`, which ignores the whole folder; Git then cannot re-include `custom/`. `pso infra:apply` and `pso infra:consolidate` replace that rule and leave every other line of `.gitignore` unchanged.
 
 | Path | Content | Sensitive |
 |---|---|---|
@@ -111,7 +122,7 @@ They are errors, not warnings, because each one would produce an environment tha
 | `secrets/<env>/<name>` | development secrets (database passwords, Keycloak administrator, development users, API client) | yes |
 | `identity/<env>/realm.json`, `signing-key.pem`, `jwks.json` | Keycloak realm (passwords are placeholders) or the pso-dev signing key and public keys | key: yes |
 | `nginx/<env>/edge.conf`, `<fei>.conf` | edge gateway and shell static servers | no |
-| `sites/<env>/<fei>/` | each shell's site root: published shell and microfrontend releases, `pso-runtime-config.json` | no |
+| `sites/<env>/<fei>/` | each shell's site root: published shell and microfrontend releases (the newest 5 of each, plus the active one and its predecessor), `pso-runtime-config.json` | no |
 | `docker/<env>/compose.yml`, `compose.deps.yml` | container topology; dependencies for local processes | no |
 | `hosts/<env>.hosts` | proposed hosts entries | no |
 | `env/<env>/<service>.env` | environment of a service as a local process (`secret://` references) | no |
@@ -119,7 +130,10 @@ They are errors, not warnings, because each one would produce an environment tha
 | `journal/`, `state.lock` | interrupted-write records, the provisioning lock | no |
 | `logs/infra.log` | operational log (redacted) | no secret |
 | `backups/<tx>/` | hand-edited files replaced by `pso infra:repair` | as the original |
-| `deploy/<env>/` | release records and bundles (configuration only) | no |
+| `deploy/<env>/` | release records and bundles (configuration only); the newest 10 are kept, plus the active release and its predecessor | no |
+| `work/` | the CLI's local work state: the `pso dev` registry and logs, test history (newest 50 runs) and reports (newest 30), `pso build` artifacts, the Studio's API client history and preview site. Before 0.3.1 it was a root `.pso/` folder, renamed here on first use. Each project keeps its own `.pso/` (generated code, vendored kit, raw test results: newest 10 runs) | no |
+| `custom/` | **committed**: the workspace's own infrastructure files (compose overrides, host scripts, systemd units, nginx snippets, runbooks). PSO never writes, renders or deletes anything here | must never hold a secret |
+| `dispatch/<provider>.compose.yml` | **committed**: local development broker written once by `pso dispatch:install` | no |
 
 Key and secret files are readable by their owner only: mode `0600` on POSIX; on Windows the inherited access list is removed and only the current user and SYSTEM keep access. Docker Desktop reads such files through its file sharing (verified with the real nginx reading a restricted key).
 

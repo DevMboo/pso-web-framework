@@ -35,7 +35,7 @@ It **adds** and **adopts**; it never rewrites application code, declarations, DT
 1. creates `pso.infra.json` (one local development environment; identity `keycloak` when a `keycloak/` directory exists, `pso-dev` when `pso idp:dev init` was used, otherwise `none`; `--identity` overrides it);
 2. adopts a valid development TLS directory (`tls/` from `pso tls:init --dev`): the authority and every certificate it issued for a declared service are copied into `.infra/` and recorded as PSO-owned, so they are **reused, not regenerated** (`tls/` itself stays: the 0.1 compose file mounts it);
 3. adopts the development identity key of `pso idp:dev` when the identity is `pso-dev`;
-4. excludes `.infra/` from version control and provisions the local environment: only what is still missing is generated;
+4. keeps `.infra/` out of version control (except the committed `.infra/custom/` and `.infra/dispatch/`) and provisions the local environment: only what is still missing is generated;
 5. **Spring security**: for each Spring service, compares `pso.security.rules` in `application.yml` with the routes the orchestrator declares public. A declared public route that no rule makes public was answered with 401 by the service in 0.1 (secure by default); the migration appends only the missing `PUBLIC` rule at the end of the list, marked `# added by pso workspace:migrate (0.2.0)`, after a backup to `.infra/backups/migrate-<time>/`. Existing and custom rules are kept as they are and nothing is ever made public that no declaration asks for. Cases it cannot decide are reported, not changed:
 
    | Finding | Meaning | Action |

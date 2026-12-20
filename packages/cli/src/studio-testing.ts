@@ -2,6 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { closeSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { loadWorkspace } from "@pso/core";
+import { workPath } from "@pso/infra";
 import { redact } from "@pso/testing/diff";
 import { psoTestingState, selectTargets } from "./testing/engine.ts";
 import { listRunIds, loadRun } from "./testing/export.ts";
@@ -177,4 +178,4 @@ export class StudioTesting {
   close(): void { if (this.#child?.pid && this.#live && !this.#live.finished) { this.#live.cancelled = true; killTree(this.#child.pid); if (this.#live.id) this.#removeContainers(this.#live.id); } }
 }
 
-export const TESTING_ROOT = (root: string): string => join(root, ".pso", "testing");
+export const TESTING_ROOT = (root: string): string => workPath(root, "testing");

@@ -73,7 +73,7 @@ test("build -> deploy:plan -> deploy -> rollback (native target) with real artif
   assert.equal((await pso(root, "services:unregister", "gw")).code, 0, "build only the Spring service here; Node packaging is tested separately");
   const b = await pso(root, "build", "--json");
   assert.equal(b.code, 0, b.out + b.err);
-  const man = JSON.parse(readFileSync(join(root, ".pso/artifacts/manifest.json"), "utf8")) as Array<{ service: string; file: string; sha256: string }>;
+  const man = JSON.parse(readFileSync(join(root, ".infra/work/artifacts/manifest.json"), "utf8")) as Array<{ service: string; file: string; sha256: string }>;
   assert.equal(man.length, 1);
   assert.match(man[0]!.file, /^users-0\.1\.0\.jar$/);
 
@@ -131,7 +131,7 @@ test("build -> deploy:plan -> deploy -> rollback (native target) with real artif
   assert.equal(readdirSync(join(target, "releases")).length, 2);
 
   // tampering with an artifact is detected before anything is copied
-  writeFileSync(join(root, ".pso/artifacts/users", man[0]!.file), "tampered");
+  writeFileSync(join(root, ".infra/work/artifacts/users", man[0]!.file), "tampered");
   const t = await pso(root, "deploy:plan", "--target", "native", "--dir", target);
   assert.equal(t.code, 1);
   assert.match(t.err, /does not match its recorded checksum/);

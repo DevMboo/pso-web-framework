@@ -58,7 +58,7 @@ Nothing about its software: no `Server` or `X-Powered-By` header, no nginx error
 - install an authority or change a system trust store, edit the system hosts file without `--apply --yes`, or create DNS records;
 - generate certificates, keys or secrets for staging or production;
 - print key material or secret values: `pso infra:inspect` and Studio show fingerprints, names, dates, sources and lengths; every log line and `docker:logs` output is redacted (private keys, JWTs, `password=`/`token=` values, bearer tokens and every secret value PSO has seen);
-- commit or bake secrets: `.infra/` is ignored, `pso infra:validate` fails when a secret value appears in a generated file, in `.env` or in the 0.1 compose file, or when `.infra/secrets` is tracked by git.
+- commit or bake secrets: `.infra/` is ignored (only `.infra/custom/` and `.infra/dispatch/` are committed, and PSO never writes key material or secrets there), `pso infra:validate` fails when a secret value appears in a generated file, in `.env` or in the 0.1 compose file, or when `.infra/secrets` is tracked by git.
 
 ## Limits
 - The development authority is not a PKI: no revocation, no hardware key protection, no audit trail. It exists so that development runs with real verification.

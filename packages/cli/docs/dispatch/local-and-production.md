@@ -8,7 +8,7 @@ related: [dispatch/providers, dispatch/reliability, dispatch/security-and-observ
 ---
 ## Local development
 
-`pso dispatch:install` writes `infra/dispatch/<provider>.compose.yml` (Redis, RabbitMQ, or Redpanda-compatible Kafka). PSO never starts it; run it with `docker compose -f infra/dispatch/redis.compose.yml up -d`, export the environment variable it documents, set `enabled: true`, and run `pso dispatch:doctor`. For unit tests use the in-memory adapter (`@pso/dispatch/testing`, `pso-dispatch-test`), which implements the same contract without a broker.
+`pso dispatch:install` writes `.infra/dispatch/<provider>.compose.yml` (Redis, RabbitMQ, or Redpanda-compatible Kafka). PSO never starts it; run it with `docker compose -f .infra/dispatch/redis.compose.yml up -d`, export the environment variable it documents, set `enabled: true`, and run `pso dispatch:doctor`. For unit tests use the in-memory adapter (`@pso/dispatch/testing`, `pso-dispatch-test`), which implements the same contract without a broker.
 
 ## Production checklist
 
@@ -40,7 +40,7 @@ In-process retries and no delayed redelivery; no exactly-once; no TypeScript out
 
 ```bash
 pso dispatch:install redis --service gw
-docker compose -f infra/dispatch/redis.compose.yml up -d
+docker compose -f .infra/dispatch/redis.compose.yml up -d
 export REDIS_URL=redis://127.0.0.1:6379            # PowerShell: $env:REDIS_URL = "redis://127.0.0.1:6379"
 pso dispatch:doctor --service gw                   # UP gw (redis): PING answered
 # set enabled: true, start the service, publish, watch the log

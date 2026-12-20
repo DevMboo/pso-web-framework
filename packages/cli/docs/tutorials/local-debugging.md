@@ -31,7 +31,7 @@ Where the logs are depends on how the workspace runs:
 | Runtime | Status | Logs |
 |---|---|---|
 | Docker (`pso docker:up`, the default of `pso infra:init --runtime docker`) | `pso docker:ps` | `pso docker:logs gateway`, `pso docker:logs catalog` (tokens and secrets masked) |
-| processes (`pso dev`, a workspace without `pso.infra.json`) | `pso services:health` | `.pso/logs/<service>.log` |
+| processes (`pso dev`, a workspace without `pso.infra.json`) | `pso services:health` | `.infra/work/logs/<service>.log` |
 
 ## Interpret the HTTP result
 
@@ -69,7 +69,7 @@ For a `401` or `403`, step 3 is replaced by the orchestrator's log: it states th
 | Layer | Where to look |
 |---|---|
 | declaration | `pso validate`, `pso routes:list` |
-| process | `pso docker:ps`, `pso docker:logs <name>`; or `pso services:health` and `.pso/logs/<service>.log` for processes |
+| process | `pso docker:ps`, `pso docker:logs <name>`; or `pso services:health` and `.infra/work/logs/<service>.log` for processes |
 | policy | the `WARN [security]` lines; `pso security:policy` |
 
 ## Common mistakes

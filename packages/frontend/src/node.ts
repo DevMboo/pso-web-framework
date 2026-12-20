@@ -26,6 +26,33 @@ export const FEI_FILE = "FEI.pso.ts";
 export const MEI_FILE = "MEI.pso.ts";
 export const ROUTES_FILE = "ROUTES.pso.ts";
 export const GENERATED_DIR = ".pso/generated";
+/**
+ * README of a project's own `.pso/` folder (0.3.1). The workspace-level work state of the CLI lives in .infra/work/; what stays in a
+ * project is what its own build reads, so it must be inside the project (and inside its Docker build context).
+ */
+export const PROJECT_WORK_README = [
+  "# .pso",
+  "",
+  "Files the PSO CLI generates for THIS project. Not committed (the workspace .gitignore excludes .pso/) and safe to delete: the next",
+  "build or command recreates them. They are here, not in the workspace's .infra/, because this project's own build reads them.",
+  "",
+  "| Path | Written by | Content |",
+  "|---|---|---|",
+  "| `generated/` | `pso frontend:build`, `pso frontend:dev` | code generated from FEI.pso.ts / MEI.pso.ts and ROUTES.pso.ts |",
+  "| `ngc/` | Angular builds | the ahead-of-time compiled sources |",
+  "| `vendor/` | `pso create service`, `pso build` | the PSO development kit of a .NET, Laravel, FastAPI or Django service |",
+  "| `test-results/` | `pso test` | raw results of the test runners: the newest 10 runs are kept |",
+  "| `manifest.json` | `pso build` | the resource manifest of an orchestrator |",
+  "",
+  "The workspace-level state (the services of `pso dev`, logs, test history) is in .infra/work/.",
+  "",
+].join("\n");
+/** Writes `<project>/.pso/README.md` once. */
+export function ensureProjectWorkReadme(projectDir: string): void {
+  const f = join(projectDir, ".pso", "README.md");
+  if (existsSync(f)) return;
+  try { mkdirSync(join(projectDir, ".pso"), { recursive: true }); writeFileSync(f, PROJECT_WORK_README); } catch { /* a README must never fail a build */ }
+}
 /** Versions the generated projects are pinned to. They were verified together by a real build. */
 export const TOOLCHAIN = {
   "@rspack/core": "2.3.2", "@rspack/cli": "2.3.2", "@rspack/dev-server": "2.2.2", "@module-federation/enhanced": "2.9.3",
@@ -626,6 +653,7 @@ export function publicKeyRaw(pem: string): string {
 /** Writes .pso/generated for the FEI or MEI project in `dir`. Returns the names of the files written. */
 export function generateProject(dir: string): string[] {
   const root = resolve(dir);
+  ensureProjectWorkReadme(root);
   if (existsSync(join(root, FEI_FILE))) {
     const def = readDecl(join(root, FEI_FILE), "defineFEI").value as FeiDefinition | undefined;
     if (!def) throw new Error(`${FEI_FILE} cannot be read`);

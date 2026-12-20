@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { loadWorkspace, type WorkspaceConfig } from "@pso/core";
 import { INFRA_DIR, INFRA_FILE, InfraError, loadContract, pickEnvironment, type ContractIssue, type InfraContract } from "./contract.ts";
 import { abs, atomicWrite, cleanTemporaries, clearJournal, exposure, journalBegin, pendingJournal, protectFile, readText, sha256, withLock } from "./fsutil.ts";
+import { ignoreRulesStatus, writeIgnoreRules } from "./layout.ts";
 import { checkAuthority, checkLeaf, issueAuthority, issueLeaf } from "./pki.ts";
 import { MANAGED_MARK, RESERVED_NAMES, paths, redisContainerUrl, renderCompose, renderEdge, renderFeiServer, renderHosts, renderIdpServer, renderProcessEnv, renderRealm } from "./render.ts";
 import { generateSecretValue, localSecretPath, lookupSecret, redact, rememberSecret } from "./secrets.ts";
@@ -128,7 +129,7 @@ export function buildResources(m: InfraModel, t: Topology): Resource[] {
     out.push({ id: "hosts", kind: "config", module: "hosts", owner: "pso", description: `proposed hosts entries: ${t.publicHosts.join(" ")}`, dependsOn: [], files: [{ path: paths.hosts(e), sensitive: false }], affects: [], render: () => renderHosts(t, m.ws.name) });
     for (const s of t.services) out.push({ id: `env:${s.name}`, kind: "config", module: "environment", owner: "pso", description: `environment of ${s.name} as a local process`, dependsOn: [], files: [{ path: paths.env(e, s.name), sensitive: false }], affects: [], render: () => renderProcessEnv(t, m.contract, s) });
   }
-  out.push({ id: "workspace:ignore", kind: "ignore-rules", module: "workspace", owner: "pso", description: ".infra/ is excluded from version control", dependsOn: [], files: [{ path: ".gitignore", sensitive: false }, { path: `${INFRA_DIR}/.gitignore`, sensitive: false }], affects: [] });
+  out.push({ id: "workspace:ignore", kind: "ignore-rules", module: "workspace", owner: "pso", description: ".infra/ stays out of version control except .infra/custom/ and .infra/dispatch/ (allow-list in .gitignore and .infra/.gitignore)", dependsOn: [], files: [{ path: ".gitignore", sensitive: false }, { path: `${INFRA_DIR}/.gitignore`, sensitive: false }], affects: [] });
   return out;
 }
 
@@ -156,7 +157,6 @@ const order = (rs: Resource[]): Resource[] => {
 // ---------------------------------------------------------------------------------------------------------------------------------
 // inspection (read-only)
 
-const IGNORE_BLOCK = ["# PSO infrastructure (.infra/): key material, secrets, state and generated configuration are never committed", ".infra/"];
 const fileAbs = (root: string, p: string) => (isAbsolute(p) || /^[A-Za-z]:[\\/]/.test(p) ? p : abs(root, p));
 
 export function inspect(m: InfraModel, t: Topology, r: Resource, st: InfraState, upstreamChanges: Set<string>): Inspection {
@@ -223,12 +223,10 @@ export function inspect(m: InfraModel, t: Topology, r: Resource, st: InfraState,
     }
     case "site": return existsSync(fileAbs(m.root, r.files[0]!.path)) ? res("ok", "none") : (reasons.push("directory does not exist"), res("missing", "create"));
     case "ignore-rules": {
-      const gi = readText(abs(m.root, ".gitignore")) ?? "";
-      const covered = gi.split(/\r?\n/).some((l) => /^\/?\.infra\/?\*{0,2}$/.test(l.trim()));
-      const inner = readText(abs(m.root, `${INFRA_DIR}/.gitignore`));
-      if (!covered) reasons.push(".gitignore does not exclude .infra/");
-      if (inner?.trim() !== "*") reasons.push(".infra/.gitignore is missing");
-      return reasons.length ? res(covered ? "outdated" : "missing", "update") : res("ok", "none");
+      const st = ignoreRulesStatus(m.root);
+      reasons.push(...st.reasons);
+      // "missing" only when nothing keeps the key material out of Git; otherwise the rules are merely from an older version
+      return st.ok ? res("ok", "none") : res(st.wholeFolder || st.rootAllowList || st.inner ? "outdated" : "missing", "update");
     }
     case "config": {
       const f = fileAbs(m.root, r.files[0]!.path);
@@ -352,13 +350,7 @@ export function apply(root: string, o: ApplyOptions = {}): ApplyResult {
             break;
           }
           case "site": mkdirSync(fileAbs(root, r.files[0]!.path), { recursive: true }); break;
-          case "ignore-rules": {
-            const gi = abs(root, ".gitignore");
-            const cur = readText(gi) ?? "";
-            if (!cur.split(/\r?\n/).some((l) => /^\/?\.infra\/?\*{0,2}$/.test(l.trim()))) { writeFileSync(gi, `${cur}${cur && !cur.endsWith("\n") ? "\n" : ""}${IGNORE_BLOCK.join("\n")}\n`); wrote.push(".gitignore"); }
-            write(`${INFRA_DIR}/.gitignore`, "*\n", false);
-            break;
-          }
+          case "ignore-rules": wrote.push(...writeIgnoreRules(root)); break;
           case "config": {
             const p = r.files[0]!.path, f = fileAbs(root, p);
             if (i.action === "repair") {

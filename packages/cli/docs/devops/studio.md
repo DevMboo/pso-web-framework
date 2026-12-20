@@ -26,7 +26,7 @@ Studio is a read-only control center (with `--remote` it also gains the **Cloud*
 | Modules | How are modules composed and is any declaration broken? | `MODULE.pso.ts` and `ROUTES.pso.ts` (static analysis) |
 | Dispatch | Which providers, events, producers and consumers are declared, and (on request) is the broker reachable? | `EVENTS.pso.ts`, `*.events.json`, dispatch configuration (static), opt-in connection probe |
 | Security | How is authentication configured and which routes are protected? | `security.*` configuration, route analysis, `security:check` |
-| Observability | What did my services log, can I follow one request? | `.pso/logs/*.log` |
+| Observability | What did my services log, can I follow one request? | `.infra/work/logs/*.log` |
 | Diagnostics | What is wrong and how do I fix it? | route validation, security checks, security configuration |
 | Settings | Where does each setting come from, is it valid per environment? | configuration layers (values masked) |
 
@@ -79,7 +79,7 @@ Remote access with authentication, configuration editing, lifecycle actions (sta
 |---|---|
 | the browser shows "access denied" | the URL carries a one-time token: use the URL printed by the current `pso studio` run (a previous token is invalid) |
 | a service shows as unavailable | Studio probes real endpoints: start the service (`pso services:health` says the same) |
-| the observability screen is empty | it reads `.pso/logs/*.log`, written by `pso dev`; a service started elsewhere has no log there |
+| the observability screen is empty | it reads `.infra/work/logs/*.log`, written by `pso dev`; a service started elsewhere has no log there |
 | consumer lag or dead-letter depth is missing | they are not exported; Studio shows "unavailable", not zero |
 
 ## Common mistakes

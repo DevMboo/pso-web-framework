@@ -18,7 +18,7 @@ pso dev --smoke              # start, report, stop (useful in CI)
 2. checks that every port is free;
 3. starts services **dependency-first**: Node services with `npm run dev` (compile + run), Spring services with `mvnw spring-boot:run`;
 4. waits for each health endpoint, with `--timeout` seconds;
-5. writes `.pso/registry.json` and mirrors service output to `.pso/logs/<service>.log`;
+5. writes `.infra/work/registry.json` and mirrors service output to `.infra/work/logs/<service>.log`;
 6. checks health every 5 seconds and logs `UP` / `DOWN` transitions (`[pso] <name> is now DOWN`);
 7. on Ctrl+C stops everything in reverse order and kills the whole process tree.
 
@@ -43,7 +43,7 @@ Press Ctrl+C to stop.
 3. Change a Spring class: Spring needs a restart too (`spring-boot:run`); use your IDE's run configuration for fast cycles and keep `pso dev` for integration.
 4. Before committing: `pso validate`, `pso security:check`, `pso test`.
 
-Logs of each service are in `.pso/logs/<service>.log`; the orchestrator's are readable text on a terminal (colour only when attached to one) and JSON when redirected, so the file contains JSON lines. Read them with `Get-Content .pso\logs\gateway.log -Tail 20 -Wait`.
+Logs of each service are in `.infra/work/logs/<service>.log`; the orchestrator's are readable text on a terminal (colour only when attached to one) and JSON when redirected, so the file contains JSON lines. Read them with `Get-Content .pso\logs\gateway.log -Tail 20 -Wait`.
 
 ## Studio
 
@@ -62,16 +62,16 @@ A read-only control center on the loopback interface, protected by a one-time to
 | Symptom | Check |
 |---|---|
 | `pso dev` exits immediately | the first line says why: validation failure, port in use, missing dependencies |
-| one service never becomes ready | `.pso/logs/<service>.log`; for Spring the active profile and `PSO_JWT_*` |
+| one service never becomes ready | `.infra/work/logs/<service>.log`; for Spring the active profile and `PSO_JWT_*` |
 | a service is `DOWN` after being `UP` | it crashed or its health path stopped answering: the log tells; `pso dev` reports, it does not restart |
 | orphan processes after a crash | `pso dev` kills process trees on exit; if the terminal was force-closed, find leftover `java`/`node` processes by their port before starting again (do not kill processes you do not recognise) |
-| the registry file is stale | it is rewritten every 5 seconds while `pso dev` runs; delete `.pso/` if it is left over |
+| the registry file is stale | it is rewritten every 5 seconds while `pso dev` runs; delete `.infra/work/registry.json` if it is left over |
 
 ## Common mistakes
 
 - Running `pso dev` from outside the workspace (it looks upward for `pso.workspace.json`).
 - Expecting hot reload: restart the affected service.
-- Committing `.pso/`.
+- Committing `.pso/` or `.infra/work/` (both are ignored by the generated `.gitignore`).
 
 ## Troubleshooting
 

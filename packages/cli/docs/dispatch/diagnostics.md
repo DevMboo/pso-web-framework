@@ -27,7 +27,7 @@ package.json: + @pso/dispatch
 package.json: + ioredis
 pso.config.json: dispatch.provider = redis (enabled stays false; secrets are ${env:...} references)
 src/dispatch/: modules go here, each with an EVENTS.pso.ts
-infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
 Next: declare your events, then set pso.dispatch.enabled=true (and the broker URL) to activate. See /docs/dispatch/overview.
 ```
 

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { ensureProjectWorkReadme } from "@pso/frontend/node";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,6 +60,7 @@ export function vendorKit(projectDir: string, eco: Ecosystem, env: NodeJS.Proces
   const wanted = Object.entries(kit.files).filter(([rel]) => rel.startsWith(`${eco}/`));
   if (wanted.length === 0) throw new CliError(`The PSO development kit at ${kit.dir} has no ${eco} packages`);
   const dst = join(projectDir, ".pso", "vendor", eco);
+  ensureProjectWorkReadme(projectDir);
   const mark = join(dst, ".pso-kit.json");
   const current = existsSync(mark) ? (JSON.parse(readFileSync(mark, "utf8")) as { version: string; files: Record<string, string> }) : undefined;
   const same = current?.version === kit.version && wanted.every(([rel, h]) => current.files[rel] === h && existsSync(join(dst, rel.slice(eco.length + 1))) && sha256(join(dst, rel.slice(eco.length + 1))) === h);

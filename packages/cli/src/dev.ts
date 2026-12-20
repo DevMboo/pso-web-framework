@@ -12,10 +12,10 @@ import { formatLine, type LogConfig } from "@pso/http";
 import { CliError } from "./fsx.ts";
 import { npmInvocation } from "./proc.ts";
 import { describeSources, effectiveProjectEnv } from "./project-env.ts";
-import { mergeProcessEnvironment, processEnvironment } from "@pso/infra";
+import { ensureWorkDir, mergeProcessEnvironment, processEnvironment, workPath } from "@pso/infra";
 
 /**
- * Colour for the `pso dev` terminal. The services' output is piped (so it can be mirrored into .pso/logs), which makes every child believe it is
+ * Colour for the `pso dev` terminal. The services' output is piped (so it can be mirrored into .infra/work/logs), which makes every child believe it is
  * not on a terminal and print plain text. `pso dev` therefore asks them for colour when ITS OWN stdout is a terminal, and colours the orchestrator's
  * JSON lines itself; the log files always keep clean, structured text (no escape codes, JSON preserved).
  * Opt out with NO_COLOR or PSO_LOG_COLOR=never; FORCE_COLOR / PSO_LOG_COLOR=always force it when output is redirected.
@@ -202,12 +202,12 @@ export async function startDev(opts: DevOptions): Promise<DevSession> {
   const entries = new Map<string, RegistryEntry>();
   const procs = new Map<string, ChildProcess>();
   const lc = new LifecycleManager();
-  const regFile = join(opts.root, ".pso", "registry.json");
+  const regFile = workPath(opts.root, "registry.json");
   const timeout = opts.readyTimeoutMs ?? 120_000;
 
   const persist = () => {
     for (const e of entries.values()) { const st = lc.state(e.name); e.state = st.state; if (st.error) e.error = st.error; }
-    mkdirSync(join(opts.root, ".pso"), { recursive: true });
+    ensureWorkDir(opts.root);
     const tmpFile = `${regFile}.${process.pid}.tmp`;
     writeFileSync(tmpFile, JSON.stringify({ workspace: opts.config.name, pid: process.pid, services: [...entries.values()] }, null, 2));
     renameSync(tmpFile, regFile); // atomic: readers never see a half-written file
@@ -253,8 +253,7 @@ export async function startDev(opts: DevOptions): Promise<DevSession> {
         const child = spawn(cmd!, args, { cwd: dir, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"], env: started.env });
         procs.set(s.name, child);
         e.pid = child.pid ?? null;
-        mkdirSync(join(opts.root, ".pso", "logs"), { recursive: true });
-        const logFile = join(opts.root, ".pso", "logs", `${s.name}.log`);
+        const logFile = join(ensureWorkDir(opts.root, "logs"), `${s.name}.log`);
         writeFileSync(logFile, ""); // fresh log per session
         const out = (d: Buffer) => d.toString().split(/\r?\n/).filter(Boolean).forEach((l) => { const clean = stripAnsi(l); log(terminalLine(s.name, serviceIndex, l, color)); try { appendFileSync(logFile, clean + "\n"); } catch { /* logging must never crash the supervisor */ } });
         child.stdout!.on("data", out);
@@ -328,5 +327,5 @@ export async function startDev(opts: DevOptions): Promise<DevSession> {
 }
 
 export const readRegistry = (root: string): { workspace: string; pid: number; services: RegistryEntry[] } | undefined => {
-  try { return JSON.parse(readFileSync(join(root, ".pso", "registry.json"), "utf8")); } catch { return undefined; }
+  try { return JSON.parse(readFileSync(workPath(root, "registry.json"), "utf8")); } catch { return undefined; }
 };

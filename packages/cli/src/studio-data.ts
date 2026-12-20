@@ -14,6 +14,7 @@ import { probe } from "./commands-dispatch.ts";
 import { analyzeOrchestrator, routeRows, serviceReferenceDiagnostics, type Analysis } from "./http-static.ts";
 import { connect } from "node:net";
 import { buildGraph } from "@pso/frontend/node";
+import { workPath } from "@pso/infra";
 import { CONTEXT_CONTRACT_VERSION } from "@pso/frontend";
 import { frontendFramework, frontendReport } from "./commands-frontend.ts";
 import { CONTRACT_FILE, buildContract, contractVersionOf } from "./frontend-contracts.ts";
@@ -287,7 +288,7 @@ function parseLine(service: string, line: string): LogEntry {
 }
 
 export function logsOf(root: string, q: URLSearchParams) {
-  const dir = join(root, ".pso", "logs");
+  const dir = workPath(root, "logs");
   const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".log")).sort() : [];
   const only = q.get("service");
   const levels = new Set((q.get("level") ?? "").split(",").filter((l) => (LEVELS as readonly string[]).includes(l)));

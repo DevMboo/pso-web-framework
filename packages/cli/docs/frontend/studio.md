@@ -34,7 +34,7 @@ Boundaries that stay in force:
 
 - Studio listens on loopback only and needs the access cookie from the URL it printed. A state-changing request must also come from the same origin with the `x-pso-studio` header and a JSON body, exactly like the Cloud operations.
 - A project argument can only be a project of this workspace. Base paths are checked against the same grammar as the CLI. Nothing the browser sends is used as a command line or a path.
-- **Publish** and **Roll back** write only into `.pso/studio-site` inside the workspace and require a typed confirmation (`publish mei-customers`, `rollback mei-customers`): the action and the project. A wrong or missing confirmation changes nothing.
+- **Publish** and **Roll back** write only into `.infra/work/studio-site` inside the workspace and require a typed confirmation (`publish mei-customers`, `rollback mei-customers`): the action and the project. A wrong or missing confirmation changes nothing.
 - One operation runs at a time (a second request gets a 409). Output is bounded and scrubbed of anything that looks like a secret. Development servers started from Studio are stopped when Studio closes.
 - Deploying to a server and rolling back there are not done from this panel: a frontend declared with `pso frontend:declare` is an ordinary deployment, so its plan, approval, deploy, active release and history are in the **Cloud** section (and `pso release:status`, `pso release:history`, `pso release:rollback`), with that section's roles and confirmations. Studio keeps no credentials of its own.
 

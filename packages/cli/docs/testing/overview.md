@@ -26,7 +26,7 @@ developer (client)
       PHPUnit (service) # Laravel | JUnit XML, events log, Clover
       uv + pytest (service) # FastAPI, Django | JUnit XML, Cobertura
       node:test + @pso/testing/register (service) # orchestrator, FEIs, MEIs | JUnit XML, LCOV
-    pso.test-report/1 (database) # writes | .pso/testing/runs history, JSON, JUnit and HTML exports, PSO_TEST_* diagnostics
+    pso.test-report/1 (database) # writes | .infra/work/testing/runs history, JSON, JUnit and HTML exports, PSO_TEST_* diagnostics
 ```
 
 The runner is always the project's own. When the runtime is not installed on the machine, `pso test` uses the same pinned toolchain image as the rest of PSO 0.3.0 (`--toolchain auto|native|docker`); PSO never installs a language runtime.

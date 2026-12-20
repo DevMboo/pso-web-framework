@@ -14,6 +14,8 @@ import { dockerRunArgs, type Toolchain } from "../runtimes/toolchain.ts";
 import { planFor, FRAMEWORK_LABEL, type TestTarget, type RunnerPlan } from "./adapters.ts";
 import { applyThreshold, readCoverage, scopeCoverage } from "./coverage.ts";
 import { bound } from "./diff.ts";
+import { PROJECT_RESULTS_RETAIN, pruneNewest } from "./export.ts";
+import { ensureProjectWorkReadme } from "@pso/frontend/node";
 import { applyPhpunitEvents, readReports } from "./normalize.ts";
 import { addCounts, countsOf, newRunId, overallStatus, projectStatus, REPORT_SCHEMA, TESTING_VERSION, zeroCounts, type Category, type Diagnostic, type ProjectResult, type TestReport } from "./report.ts";
 
@@ -122,6 +124,9 @@ const INFRA = /Cannot connect to the Docker daemon|docker daemon|error during co
 async function runProject(ctx: Ctx, root: string, t: TestTarget, category: Category, o: RunOptions, runId: string): Promise<ProjectResult> {
   const started = new Date();
   const reportDir = join(t.dir, ".pso", "test-results", runId, category);
+  ensureProjectWorkReadme(t.dir);
+  // 0.3.1: the raw results of older runs are not kept forever (the run history in .infra/work/testing keeps the parsed reports)
+  pruneNewest(join(t.dir, ".pso", "test-results"), PROJECT_RESULTS_RETAIN - 1, /^\d{14}-[0-9a-f]{8}$/, runId);
   rmSync(reportDir, { recursive: true, force: true }); mkdirSync(reportDir, { recursive: true });
   const errors: Diagnostic[] = [];
   const result = (extra: Partial<ProjectResult> & Pick<ProjectResult, "runner">): ProjectResult => {

@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.3.1 — One infrastructure folder
+
+The npm packages are `0.3.1`. PSO Java (`0.3.0-rc.1`) and the native development kits (`0.3.0`) are unchanged: projects generated
+by this CLI keep building against them.
+
+### Changed
+- **`.infra/` is the workspace's only infrastructure folder.** `pso dispatch:install` writes its local broker file to
+  `.infra/dispatch/<provider>.compose.yml` instead of a root `infra/dispatch/` folder. A broker file written by an earlier version is
+  kept and used; no second copy is made.
+- **`.infra/custom/` holds the workspace's own infrastructure files** (compose overrides, scripts and systemd units for the deployment
+  host, nginx snippets, runbooks). It is committed, and PSO never writes, renders or deletes anything in it. `pso create workspace`
+  creates it with a README.
+- **Version control follows an allow-list.** `.gitignore` and `.infra/.gitignore` both ignore everything under `.infra/` except
+  `.gitignore`, `custom/` and `dispatch/`. Key material, secrets, state, published sites and deployment records stay out of Git,
+  anything PSO adds later is ignored from the start, and either file alone still protects the keys. The old whole-folder rule
+  (`.infra/`) made `.infra/custom/` impossible to commit: `pso infra:apply` replaces it and leaves every other line of `.gitignore`
+  unchanged.
+- **Bounded growth of `.infra/`.** `pso frontend:publish --env` keeps the newest 5 releases of each shell and microfrontend
+  (`--retain <n>`, or `--retain all`); a site you manage with `--site` keeps everything unless `--retain` is given. `pso deploy --env`
+  keeps the newest 10 release records and bundles of each environment. The active release and the one it replaced always stay.
+- **The CLI's local work state moved from a root `.pso/` folder to `.infra/work/`** (the `pso dev` registry and logs, the test run
+  history and exported reports, the build artifacts of `pso build`, the Studio's API client history and preview site). The workspace
+  root keeps one hidden PSO folder. A root `.pso/` of an earlier version is renamed to `.infra/work/` the first time the CLI uses it,
+  when it holds only what the CLI wrote there; otherwise `pso infra:consolidate` reports what is left. `.infra/work/README.md` says
+  what each entry is and what may be deleted.
+- **Each project's own `.pso/` folder stays where it is** (generated frontend code, the vendored development kit of a native service,
+  raw test results, the manifest of `pso orchestrator:manifest --write-manifest`), because the project's build and Docker context read
+  it. It now gets a README that says so.
+- **Bounded growth of test results.** The run history keeps the newest 50 runs (as before), the exported reports PSO writes for itself
+  the newest 30 (a report written with `--out` is never touched), and each project's `.pso/test-results/` the newest 10 runs.
+- `pso infra:validate` also reports certificates and identity keys tracked by Git, not only secrets and the authority.
+
+### Added
+- `pso infra:consolidate`: brings a workspace made before 0.3.1 to one folder. Without `--apply` it only reports. `--apply` moves
+  `infra/dispatch/` into `.infra/dispatch/` and updates the ignore rules; `--include-custom` also moves the rest of a root `infra/`
+  folder into `.infra/custom/`; `--rewrite-references` updates the scripts and documents that name the moved paths, with a backup
+  of each file in `.infra/backups/<run>/`. Database migrations are reported and never rewritten, because migration tools record
+  their checksum. Identical duplicates are removed, a destination with different content is reported as a conflict and both copies
+  are kept, and the root folders of the 0.1 commands (`tls/`, `idp/`, `keys/`) are reported and left in place. The entries of a root
+  `.pso/` folder that the CLI wrote move into `.infra/work/`.
+- `pso frontend:prune [<project>] --env <name> | --site <dir> [--retain 5]`: applies the retention rule to sites that grew before
+  0.3.1.
+
+### Upgrading
+- Run `pso infra:consolidate` in each workspace and read the report. A deployment host that runs files of the old `infra/` folder from
+  a checkout of the repository finds them under `.infra/custom/` after its next update: update installed units and scripts there.
+
 ## 0.3.0-rc.1 — Ecosystem, PSO Testing, PSO Studio and adaptive documentation
 
 First release candidate of 0.3.0 (npm packages `0.3.0`; PSO Java `0.3.0-rc.1`; the native development kits `0.3.0`; earlier releases are

@@ -12,15 +12,19 @@ import { pso, tmp } from "./helpers.ts";
  */
 const ws = (root: string) => JSON.parse(readFileSync(join(root, "pso.workspace.json"), "utf8")) as { services: Array<{ name: string; path: string; role: string }>; frontends?: Array<{ name: string; path: string; kind: string }> };
 
-test("create workspace: the standard directories exist at once, .infra/ holds only its ignore rule (no credential, certificate or state)", async () => {
+test("create workspace: the standard directories exist at once, .infra/ holds only its ignore rules and the committed custom/ folder (no credential, certificate or state)", async () => {
   const base = tmp("pso-layout-");
   const r = await pso(base, "create", "workspace", "shop"); assert.equal(r.code, 0, r.err + r.out);
   const root = join(base, "shop");
   for (const d of [".infra", "orchestrators", "services", "frontends", "frontends/modules", "shared", "docs", "tests"]) assert.ok(existsSync(join(root, d)), d);
   for (const f of ["pso.workspace.json", "README.md", ".gitignore"]) assert.ok(existsSync(join(root, f)), f);
-  assert.deepEqual(readdirSync(join(root, ".infra")), [".gitignore"], "nothing is provisioned before pso infra:init");
-  assert.equal(readFileSync(join(root, ".infra", ".gitignore"), "utf8"), "*\n");
-  assert.match(readFileSync(join(root, ".gitignore"), "utf8"), /^\.infra\/$/m, ".infra/ is excluded from version control");
+  assert.deepEqual(readdirSync(join(root, ".infra")).sort(), [".gitignore", "custom"], "nothing is provisioned before pso infra:init");
+  assert.deepEqual(readdirSync(join(root, ".infra", "custom")), ["README.md"]);
+  assert.match(readFileSync(join(root, ".infra", ".gitignore"), "utf8"), /^\/\*\n!\/\.gitignore\n!\/custom\/\n!\/dispatch\/$/m, "allow-list: only custom/ and dispatch/ are committed");
+  const ig = readFileSync(join(root, ".gitignore"), "utf8");
+  assert.match(ig, /^\.infra\/\*\n!\.infra\/\.gitignore\n!\.infra\/custom\/\n!\.infra\/dispatch\/$/m, "the same allow-list in the workspace .gitignore");
+  assert.doesNotMatch(ig, /^\.infra\/$/m, "the whole-folder rule would hide .infra/custom/");
+  assert.ok(!existsSync(join(root, "infra")), "no second infrastructure folder");
   assert.match(readFileSync(join(root, "README.md"), "utf8"), /orchestrators\/[\s\S]*services\/[\s\S]*frontends\/[\s\S]*modules\//);
   // the infrastructure engine sees the ignore rules it would write itself (no "update" planned for them)
   const plan = await pso(root, "infra:plan", "--json");

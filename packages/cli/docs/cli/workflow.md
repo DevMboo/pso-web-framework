@@ -105,7 +105,7 @@ The health command probes the declared health URLs. The first request has no tok
 | What you observe | Next check |
 |---|---|
 | `pso validate` fails | Read the diagnostic and fix the named file before starting |
-| `services:health` says DOWN | Read `.pso/logs/<service>.log`; check the declared port and health path |
+| `services:health` says DOWN | Read `.infra/work/logs/<service>.log`; check the declared port and health path |
 | `401` | Compare token signature, issuer, audience, expiry and key source |
 | `403` | Compare token scopes with `ROUTES.pso.ts` and Spring's method policy |
 | `503` | The gateway accepted the request but could not reach the service; probe `catalog` |
@@ -117,7 +117,7 @@ The health command probes the declared health URLs. The first request has no tok
 - **Treating a healthy process as a working request.** `services:health` calls the declared health endpoint and nothing else. A service can be UP while the route answers `401`, `403` or `503`; the table above says which check comes next for each status.
 - **Changing the client before reading the diagnostic.** When `pso validate` fails, nothing later in the sequence is meaningful. Fix the file named by the first diagnostic, then repeat from step 2.
 - **Expecting data from the generated handler.** `make:resource` writes a stub that returns `[]` and creates no table. An empty list is the correct result of this page, not a failure.
-- **Using one terminal.** `pso dev` stays in the foreground until Ctrl+C. Run the probes from a second terminal; if `pso dev` reports a service that did not become ready, read `.pso/logs/<service>.log` before retrying.
+- **Using one terminal.** `pso dev` stays in the foreground until Ctrl+C. Run the probes from a second terminal; if `pso dev` reports a service that did not become ready, read `.infra/work/logs/<service>.log` before retrying.
 - **A token from another issuer.** The gateway and the Spring service must be configured with the same issuer, audience and key source. A token that one accepts and the other refuses produces `401` from the second check, which looks like a gateway problem and is not.
 
 What this page does not cover: building artifacts, deployment, messaging and persistence. The commands in the next table lead to the pages that do.
@@ -129,7 +129,7 @@ What this page does not cover: building artifacts, deployment, messaging and per
 | Change a route | [`make:route`](/cli/make-route) | `ROUTES.pso.ts`, controller action, then `routes:list` |
 | Inspect effective configuration | [`config:show`](/cli/config-show) | value source and redacted secrets; then `config:validate` |
 | Check security declarations | [`security:check`](/cli/security-check) | severity, resource and remediation; then try a request |
-| Build artifacts | [`build`](/cli/build) | `.pso/artifacts/manifest.json` and checksums |
+| Build artifacts | [`build`](/cli/build) | `.infra/work/artifacts/manifest.json` and checksums |
 | Inspect a release | [`deploy:plan`](/cli/deploy-plan) | proposed steps; no activation occurs |
 | Add messaging | [`dispatch:install`](/cli/dispatch-install) | provider declaration, then event contract and `dispatch:validate` |
 

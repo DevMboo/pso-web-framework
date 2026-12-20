@@ -23,6 +23,18 @@ export const INFRA_NOTES: Record<string, CliNote> = {
     failures: ["Exit code 3 for a staging or production environment without `--yes`.", "Exit code 1 when an operator-supplied resource is missing or invalid: PSO never generates it there.", "`another PSO process ... is changing this workspace's infrastructure`: wait; a stale lock is taken over automatically."],
     see: ["infrastructure/resource-lifecycle", "infrastructure/security-and-certificates"],
   },
+  "infra:consolidate": {
+    examples: ["pso infra:consolidate", "pso infra:consolidate --apply", "pso infra:consolidate --apply --include-custom --rewrite-references"],
+    effects: [
+      "Brings the workspace to one infrastructure folder, `.infra/`. Moves what PSO wrote outside it before 0.3.1 (`infra/dispatch/` -> `.infra/dispatch/`); with `--include-custom`, moves the workspace's own files of a root `infra/` folder into `.infra/custom/`, which is committed.",
+      "Updates the ignore rules to the allow-list: `.infra/` stays out of Git except `.infra/custom/` and `.infra/dispatch/`. Only PSO's own lines of `.gitignore` change.",
+      "Lists every text file that names a path being moved; `--rewrite-references` updates them and keeps a copy of each in `.infra/backups/<run>/`. Database migrations are reported, never rewritten (their checksum is recorded when applied).",
+      "Root folders of the 0.1 commands (`tls/`, `idp/`, `keys/`) are reported and left in place.",
+    ],
+    output: "will    move         infra/dispatch/redis.compose.yml -> .infra/dispatch/redis.compose.yml   local development broker written by pso dispatch:install before 0.3.1\nreport  custom       infra/production -> .infra/custom/production   the workspace's own infrastructure files: moved with --include-custom\nwill    ignore-rules .gitignore ignores the whole .infra/ folder (rule from before 0.3.1): .infra/custom/ cannot be committed\n\nNothing was changed: run again with --apply (2 change(s)).",
+    failures: ["A destination that already exists with different content is a conflict: both copies are kept and reported.", "A folder that cannot be renamed and contains a link is refused (PSO_INFRA_CONSOLIDATE_LINK): move it yourself."],
+    see: ["infrastructure/overview", "infrastructure/migration"],
+  },
   "infra:repair": {
     examples: ["pso infra:repair", "pso infra:repair --yes", "pso infra:repair --env staging --yes"],
     effects: ["Regenerates managed files that were edited by hand (the edited copy is kept in `.infra/backups/<run>/`), completes interrupted provisioning and restricts exposed key files."],

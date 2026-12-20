@@ -1,6 +1,6 @@
 {
   "name": "@pso/frontend-angular",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "license": "Apache-2.0",
   "author": "DevMboo",
   "homepage": "https://devmboo.github.io/pso-web-docs/",
@@ -18,8 +18,8 @@
     }
   },
   "dependencies": {
-    "@pso/frontend": "0.3.0",
-    "@pso/frontend-client": "0.3.0"
+    "@pso/frontend": "0.3.1",
+    "@pso/frontend-client": "0.3.1"
   },
   "peerDependencies": {
     "@angular/core": "^22.3.0",

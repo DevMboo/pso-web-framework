@@ -39,7 +39,7 @@ package.json: + @pso/dispatch
 package.json: + ioredis
 pso.config.json: dispatch.provider = redis (enabled stays false; secrets are ${env:...} references)
 src/dispatch/: modules go here, each with an EVENTS.pso.ts
-infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
 Next: declare your events, then set pso.dispatch.enabled=true (and the broker URL) to activate. See /docs/dispatch/overview.
 ```
 
@@ -141,7 +141,7 @@ The first command prints that `INFO` line (it does not fail validation) followed
 ## 5. Start Redis and the orchestrator
 
 ```bash
-docker compose -f infra/dispatch/redis.compose.yml up -d
+docker compose -f .infra/dispatch/redis.compose.yml up -d
 ```
 
 Add to `gw/.env` (the key file name is the one `pso idp:dev init` printed):
@@ -184,7 +184,7 @@ The status is `201` and the body carries the id of the published event (yours di
 Look at what the consumer produced:
 
 ```bash
-docker compose -f infra/dispatch/redis.compose.yml exec redis redis-cli XRANGE orders.confirmed - +
+docker compose -f .infra/dispatch/redis.compose.yml exec redis redis-cli XRANGE orders.confirmed - +
 ```
 
 ```json evidence="verified"
@@ -194,7 +194,7 @@ docker compose -f infra/dispatch/redis.compose.yml exec redis redis-cli XRANGE o
 This is the value of the `envelope` field of the stream entry. And the consumer group has nothing left to do:
 
 ```bash
-docker compose -f infra/dispatch/redis.compose.yml exec redis redis-cli XINFO GROUPS orders.placed
+docker compose -f .infra/dispatch/redis.compose.yml exec redis redis-cli XINFO GROUPS orders.placed
 ```
 
 ```json evidence="verified"
@@ -224,7 +224,7 @@ The publish succeeds (`201`) because publishing and handling are independent. Th
 After the third attempt the original message is moved to `orders.placed.dlq`, with headers that say why, and only then acknowledged:
 
 ```bash
-docker compose -f infra/dispatch/redis.compose.yml exec redis redis-cli XRANGE orders.placed.dlq - +
+docker compose -f .infra/dispatch/redis.compose.yml exec redis redis-cli XRANGE orders.placed.dlq - +
 ```
 
 The entry's fields include `h:x-pso-reason` = `handler-failed:Error` and `h:x-pso-attempts` = `3` (verified). `orders.confirmed` still has one entry: a failed handler publishes nothing.

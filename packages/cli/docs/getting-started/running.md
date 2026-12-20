@@ -60,7 +60,7 @@ What `pso dev` does, in order:
 3. starts services in dependency order (a service listed in another's `dependsOn` starts first);
 4. waits until each service's health path answers;
 5. monitors them every 5 seconds;
-6. writes each service's output to `.pso/logs/<service>.log`;
+6. writes each service's output to `.infra/work/logs/<service>.log`;
 7. on Ctrl+C stops everything in reverse order.
 
 Options (verified from `pso dev --help`): `--only a,b` starts just those services, `--install` runs `npm install` where needed, `--timeout 120` sets the seconds to wait for readiness, `--smoke` starts everything, checks it and stops (useful in CI).
@@ -104,7 +104,7 @@ Without the token, or with a wrong one, the answers are exactly those shown in [
 |---|---|---|
 | `port N is already in use` | another process owns the port | change the port in `pso.workspace.json` (to find the process on Windows run `netstat -ano` and look for the port), then run `pso dev` again |
 | `dependencies are not installed` | `npm install` was not run in the orchestrator | pass `--install` or run `npm install` in `gateway/` |
-| a service is `DOWN` after the timeout | it started but its health path does not answer | read `.pso/logs/<service>.log`; for Spring check the active profile and the `PSO_JWT_*` settings |
+| a service is `DOWN` after the timeout | it started but its health path does not answer | read `.infra/work/logs/<service>.log`; for Spring check the active profile and the `PSO_JWT_*` settings |
 | every guarded request is `401` | the guard has no key source, or issuer/audience differ from the token | read the orchestrator's `security initialized` line and the `authentication failed reason=...` warnings; compare with the token's claims |
 | `startup failed ... diagnostics=["PSO_..."]` | the route registry or security configuration is invalid | run `pso validate`; fix the first diagnostic |
 | the Spring service stops with a missing configuration message in prod | production requires JWT settings | set `PSO_JWT_JWKS_URI`, `PSO_JWT_ISSUER`, `PSO_JWT_AUDIENCE` |
@@ -115,7 +115,7 @@ After any fix the check is the same: `pso services:health` exits 0 and `GET /hea
 
 - Keep one terminal for `pso dev` and use `pso services:health` from another.
 - Use `PSO_LOG_LEVEL=debug` on one service while you investigate, not everywhere.
-- Do not commit `.env`, `.pso/` or private keys (`keys/*.private.pem`).
+- Do not commit `.env`, `.pso/`, the generated part of `.infra/` (the `.gitignore` already keeps it out) or private keys (`keys/*.private.pem`).
 - Use `--only` to work on one service without starting the rest.
 
 ## Next steps

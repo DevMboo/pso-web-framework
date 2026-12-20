@@ -45,7 +45,7 @@ test("API Client: real request to a declared target, credentials masked in the h
     assert.match(String(r.body["text"]), /\[REDACTED/, "a token echoed back is masked before it reaches the page");
     const cookie = (r.body["headers"] as Array<[string, string]>).find(([k]) => k === "set-cookie");
     assert.equal(cookie?.[1], "[REDACTED]");
-    const hist = readFileSync(join(s.root, ".pso", "studio", "api-history.json"), "utf8");
+    const hist = readFileSync(join(s.root, ".infra", "work", "studio", "api-history.json"), "utf8");
     assert.match(hist, /"Bearer \[REDACTED\]"/);
     assert.match(hist, /"access_token",\s*"\[REDACTED\]"/);
     assert.doesNotMatch(hist, /eyJhbGciOiJFUzI1NiJ9|abcdefghijkl1234|"sku"/, "the history keeps neither credentials nor bodies");
@@ -100,7 +100,7 @@ test("API Client: saved collections never store sensitive header values or varia
     const r = await s.send("/api/client/collections", { requests: [{ name: "orders", method: "GET", path: "/orders", headers: [["authorization", "Bearer real-token-value-123"], ["x-api-key", "k-123456"], ["accept", "application/json"]], auth: { kind: "bearer", token: "real-token-value-123" } }], variables: [["base", "/v1"], ["token", "real-token-value-123"]] });
     assert.equal(r.status, 200);
     assert.equal(r.body["droppedSensitiveVariables"], 1);
-    const saved = readFileSync(join(s.root, ".pso", "studio", "api-collections.json"), "utf8");
+    const saved = readFileSync(join(s.root, ".infra", "work", "studio", "api-collections.json"), "utf8");
     assert.doesNotMatch(saved, /real-token-value-123|k-123456/);
     assert.match(saved, /\{\{authorization\}\}/);
     assert.match(saved, /"base",\s*"\/v1"/);

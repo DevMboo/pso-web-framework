@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { loadWorkspace } from "@pso/core";
-import { atomicWrite, developmentUserToken, environmentCa, localResolution, mintDevToken, netRequest, NetError, plan, protectFile, redact, redactKnown, rememberSecret, type Topology } from "@pso/infra";
+import { ensureWorkDir, workPath, atomicWrite, developmentUserToken, environmentCa, localResolution, mintDevToken, netRequest, NetError, plan, protectFile, redact, redactKnown, rememberSecret, type Topology } from "@pso/infra";
 import { INFRA_HOOKS, hasInfraContract } from "./commands-infra.ts";
 import { analyzeOrchestrator, routeRows } from "./http-static.ts";
 
@@ -40,8 +40,8 @@ export class ApiClient {
   private readonly inflight = new Map<string, AbortController>();
   constructor(o: { root: string; allowNonDevelopment: boolean }) { this.root = o.root; this.allowNonDevelopment = o.allowNonDevelopment; }
 
-  private historyFile() { return join(this.root, ".pso", "studio", "api-history.json"); }
-  private collectionsFile() { return join(this.root, ".pso", "studio", "api-collections.json"); }
+  private historyFile() { return workPath(this.root, "studio", "api-history.json"); }
+  private collectionsFile() { return workPath(this.root, "studio", "api-collections.json"); }
 
   private topology(env?: string): Topology | undefined {
     if (!hasInfraContract(this.root)) return undefined;
@@ -161,7 +161,7 @@ export class ApiClient {
   history(): HistoryEntry[] { try { return JSON.parse(readFileSync(this.historyFile(), "utf8")) as HistoryEntry[]; } catch { return []; } }
   clearHistory(): void { this.writeProtected(this.historyFile(), "[]\n"); }
   private record(e: HistoryEntry): void { const h = [e, ...this.history()].slice(0, 100); this.writeProtected(this.historyFile(), JSON.stringify(h, null, 2) + "\n"); }
-  private writeProtected(f: string, text: string) { mkdirSync(join(f, ".."), { recursive: true }); atomicWrite(f, text, { sensitive: true }); protectFile(f); }
+  private writeProtected(f: string, text: string) { ensureWorkDir(this.root, "studio"); mkdirSync(join(f, ".."), { recursive: true }); atomicWrite(f, text, { sensitive: true }); protectFile(f); }
 
   /** Saved requests and variables. Values of sensitive headers and variables are never stored: they are kept as `{{name}}` references. */
   collections(): { requests: Array<Record<string, unknown>>; variables: Array<[string, string]>; reference: ReferenceCollection[] } {

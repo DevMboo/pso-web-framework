@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { type WorkspaceConfig } from "@pso/core";
 import {
   INFRA_FILE, InfraError, apply, applyHostsBlock, defaultContract, developmentUserToken, hostsBlockPresent, hostsMarker, loadContract, mintDevToken, plan, readFrontends,
-  readState, renderHosts, systemHostsFile, validate, applyIdentity, planIdentity, environmentCa, localResolution,
-  type AdminAccess, type ApplyResult, type EngineHooks, type IdentityChange, type InfraContract, type Plan, type PlannedResource, type Topology,
+  readState, renderHosts, systemHostsFile, validate, applyIdentity, planIdentity, environmentCa, localResolution, planConsolidation, applyConsolidation,
+  type ConsolidationStep, type ReferenceHit, type AdminAccess, type ApplyResult, type EngineHooks, type IdentityChange, type InfraContract, type Plan, type PlannedResource, type Topology,
 } from "@pso/infra";
 import { CliError } from "./fsx.ts";
 import { str } from "./args.ts";
@@ -129,6 +129,36 @@ export const INFRA_COMMANDS: Record<string, Command> = {
       const r = engine(() => apply(root, { env: pre.environment, hooks: INFRA_HOOKS, dryRun: dry, by: by(), ...(only ? { only } : {}) }));
       emit(ctx, { environment: r.plan.environment, applied: r.applied, restart: r.restart, recovered: r.recovered, notes: r.notes, summary: r.plan.summary }, applyLines(r, dry).join("\n"));
       return r.applied.some((a) => a.result === "refused") && r.plan.resources.some((x) => x.status === "external-missing") ? 1 : 0;
+    },
+  },
+  "infra:consolidate": {
+    usage: "pso infra:consolidate [--apply] [--include-custom] [--rewrite-references] [--json]",
+    summary: "Bring the workspace to ONE infrastructure folder, .infra/: move what PSO wrote outside it (infra/dispatch/ before 0.3.1), with --include-custom also the workspace's own files of a root infra/ folder into .infra/custom/, and update the ignore rules so .infra/custom/ can be committed. Without --apply it only reports, including every text file that names a path being moved (--rewrite-references updates them, with backups)",
+    run(ctx) {
+      const { root } = requireWorkspace(ctx);
+      const includeCustom = ctx.flags["include-custom"] === true;
+      const p = engine(() => planConsolidation(root, { includeCustom }));
+      const doIt = ctx.flags["apply"] === true;
+      const mark = (s: ConsolidationStep) => (s.applies ? (doIt ? "done   " : "will   ") : "report ");
+      const stepLine = (s: ConsolidationStep) => `${mark(s)} ${s.kind.padEnd(12)} ${s.from ? `${s.from}${s.to ? ` -> ${s.to}` : ""}` : s.to ?? ""}${s.from || s.to ? "   " : ""}${s.detail}`;
+      const refLines = (hits: ReferenceHit[]) => hits.slice(0, 60).map((h) => `  ${h.file}:${h.line}   ${h.from} -> ${h.to}${h.frozen ? `   (not rewritten: ${h.frozen})` : ""}`).concat(hits.length > 60 ? [`  ... and ${hits.length - 60} more (--json lists them all)`] : []);
+      if (!doIt) {
+        const lines = p.steps.length ? p.steps.map(stepLine) : ["the workspace already has one infrastructure folder (.infra/): nothing to move"];
+        if (p.references.length) lines.push("", `${p.references.length} reference(s) to paths that move (${ctx.flags["rewrite-references"] === true ? "rewritten" : "pass --rewrite-references to update them, with a backup of each file"}):`, ...refLines(p.references));
+        if (p.steps.some((s) => s.kind === "custom" && !s.applies)) lines.push("", "the root infra/ folder holds the workspace's own files: --include-custom moves them into .infra/custom/ (committed)");
+        if (p.steps.some((s) => s.kind === "custom")) lines.push("note: a deployment host that runs these files from a checkout of the repository finds them at the new path after its next update");
+        emit(ctx, { applied: false, ...p }, `${lines.join("\n")}\n\nNothing was changed${p.changes ? `: run again with --apply (${p.changes} change(s))` : ""}.`);
+        return 0;
+      }
+      const r = engine(() => applyConsolidation(root, p, { rewriteReferences: ctx.flags["rewrite-references"] === true }));
+      const pending = r.pending;
+      emit(ctx, { applied: true, ...r, steps: p.steps }, [
+        ...p.steps.map(stepLine),
+        ...r.wrote.map((f) => `wrote   ${f}`),
+        ...r.rewritten.map((w) => `updated ${w.file} (${w.count} reference(s); copy in ${w.backup})`),
+        ...(pending.length ? ["", `${pending.length} reference(s) still name the old paths (${ctx.flags["rewrite-references"] === true ? "left as they are" : "pass --rewrite-references, or update them yourself"}):`, ...refLines(pending)] : []),
+      ].join("\n"));
+      return 0;
     },
   },
   "infra:repair": {

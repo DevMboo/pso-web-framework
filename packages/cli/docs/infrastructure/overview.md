@@ -23,6 +23,28 @@ Nothing in `pso.infra.json` repeats the workspace: it only says what the applica
 
 From these three sources the engine derives every resource of an environment: a development certificate authority and one certificate per container (with exactly the names its clients verify), the mutual-TLS client identity of the orchestrator, generated development secrets, the Keycloak realm (one OIDC client per shell, its redirect URIs and web origins computed from the hosts), the edge gateway's nginx configuration (one server per host; the edge itself runs the framework's own image, which carries its native error responses and sends no server identification), the static server of each shell, each shell's runtime configuration, the container topology, the proposed hosts entries and the environment of each service when it runs as a local process.
 
+## One infrastructure folder: `.infra/` (0.3.1)
+
+Everything about a workspace's infrastructure lives in `.infra/`. PSO never creates a second infrastructure folder at the root of the workspace.
+
+| Part | Who writes it | In Git |
+|---|---|---|
+| `.infra/custom/` | **you**: compose overrides, scripts and systemd units for the deployment host, nginx snippets, runbooks | yes |
+| `.infra/dispatch/` | `pso dispatch:install`, once (a local development broker; yours to edit afterwards) | yes |
+| `.infra/work/` | the CLI: `pso dev` registry and logs, test history and reports, build artifacts, Studio state (a root `.pso/` before 0.3.1) | no |
+| everything else (`ca/`, `certs/`, `secrets/`, `identity/`, `nginx/`, `docker/`, `sites/`, `deploy/`, `state.json`, ...) | PSO, from the declarations | no |
+
+PSO never writes, renders or deletes anything in `.infra/custom/`, and never puts key material or secrets in a committed folder. The ignore rules are an allow-list (see [the `.infra` directory](/infrastructure/contract#the-infra-directory)): what PSO adds in a later version stays out of Git from the start.
+
+A workspace created before 0.3.1 may have a root `infra/` folder: `infra/dispatch/` was written by `pso dispatch:install`, the rest holds the workspace's own files, kept there because `.infra/` was entirely ignored. `pso infra:consolidate` reports what would move; `--apply` moves PSO's files and fixes the ignore rules; `--include-custom` also moves your files into `.infra/custom/`; `--rewrite-references` updates the scripts and documents that name the old paths (with a backup of each file; database migrations are reported, never changed).
+
+```bash
+pso infra:consolidate                                                   # report only
+pso infra:consolidate --apply --include-custom --rewrite-references     # one folder
+```
+
+A deployment host that runs these files from a checkout of the repository finds them at the new path after its next update: update the paths of installed units and scripts there too.
+
 ## The pipeline
 
 1. **Discover.** The workspace file, the frontend declarations and the contract are read as data.

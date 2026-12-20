@@ -12,7 +12,7 @@ related: [devops/docker, devops/cloud-descriptors, devops/ci-cd, devops/distribu
 pso build [--service name]
 ```
 
-Type-checks and **compiles** Node services (`npm run build`), packs them with `npm pack`, builds Spring services with `mvnw package`, and writes `.pso/artifacts/manifest.json` with each artifact's SHA-256. Validation errors stop the build.
+Type-checks and **compiles** Node services (`npm run build`), packs them with `npm pack`, builds Spring services with `mvnw package`, and writes `.infra/work/artifacts/manifest.json` with each artifact's SHA-256. Validation errors stop the build.
 
 ## Test and lint
 
@@ -56,7 +56,7 @@ Nothing has been changed. Run `pso deploy` with the same options and --yes to ap
 ## A release, step by step (native)
 
 1. `pso validate` and `pso security:check --strict` (CI).
-2. `pso build`; archive `.pso/artifacts/manifest.json`.
+2. `pso build`; archive `.infra/work/artifacts/manifest.json`.
 3. `pso deploy:plan ...` and review it (a person reads it).
 4. `pso deploy ... --yes --health-url <url>` from a protected job.
 5. Verify: `GET <health-url>` answers; `current.json` names the new release.

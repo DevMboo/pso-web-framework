@@ -62,7 +62,8 @@ test("dispatch:install: Spring service (dependency, provider block, empty events
   assert.match(yml, /dispatch:[\s\S]*enabled: false\s+provider: redis/, "installed but still disabled: enabling is a separate, explicit step");
   assert.match(yml, /redis:\s+url: \$\{REDIS_URL:\}/, "credentials come from the environment, never from the file");
   assert.ok(existsSync(join(dir, "src/main/resources/dispatch/users-service.events.json")));
-  assert.match(read(root, "infra/dispatch/redis.compose.yml"), /redis:7-alpine/);
+  assert.match(read(root, ".infra/dispatch/redis.compose.yml"), /redis:7-alpine/);
+  assert.ok(!existsSync(join(root, "infra")), "0.3.1: the broker file is in .infra/dispatch/, never in a root infra/ folder");
   const again = await pso(root, "dispatch:install", "redis", "--service", "users-service");
   assert.match(again.out, /already has redis installed/);
   const other = await pso(root, "dispatch:install", "kafka", "--service", "users-service");

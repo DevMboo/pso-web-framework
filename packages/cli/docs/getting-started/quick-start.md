@@ -47,6 +47,7 @@ abridged, and digests and key ids vary between workspaces; read each block's bad
 $ pso create workspace shop
 created    .gitignore
 created    .infra/.gitignore
+created    .infra/custom/README.md
 created    README.md
 created    docs/README.md
 created    frontends/modules/.gitkeep
@@ -179,7 +180,7 @@ shop/
 ```
 
 > [!NOTE]
-> The generated workspace `.gitignore` starts with `node_modules`, `dist`, `target` and `.pso/`. The first `pso security:keys --generate` appends `keys/*.private.pem` to it (verified), so the private key is not committed by accident. The public files (`jwks.json`, `*.public.pem`, `index.json`) are meant to be committed.
+> The generated workspace `.gitignore` starts with `node_modules`, `dist`, `target` and `.pso/`, followed by the `.infra/` rules (only `.infra/custom/` and `.infra/dispatch/` are committed). The first `pso security:keys --generate` appends `keys/*.private.pem` to it (verified), so the private key is not committed by accident. The public files (`jwks.json`, `*.public.pem`, `index.json`) are meant to be committed.
 
 ## Run it
 

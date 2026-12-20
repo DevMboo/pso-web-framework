@@ -1,6 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { ensureWorkDir, workPath } from "@pso/infra";
 import { activePointer, activeFei, feiHistory, feiVersions, history, versions } from "@pso/frontend/node";
 import { scrub } from "./studio-data.ts";
 
@@ -45,7 +46,7 @@ export class FrontendOps {
   constructor(o: { root: string; enabled: boolean; cli: string }) { this.#o = o; }
 
   get enabled(): boolean { return this.#o.enabled; }
-  get siteRoot(): string { return join(this.#o.root, ".pso", "studio-site"); }
+  get siteRoot(): string { return workPath(this.#o.root, "studio-site"); }
 
   status(): OpsStatus {
     const site = this.siteRoot;
@@ -54,7 +55,7 @@ export class FrontendOps {
       const names = existsSync(join(site, "_mei")) ? readdirSync(join(site, "_mei")) : [];
       return { fei, meis: names.map((name) => ({ name, active: activePointer(site, name)?.version ?? null, versions: versions(site, name), history: history(site, name).slice(-5).map((h) => ({ at: h.at, action: h.action, version: h.version })) })) };
     };
-    return { enabled: this.#o.enabled, busy: this.#busy, dev: { running: this.#dev !== undefined && this.#dev.child.exitCode === null, ...(this.#dev?.child.pid ? { pid: this.#dev.child.pid } : {}), ...(this.#dev ? { startedAt: this.#dev.startedAt } : {}), log: this.#dev ? this.#dev.log.slice(-200) : [] }, last: this.#last, siteRoot: ".pso/studio-site", releases: rel() };
+    return { enabled: this.#o.enabled, busy: this.#busy, dev: { running: this.#dev !== undefined && this.#dev.child.exitCode === null, ...(this.#dev?.child.pid ? { pid: this.#dev.child.pid } : {}), ...(this.#dev ? { startedAt: this.#dev.startedAt } : {}), log: this.#dev ? this.#dev.log.slice(-200) : [] }, last: this.#last, siteRoot: ".infra/work/studio-site", releases: rel() };
   }
 
   /** `frontends` are the project names of the workspace: the only values a project argument may take. */
@@ -76,7 +77,7 @@ export class FrontendOps {
 
     const args: string[] = action === "validate" ? ["frontend:validate"]
       : action === "build" ? ["frontend:build", ...(project ? [project] : []), ...(basePath ? ["--base-path", basePath] : [])]
-      : action === "publish" ? ["frontend:publish", project!, "--site", this.siteRoot, ...(basePath ? ["--base-path", basePath] : [])]
+      : action === "publish" ? ["frontend:publish", project!, "--site", ensureWorkDir(this.#o.root, "studio-site"), ...(basePath ? ["--base-path", basePath] : [])]
       : ["frontend:rollback", project!, "--site", this.siteRoot];
     this.#busy = `${action}${project ? ` ${project}` : ""}`;
     const started = Date.now();

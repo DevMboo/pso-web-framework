@@ -1,7 +1,8 @@
-// Report exports (JSON, JUnit XML, standalone HTML) and the local run history (.pso/testing in the workspace). Everything that came from
+// Report exports (JSON, JUnit XML, standalone HTML) and the local run history (.infra/work/testing in the workspace). Everything that came from
 // test output was redacted by the normalizer; HTML and XML escape it again, so test output can never become markup or script.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ensureWorkDir, workPath } from "@pso/infra";
 import { DIAGNOSTIC_CODES, type TestReport } from "./report.ts";
 import { escapeXml } from "./xml.ts";
 
@@ -67,12 +68,29 @@ export function toHtml(r: TestReport): string {
 `;
 }
 
+// ------------------------------------------------------------------------------------------------ retention (0.3.1)
+/** Exported reports PSO keeps in .infra/work/testing/reports (a report written with --out is never touched). */
+export const REPORT_RETAIN = 30;
+/** Raw runner results kept per project in <project>/.pso/test-results (the parsed reports are in the run history). */
+export const PROJECT_RESULTS_RETAIN = 10;
+/**
+ * Keeps the newest `keep` entries of `dir` whose names match `pattern` (names start with a UTC timestamp, so they sort by age) and
+ * removes the rest. `protect` is never removed. Entries that do not match (a file someone put there) are left alone.
+ */
+export function pruneNewest(dir: string, keep: number, pattern: RegExp, protect?: string): string[] {
+  if (!existsSync(dir)) return [];
+  const names = readdirSync(dir).filter((n) => pattern.test(n) && n !== protect).sort().reverse();
+  const removed = names.slice(Math.max(0, keep));
+  for (const n of removed) rmSync(join(dir, n), { recursive: true, force: true });
+  return removed;
+}
+
 // ------------------------------------------------------------------------------------------------ history
-export const historyDir = (root: string): string => join(root, ".pso", "testing", "runs");
+export const historyDir = (root: string): string => workPath(root, "testing", "runs");
 
 /** Saves the report (atomically) and keeps the newest `retain` runs. */
 export function saveRun(root: string, r: TestReport, retain = 50): string {
-  const dir = historyDir(root); mkdirSync(dir, { recursive: true });
+  const dir = ensureWorkDir(root, "testing", "runs");
   const file = join(dir, `${r.id}.json`), tmp = `${file}.tmp`;
   writeFileSync(tmp, JSON.stringify(r)); renameSync(tmp, file);
   const all = listRunIds(root);

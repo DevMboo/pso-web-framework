@@ -20,7 +20,7 @@ pso dispatch:doctor                                   # connects to the configur
 |---|---|
 | Spring Boot | adds `pso-dispatch-<provider>-starter` to `pom.xml`, sets `pso.dispatch.provider`, adds the provider block with environment references, creates an empty `dispatch/<service>.events.json` |
 | Orchestrator | adds `@pso/dispatch` and the client library (`ioredis`, `amqplib` or `kafkajs`) to `package.json`, writes `dispatch.*` in `pso.config.json`, creates `src/dispatch/` |
-| Workspace | `infra/dispatch/<provider>.compose.yml`, a local development broker that PSO does not start |
+| Workspace | `.infra/dispatch/<provider>.compose.yml`, a local development broker that PSO does not start |
 
 `enabled` stays `false`. Activation is a separate, explicit step: set `pso.dispatch.enabled=true` and the broker environment variable (`REDIS_URL`, `RABBITMQ_URL` or `KAFKA_BOOTSTRAP_SERVERS`). The commands are idempotent, support `--dry-run` and `--json`, never overwrite your declarations, handlers or unrelated configuration, and one service holds one provider (installing a second fails and names `dispatch:remove`).
 
@@ -61,7 +61,7 @@ package.json: + @pso/dispatch
 package.json: + ioredis
 pso.config.json: dispatch.provider = redis (enabled stays false; secrets are ${env:...} references)
 src/dispatch/: modules go here, each with an EVENTS.pso.ts
-infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
 Next: declare your events, then set pso.dispatch.enabled=true (and the broker URL) to activate. See /docs/dispatch/overview.
 
 $ pso dispatch:inspect --service gw
@@ -101,7 +101,7 @@ NOT-CONFIGURED gw (redis): no URL resolves from the environment (REDIS_URL is no
 
 | You want | Do |
 |---|---|
-| to try it locally | `docker compose -f infra/dispatch/redis.compose.yml up -d`, export the URL, set `enabled: true` |
+| to try it locally | `docker compose -f .infra/dispatch/redis.compose.yml up -d`, export the URL, set `enabled: true` |
 | to switch provider | `pso dispatch:remove` then `pso dispatch:install <other>` ([migration](/dispatch/providers)) |
 | to undo it | `pso dispatch:remove`: declarations and handlers are never deleted |
 

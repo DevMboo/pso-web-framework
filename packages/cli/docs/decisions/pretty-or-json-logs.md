@@ -36,7 +36,7 @@ You rarely need to choose by hand: the orchestrator picks `pretty` on a terminal
 
 ## What `pso dev` does for you
 
-`pso dev` pipes each service's output (so it can also write `.pso/logs/<service>.log`), which would normally make every service print plain text. When `pso dev` itself runs in a terminal it therefore asks Spring services for colour, re-formats the orchestrator's JSON lines into the pretty form with a coloured level, gives each `[service]` prefix its own colour, and writes the **log files without colour codes and with the orchestrator's JSON intact**. So the choice above applies to the files too: they stay machine-readable while the terminal stays readable. `NO_COLOR=1` or `PSO_LOG_COLOR=never` turns the colour off. The behaviour is covered by `dev-color.test.ts`; see [Logging](/devops/logging).
+`pso dev` pipes each service's output (so it can also write `.infra/work/logs/<service>.log`), which would normally make every service print plain text. When `pso dev` itself runs in a terminal it therefore asks Spring services for colour, re-formats the orchestrator's JSON lines into the pretty form with a coloured level, gives each `[service]` prefix its own colour, and writes the **log files without colour codes and with the orchestrator's JSON intact**. So the choice above applies to the files too: they stay machine-readable while the terminal stays readable. `NO_COLOR=1` or `PSO_LOG_COLOR=never` turns the colour off. The behaviour is covered by `dev-color.test.ts`; see [Logging](/devops/logging).
 
 ## Anti-patterns
 
