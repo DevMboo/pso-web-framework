@@ -26,6 +26,10 @@ PSO Web Framework is free and open-source software, licensed under the [Apache L
 > without a code-signing certificate; it is not a SignPath-signed production release. Windows Smart App Control or SmartScreen may
 > block the installer. Never disable those protections: use the portable ZIP, or wait for a signed release.
 
+**Code signing.** PSO Web uses the [SignPath Foundation](https://signpath.org/) free code-signing program for open-source projects to
+sign its Windows executables. The application is pending: until it is accepted, no release is signed through SignPath. What will be
+signed, how each signing request is approved and who approves it are described in the [code signing policy](/downloads/code-signing-policy).
+
 ## Download PSO Web (0.3.0-rc.1)
 
 | Release detail | Value |
