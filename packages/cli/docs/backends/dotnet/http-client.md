@@ -29,7 +29,17 @@ PSO_UPSTREAM_ORDERS_PREFIX=/orders
 PSO_UPSTREAM_ORDERS_TLS=false
 ```
 
-In this version, the infrastructure engine writes `PSO_UPSTREAM_*` only for the orchestrator. `pso.infra.json` reserves those names, so a service's own upstreams can't be declared there for its container ([limits](/microservices/runtimes#limits-and-what-is-not-supported)).
+In a container, declare the services this one calls in `pso.infra.json`. The infrastructure engine then writes `PSO_UPSTREAM_ORDERS`, `_PREFIX`, `_TLS=true` and `_TLS_CA_FILE` into the service's container, plus `_TLS_CERT_FILE` and `_TLS_KEY_FILE` with a client certificate of its own (`billing-client`) when the target requires mutual TLS:
+
+```json title="pso.infra.json (excerpt)"
+{
+  "services": {
+    "billing": { "calls": ["orders"] }
+  }
+}
+```
+
+`pso infra:plan` refuses a name that is not a service of the workspace, the service itself, or the orchestrator (`PSO_INFRA_CALLS`). The address, prefix and TLS variables stay reserved in `environment`. How the service calls the upstream stays yours: `PSO_UPSTREAM_ORDERS_AUTH`, `_AUTH_SCOPE`, `_AUTH_AUDIENCE`, `_AUTH_RESOURCE`, `_RETRY_*` and `_CIRCUIT_*` may be set there.
 
 ## Calling with IPsoServiceClient
 

@@ -195,7 +195,7 @@ class ProductSerializer(serializers.ModelSerializer):
 
 ### Migrations
 
-Each runtime keeps its schema changes where its own migration tool expects them; the first migration creates the products table.
+Each runtime keeps its schema changes where its own migration tool expects them; the first migration creates the products table (and, where the runtime keeps it in the service's own migrations, the `pso_outbox` table).
 
 ```tree tech="spring" title="services/catalog"
 src/main/resources/db/migration/
@@ -217,13 +217,28 @@ database/migrations/
 migrations/
   env.py   # generated: Alembic environment
   versions/
-    0001_create_products.py   # generated: the first Alembic revision
+    0001_create_pso_outbox.py   # generated: the pso_outbox table (every template)
+    0002_create_products.py   # generated: the products table
 ```
 
 ```tree tech="django" title="services/reports"
 products/migrations/
   0001_initial.py   # generated: Django migration of the products app
 ```
+
+`pso make:migration <name> --service <service>` adds the next migration with the runtime's own tool, installed or in the pinned toolchain image ([below](#tools-installed-or-the-pinned-toolchain-image)), and lists the files it created. `--dry-run` shows what it would do and writes nothing.
+
+| Runtime | What `pso make:migration add-notes` does |
+|---|---|
+| Spring Boot | writes the next Flyway file, `src/main/resources/db/migration/V<n>__add_notes.sql` |
+| ASP.NET Core | runs `dotnet ef migrations add AddNotes --project src/<Project> --output-dir Data/Migrations` |
+| Laravel | writes an empty migration, `database/migrations/<yyyy_mm_dd_hhmmss>_add_notes.php` |
+| FastAPI | runs `uv run alembic revision -m "add notes" --rev-id=<yyyymmddhhmmss>`: an empty revision you complete |
+| Django | runs `uv run python manage.py makemigrations --name add_notes` (`No changes detected` when no model changed) |
+
+The tool runs with the service's `PSO_SERVICE_NAME` and `PSO_SERVICE_PREFIX`, so the settings load without a `.env` file.
+
+`--template empty` creates the same project without the reference CRUD: the shared files (the `DbContext` and `Program.cs`, `routes/api.php`, `app/main.py`, `settings.py` and `urls.py`, the `Dockerfile`) do not mention products, every runtime keeps a generated health test, and `pso build` and `pso test` pass on the new service. A .NET service created this way has no migration yet: the first `pso make:migration initial` creates the `pso_outbox` table its `DbContext` declares.
 
 ## Tools: installed, or the pinned toolchain image
 

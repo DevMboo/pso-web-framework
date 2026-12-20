@@ -1,4 +1,4 @@
-"""The products API end to end through the real pipeline (security, validation, problems), on SQLite instead of PostgreSQL."""
+"""The service end to end through the real pipeline (security, validation, problems), on SQLite instead of PostgreSQL."""
 
 import os
 

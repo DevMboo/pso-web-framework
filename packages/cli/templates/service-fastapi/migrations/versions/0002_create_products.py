@@ -1,17 +1,15 @@
-"""create products and the PSO outbox
+"""create products
 
-Revision ID: 0001
-Revises:
+Revision ID: 0002
+Revises: 0001
 Create Date: 2026-01-01
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-from pso.outbox import TABLE_SQL
-
-revision = "0001"
-down_revision = None
+revision = "0002"
+down_revision = "0001"
 branch_labels = None
 depends_on = None
 
@@ -36,11 +34,7 @@ def upgrade() -> None:
     op.create_index("ix_products_name", "products", [sa.text("lower(name)")])
     op.create_index("ix_products_price", "products", ["price"])
     op.create_index("ix_products_created_at", "products", ["created_at", "id"])
-    for statement in TABLE_SQL.split(";"):
-        if statement.strip():
-            op.execute(statement)
 
 
 def downgrade() -> None:
-    op.drop_table("pso_outbox")
     op.drop_table("products")

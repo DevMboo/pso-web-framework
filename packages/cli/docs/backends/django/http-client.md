@@ -29,7 +29,19 @@ PSO_UPSTREAM_ORDERS_TLS_CA_FILE=/run/pso/tls/ca.crt
 
 The settings are validated at start-up with the rest of the PSO environment. A value that is not `host:port`, or a `_RETRY_*` variable for an upstream that is not declared, stops the service with a message naming the variable.
 
-In development, put the variables in `services/<name>/.env`. The generated container topology writes `PSO_UPSTREAM_*` for the orchestrator only, and `pso.infra.json` refuses them in a service's `environment` (`PSO_INFRA_ENV_RESERVED`), so a service that calls another one gets them from the platform it is deployed on.
+In development, put the variables in `services/<name>/.env`.
+
+In a container, declare the services this one calls in `pso.infra.json`. The infrastructure engine then writes `PSO_UPSTREAM_<NAME>`, `_PREFIX`, `_TLS=true` and `_TLS_CA_FILE` into the service's container, plus `_TLS_CERT_FILE` and `_TLS_KEY_FILE` with a client certificate of its own (`billing-client`) when the target requires mutual TLS:
+
+```json title="pso.infra.json (excerpt)"
+{
+  "services": {
+    "billing": { "calls": ["catalog"] }
+  }
+}
+```
+
+`pso infra:plan` refuses a name that is not a service of the workspace, the service itself, or the orchestrator (`PSO_INFRA_CALLS`). The address, prefix and TLS variables stay reserved in `environment` (`PSO_INFRA_ENV_RESERVED`). How the service calls the upstream stays yours: `_AUTH`, `_AUTH_SCOPE`, `_AUTH_AUDIENCE`, `_AUTH_RESOURCE`, `_RETRY_*` and `_CIRCUIT_*` may be set there.
 
 ## Generate a typed client
 

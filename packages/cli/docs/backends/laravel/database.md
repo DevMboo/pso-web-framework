@@ -57,11 +57,10 @@ The kit adds a third one from inside the package, `create_pso_outbox_table`, whi
 
 **Who runs them.** The production image runs `php artisan migrate --force` before it starts the server. Laravel migrations are idempotent, and the image applies only what is missing. In development nothing runs them for you: run `php artisan migrate` in `services/billing` once the database is up, and again after you add a migration.
 
-**Adding one.** Use Laravel's own generator, then write the schema:
+**Adding one.** `pso make:migration` writes an empty migration with Laravel's file name (`database/migrations/<yyyy_mm_dd_hhmmss>_<name>.php`); then write the schema. It needs no PHP on the machine. `--dry-run` shows the file without writing it. With PHP installed, `php artisan make:migration create_invoices_table` in `services/billing` does the same:
 
 ```bash
-cd services/billing
-php artisan make:migration create_invoices_table
+pso make:migration create-invoices-table --service billing
 ```
 
 ```php title="database/migrations/2026_12_20_093000_create_invoices_table.php"
@@ -91,7 +90,7 @@ return new class () extends Migration {
 };
 ```
 
-`pso make:entity invoice --service billing` writes the matching Eloquent model in `app/Models/Invoice.php` (UUID keys, `$fillable` to complete). In this version `pso make:migration` does not produce a Laravel migration: it writes a Flyway SQL file under `src/main/resources/db/migration/`, which Laravel never reads. Use `php artisan make:migration` for Laravel services.
+`pso make:entity invoice --service billing` writes the matching Eloquent model in `app/Models/Invoice.php` (UUID keys, `$fillable` to complete).
 
 ## The development database
 
@@ -157,5 +156,4 @@ The design choices are worth keeping when you add your own resources:
 | `/health/ready` is `503` with `database` `DOWN` | PostgreSQL is not running or `PSO_DB_*` points elsewhere; start it with `--with-dependencies` |
 | `relation "products" does not exist` (a `500` problem) | migrations were not run in development: `php artisan migrate` |
 | a migration was edited and nothing changed | applied migrations never run again; add a new one |
-| a `.sql` file appeared under `src/main/resources` | `pso make:migration` was used on a Laravel service; delete it and use `php artisan make:migration` |
 | `PSO_DB_PASSWORD` in a compose file | secrets belong in mounted files (`PSO_SECRET_FILES`); see [secrets](/security/secrets) |

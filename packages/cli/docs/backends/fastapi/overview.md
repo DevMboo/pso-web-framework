@@ -50,11 +50,13 @@ billing/
     env.py  # generated: Alembic on the PSO database settings
     script.py.mako  # generated
     versions/
-      0001_create_products.py  # generated: products and the pso_outbox table
+      0001_create_pso_outbox.py  # generated: the pso_outbox table (every template)
+      0002_create_products.py  # generated: the products table
   dispatch/
     billing.events.json  # generated: the Dispatch event contracts, empty at first
   tests/
     conftest.py  # generated: environment, test identity provider, SQLite session
+    test_health.py  # generated: the service starts and answers through the PSO pipeline
     test_products.py  # generated: the API through the real pipeline
     test_product_schema.py  # generated: unit tests of the request rules
   .pso/
@@ -143,16 +145,16 @@ The service owns its endpoints under its prefix and checks every token itself. T
 
 ```text evidence="expected"
 [pso] billing: development identity: PSO_JWT_ALGORITHMS, PSO_JWT_AUDIENCE, PSO_JWT_ISSUER, PSO_JWT_JWKS_URI
+[pso] billing: no database configured (PSO_DB_HOST is not set): its data endpoints fail until one is. Start the workspace's PostgreSQL with `pso dev --with-dependencies`, or set PSO_DB_HOST, PSO_DB_PORT, PSO_DB_NAME, PSO_DB_USER and PSO_DB_PASSWORD in the service's .env
 [billing] INFO:     Uvicorn running on http://0.0.0.0:8081 (Press CTRL+C to quit)
-[billing] {"ts": "...", "level": "info", "logger": "pso", "message": "service started", "service": "billing", "prefix": "/", "tls": false, "dispatch": "disabled"}
+[billing] {"ts": "...", "level": "info", "logger": "pso", "message": "service started", "service": "billing", "prefix": "/billing", "tls": false, "dispatch": "disabled"}
 Ready:
   billing            http://127.0.0.1:8081      READY/UP
 ```
 
 ## Limits and what goes wrong
 
-- **`--template empty` does not produce a runnable service in this version.** The template still imports the products router and schema that the empty variant leaves out, so `pso test` reports `PSO_TEST_COMPILATION_FAILED`. Keep the CRUD template and delete what you do not need.
-- **No database at level 0.** Without `pso.infra.json`, `pso dev` gives the service no `PSO_DB_*` settings, so every products request answers `500` and the log names `pso_sessions`. Use `--with-dependencies` ([Database](/backends/fastapi/database)).
-- **No prefix at level 0.** The log line above shows `"prefix": "/"`: without `pso.infra.json`, `pso dev` does not set `PSO_SERVICE_PREFIX`, so routes answer at `/products` instead of `/billing/products`. Set `PSO_SERVICE_PREFIX=/billing` in `services/billing/.env` to match the workspace declaration.
+- **`--template empty`** leaves out the product router, schema, model, service, the `0002` revision and their tests; `app/main.py` and `migrations/env.py` do not mention them. The service starts, keeps the `pso_outbox` revision, and `pso test` runs `test_health.py`.
+- **No database at level 0.** Without `pso.infra.json`, `pso dev` gives the service no `PSO_DB_*` settings (it says so at start, as above), so every products request answers `500` and the log names `pso_sessions`. Use `--with-dependencies` ([Database](/backends/fastapi/database)). The name and the prefix come from the workspace in every mode.
 - A route without `require(...)`, `principal` or `public` stops the application at start-up. This is deliberate ([Security](/backends/fastapi/security)).
 - What no runtime of this version generates is listed in [Runtimes: limits](/microservices/runtimes#limits-and-what-is-not-supported).

@@ -70,7 +70,7 @@ export const isServiceName = (s: string): boolean => /^[a-z][a-z0-9]*(-[a-z0-9]+
  *  - the declaration names its publisher (`from`): only that service;
  *  - the envelope names this service itself: only an event this service publishes (`publish` is not false);
  *  - otherwise: any service whose signature verified (the rule before `from` existed).
- * The same rules in every runtime: support/fixtures/contracts/dispatch/producers.json.
+ * Every runtime applies the same rules; a shared conformance table checks them all.
  */
 export function producerAllowed(self: string, decl: { publish?: boolean; from?: string }, claimedSource: string): boolean {
   if (decl.from !== undefined) return claimedSource === decl.from;

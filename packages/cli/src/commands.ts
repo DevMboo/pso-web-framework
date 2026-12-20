@@ -205,7 +205,7 @@ async function createProjectIn(ctx: Ctx, role: "orchestrator" | "service"): Prom
     const integ = integrationOf(runtime as Parameters<typeof integrationOf>[0]);
     const input = { name, port, prefix: prefix === "/" ? "" : prefix, dbname, crud: template === "crud" };
     const isCrud = integ.crudFiles(input);
-    Object.assign(files, renderTemplate(integ.template, integ.vars(input), (rel) => template !== "crud" && isCrud(rel)));
+    Object.assign(files, renderTemplate(integ.template, integ.vars(input), (rel) => template !== "crud" && isCrud(rel), { crud: template === "crud" }));
   } else if (role === "orchestrator") {
     const vars = { name, port, prefix, psoVersion: psoJavaVersion(), springDb, dbProvider: "none", pkg, pkgpath: pkg.split(".").join("/"), firstService: firstService ?? "none", dbDeps, dbTestDeps, dbDevProfile, dbname, crudSection: "", ...frameworkSpecs() };
     if (legacy) Object.assign(files, renderTemplate("orchestrator", vars));

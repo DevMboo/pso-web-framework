@@ -84,11 +84,12 @@ src/Billing/
   dispatch/billing.events.json   # Dispatch event declarations (empty)
 tests/Billing.Tests/
   Billing.Tests.csproj
+  HealthTests.cs                 # the service starts and answers through the PSO pipeline
   ProductContractTests.cs        # unit tests of the response mapping
   ProductsApiTests.cs            # the API through the real pipeline, on SQLite
 ```
 
-The `src/Billing` project is a working reference CRUD for products. It exposes the same API as the Spring Boot, Laravel, FastAPI and Django templates, with the same scopes and the same problem responses. [Backend runtimes](/microservices/runtimes#the-same-endpoint-in-each-runtime) compares it with the other runtimes, and [Database](/backends/dotnet/database) walks through its layers.
+The `src/Billing` project is a working reference CRUD for products. It exposes the same API as the Spring Boot, Laravel, FastAPI and Django templates, with the same scopes and the same problem responses. [Backend runtimes](/microservices/runtimes#the-same-endpoint-in-each-runtime) compares it with the other runtimes, and [Database](/backends/dotnet/database) walks through its layers. `--template empty` leaves the product files and `Data/Migrations/` out, and the shared files (`Program.cs`, the `DbContext`) do not mention products: the service builds and `pso test` runs `HealthTests.cs`.
 
 ## Program.cs
 
@@ -161,10 +162,10 @@ Each command uses the installed .NET SDK when it is 10.0.100 or later, and other
 
 `pso dev --docker` builds the image from the generated `Dockerfile` and starts the service next to its PostgreSQL. It runs over TLS, with the certificates and environment the infrastructure engine wrote for the local environment. Run `pso infra:init` and `pso infra:apply` once first ([development environment](/devops/development-environment)). The image runs as the non-root user of the official .NET image. `pso docker:build` and `pso docker:up` are the same steps without following the logs.
 
-Without `--docker`, `pso dev` starts the service as a local process with `dotnet watch run --non-interactive`, so code changes reload. Keep these points in mind:
+Without `--docker`, `pso dev` starts the service as a local process with `dotnet watch run --project src/Billing --non-interactive`, so code changes reload. Keep these points in mind:
 
-- `pso dev` does not start a database for a .NET service. Add `--with-dependencies` (which needs `pso.infra.json`): it starts the service's PostgreSQL container and passes the `PSO_DB_*` variables, `PSO_SERVICE_NAME` and `PSO_SERVICE_PREFIX` from `.infra/env/<env>/billing.env`.
-- Without an infrastructure contract, `pso dev` gives the service the workspace's development identity (`PSO_JWT_*`), but no prefix and no database settings.
+- `pso dev` gives the service `PSO_SERVICE_NAME` and `PSO_SERVICE_PREFIX` from `pso.workspace.json`, and the workspace's development identity (`PSO_JWT_*`), with or without `pso.infra.json`. A `.env` file cannot replace the name or the prefix.
+- `pso dev` does not start a database for a .NET service. Without `PSO_DB_HOST` it says so when the service starts. Add `--with-dependencies` (which needs `pso.infra.json`): it starts the service's PostgreSQL container and passes the `PSO_DB_*` variables from `.infra/env/<env>/billing.env`. Or set the `PSO_DB_*` variables in `services/billing/.env.development` for a PostgreSQL of your own.
 
 ## How it fits the workspace
 
@@ -177,13 +178,12 @@ The service also takes part in the shared tooling. `pso validate` and `pso dispa
 | Symptom | Cause and fix |
 |---|---|
 | `invalid PSO configuration:` and a list at start-up | a `PSO_*` variable is missing or wrong; each line names the variable ([Configuration](/backends/dotnet/configuration#start-up-validation)) |
-| `Could not find a MSBuild project file` from `pso dev` | the local-process start runs `dotnet watch run` in the service folder, which holds the solution, not the project. Run the service with `pso dev --docker`. With a .NET SDK installed, you can instead give the service its own command in `pso.workspace.json` (example below) |
-| every endpoint answers `404` under `/billing/...` but works at `/products` | `PSO_SERVICE_PREFIX` is not set for this process; set it, or start with `--with-dependencies` / `--docker` so the infrastructure environment provides it |
+| every endpoint answers `404` under `/billing/...` but works at `/products` | the process was started outside PSO without `PSO_SERVICE_PREFIX`; `pso dev` sets it from the workspace |
 | a locked restore fails (CI, image build) after you added a package | `packages.lock.json` no longer matches the project: run `dotnet restore --force-evaluate` (what PSO runs to lock) and commit the lock file |
 | `the lock file could not be updated` after creating the service | neither the .NET SDK nor Docker was available; `pso doctor` shows what is missing |
 | `Failed to connect to 127.0.0.1:5432` and exit code 134 | the service applies its migrations at start-up and no PostgreSQL answered ([Database](/backends/dotnet/database#a-database-for-development)) |
 
-A service-specific development command replaces the generated one, and `pso dev` runs it as given, with the installed SDK rather than the toolchain image. Pointing `dotnet watch` at the project makes the local start work:
+A service-specific development command replaces the generated one, and `pso dev` runs it as given, with the installed SDK rather than the toolchain image. For example, to pass your own options to `dotnet watch`:
 
 ```json title="pso.workspace.json (the billing entry, excerpt)"
 {

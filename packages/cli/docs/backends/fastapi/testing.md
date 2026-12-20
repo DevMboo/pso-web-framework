@@ -24,6 +24,7 @@ pythonpath = ["."]
 | File | What it tests |
 |---|---|
 | `tests/conftest.py` | no test: sets the PSO environment, creates a test identity provider and a `client` fixture on SQLite |
+| `tests/test_health.py` | every template: `/health/live` answers, and an anonymous request is refused with a `401` problem |
 | `tests/test_products.py` | the products API through the whole pipeline: security, validation, problems, the CRUD lifecycle |
 | `tests/test_product_schema.py` | the request rules of `ProductRequest`, without HTTP or a database |
 
@@ -158,6 +159,7 @@ Runtime:  FastAPI (pytest)
 Category: Unit
 Runner:   pytest
 
+PASS  tests.test_health              2/2
 PASS  tests.test_product_problems    1/1
 PASS  tests.test_product_schema      6/6
 PASS  tests.test_products            2/2

@@ -95,15 +95,13 @@ There are no profiles as in Spring Boot. `PSO_ENV` is the only switch, and every
 | Where the service runs | Its environment |
 |---|---|
 | a container (`pso dev --docker`, `pso docker:up`) | the generated compose file: `PSO_SERVICE_NAME`, `PSO_SERVICE_PREFIX`, `PORT`, `PSO_TLS_*`, `PSO_DB_*`, and secrets mounted under `/run/secrets` with `PSO_SECRET_FILES` |
-| a local process (`pso dev`) | `<workspace>/.env.<env>`, then `services/billing/.env` and `.env.<env>`, then the shell, then `PORT` and `HOST` from the workspace; with `--with-dependencies`, `.infra/env/<env>/billing.env` fills in what is still missing |
+| a local process (`pso dev`) | `<workspace>/.env.<env>`, then `services/billing/.env` and `.env.<env>`, then the shell, then `PORT`, `HOST`, `PSO_SERVICE_NAME` and `PSO_SERVICE_PREFIX` from the workspace; with `--with-dependencies`, `.infra/env/<env>/billing.env` fills in what is still missing |
 | `dotnet run` by hand | only what you export yourself |
 | tests | what the test sets: the generated `ProductsApiTests` sets the variables before the host starts ([Testing](/backends/dotnet/testing)) |
 
-`dotnet run` doesn't read `.env` files, but `pso dev` does. A development file that `pso dev` passes to the local process, pointing at your own PostgreSQL, might look like this. Keep it out of version control; the generated `.dockerignore` already keeps `.env*` out of images:
+`dotnet run` doesn't read `.env` files, but `pso dev` does. A development file that `pso dev` passes to the local process, pointing at your own PostgreSQL, might look like this. Keep it out of version control; the generated `.dockerignore` already keeps `.env*` out of images. The name and the prefix come from the workspace, so the file holds only the rest:
 
 ```bash title="services/billing/.env.development (yours, not committed)"
-PSO_SERVICE_NAME=billing
-PSO_SERVICE_PREFIX=/billing
 PSO_DB_HOST=127.0.0.1
 PSO_DB_USER=billing
 PSO_DB_PASSWORD=change-me-locally

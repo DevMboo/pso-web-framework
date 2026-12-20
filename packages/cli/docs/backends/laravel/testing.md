@@ -13,6 +13,7 @@ The important design choice is that tests exercise the **real** security code. `
 
 ```tree title="services/billing/tests"
 TestCase.php                    # generated: Laravel's base test case
+Feature/HealthTest.php          # generated, every template: the service starts and answers
 Feature/ProductApiTest.php      # generated: CRUD, security and validation over HTTP
 Unit/ProductRulesTest.php       # generated: ProductRequest's rules with Laravel's validator
 ```

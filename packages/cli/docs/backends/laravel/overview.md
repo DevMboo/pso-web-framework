@@ -88,12 +88,13 @@ routes/
   console.php
 storage/
 tests/
+  Feature/HealthTest.php                         # generated: the service starts and answers
   Feature/ProductApiTest.php                     # generated: HTTP tests
   TestCase.php
   Unit/ProductRulesTest.php                      # generated: validation rules
 ```
 
-The product files are the reference CRUD API that every PSO runtime generates, so a new service answers real requests on day one ([database](/backends/laravel/database) walks through it). `--template empty` leaves them out for a service that starts from nothing.
+The product files are the reference CRUD API that every PSO runtime generates, so a new service answers real requests on day one ([database](/backends/laravel/database) walks through it). `--template empty` leaves them out for a service that starts from nothing: `routes/api.php` then holds no routes, and `pso test` runs `HealthTest.php`.
 
 ## Where your code goes
 
@@ -152,8 +153,7 @@ The orchestrator forwards a request for `/billing/...` to the service without to
 
 ## Limits and common mistakes
 
-- **No `pso.infra.json`, no prefix.** Without an infrastructure contract, `pso dev` gives the service only `PORT`, `HOST` and the development identity. `PSO_SERVICE_PREFIX` is not set, so the routes answer at `/products` instead of `/billing/products`. Run `pso infra:init` and `pso infra:apply` (the environment file then supplies the prefix and the database), or set the variables in `services/billing/.env` ([configuration](/backends/laravel/configuration#development-values)).
-- **`--template empty` leftovers.** In this version the empty template still leaves the product routes in `routes/api.php` and `tests/Unit/ProductRulesTest.php`, which refer to the removed product classes. Delete both before the first build.
+- **No `pso.infra.json`, no database.** Without an infrastructure contract, `pso dev` gives the service `PORT`, `HOST`, its name and prefix from the workspace and the development identity, but no `PSO_DB_*`; it says so when the service starts. Run `pso infra:init` and `pso infra:apply` and start with `--with-dependencies`, or set the variables in `services/billing/.env` ([configuration](/backends/laravel/configuration#development-values)).
 - **`artisan serve` in a container.** It is a single-process development server without TLS. Images use `pso:serve`.
 - **Business logic in controllers.** Keep controllers thin and put rules in `app/Services`, as the reference CRUD does. Tests of the rules then need no HTTP.
 - Other PHP frameworks (Symfony, Slim) are not generated. See [what is not supported](/microservices/runtimes#limits-and-what-is-not-supported).

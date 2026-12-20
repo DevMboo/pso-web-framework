@@ -365,6 +365,19 @@ export function renderCompose(t: Topology, c: InfraContract, mode: "stack" | "de
         if (s.mtls) Object.assign(env, { PSO_TLS_CLIENT_CA_FILE: `${CONTAINER_TLS}/ca.crt`, PSO_TLS_CLIENT_AUTH: "require" });
         if (s.db) Object.assign(env, { PSO_DB_HOST: `${s.name}-db`, PSO_DB_PORT: "5432", PSO_DB_NAME: dbName(s.name), PSO_DB_USER: dbName(s.name) });
       }
+      // the services this one calls directly (pso.infra.json services.<name>.calls): the same upstream contract the orchestrator receives,
+      // with this service's own client identity for a mutual-TLS target
+      if (!isOrch && s.calls.length) {
+        for (const n of s.calls) {
+          const u = t.services.find((x) => x.name === n)!;
+          env[`PSO_UPSTREAM_${up(u.name)}`] = `${u.name}:${u.port}`;
+          if (u.prefix) env[`PSO_UPSTREAM_${up(u.name)}_PREFIX`] = u.prefix;
+          env[`PSO_UPSTREAM_${up(u.name)}_TLS`] = "true";
+          env[`PSO_UPSTREAM_${up(u.name)}_TLS_CA_FILE`] = `${CONTAINER_TLS}/ca.crt`;
+          if (u.mtls) { env[`PSO_UPSTREAM_${up(u.name)}_TLS_CERT_FILE`] = `${CONTAINER_CLIENT_TLS}/tls.crt`; env[`PSO_UPSTREAM_${up(u.name)}_TLS_KEY_FILE`] = `${CONTAINER_CLIENT_TLS}/tls.key`; }
+        }
+        if (s.calls.some((n) => t.services.find((x) => x.name === n)?.mtls)) vols.push(`${tlsSourceDir(t, `${s.name}-client`)}:${CONTAINER_CLIENT_TLS}:ro`);
+      }
       const sec = secretsOf(t, c, s);
       for (const x of sec) addSecret(x.name);
       // Spring reads the mounted secret files as configuration properties (configtree): the value never becomes an environment variable.

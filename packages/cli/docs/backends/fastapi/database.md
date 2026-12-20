@@ -59,21 +59,24 @@ The layers have one job each. `app/routers/products.py` declares access and HTTP
 
 ## Migrations
 
-Alembic owns the schema. `migrations/env.py` connects with the same `PSO_DB_*` settings as the application, and the first revision creates the `products` table and PSO's `pso_outbox` table (from `pso.outbox.TABLE_SQL`), so the [transactional outbox](/backends/fastapi/dispatch#the-transactional-outbox) works without a further step. The CHECK constraints and the `lower(name)` index are PostgreSQL DDL, which is why they live in the migration and not in the model.
+Alembic owns the schema. `migrations/env.py` connects with the same `PSO_DB_*` settings as the application. The first revision, `0001_create_pso_outbox.py`, creates PSO's `pso_outbox` table (from `pso.outbox.TABLE_SQL`) in every template, so the [transactional outbox](/backends/fastapi/dispatch#the-transactional-outbox) works without a further step. The second, `0002_create_products.py`, creates the `products` table of the reference CRUD (not generated with `--template empty`). The CHECK constraints and the `lower(name)` index are PostgreSQL DDL, which is why they live in the migration and not in the model.
 
-To add a table, write the model and a new revision. Create the revision with Alembic itself:
+To add a table, write the model and a new revision. `pso make:migration` creates the revision with Alembic, with `uv` on your machine or in the pinned image:
+
+```bash
+pso make:migration create-invoices --service billing
+```
+
+It runs `uv run alembic revision -m "create invoices" --rev-id=<yyyymmddhhmmss>` in `services/billing` and reports the new file under `migrations/versions/`. The revision is empty (not `--autogenerate`): you write the schema. `--dry-run` prints the command and writes nothing. To choose the revision id yourself, run Alembic directly:
 
 ```bash
 cd services/billing
-uv run alembic revision -m "create invoices" --rev-id 0002
+uv run alembic revision -m "create invoices" --rev-id 0003
 ```
-
-> [!WARNING]
-> Do not use `pso make:migration` for a FastAPI service in this version: it writes a Flyway SQL file under `src/main/resources/db/migration/`, which Alembic never reads.
 
 Fill in the generated file. A revision is append-only: once applied anywhere, it is never edited; the next change is the next revision.
 
-```python title="migrations/versions/0002_create_invoices.py (completed by you)"
+```python title="migrations/versions/0003_create_invoices.py (completed by you)"
 def upgrade() -> None:
     op.create_table(
         "invoices",
@@ -103,7 +106,7 @@ from app.db import Base
 
 
 class Invoice(Base):
-    """The table comes from migrations/versions/0002_create_invoices.py."""
+    """The table comes from migrations/versions/0003_create_invoices.py."""
 
     __tablename__ = "invoices"
 
@@ -117,11 +120,11 @@ class Invoice(Base):
 Review the SQL before it reaches a database. Offline mode needs no server, only `PSO_DB_USER` so the settings describe a database:
 
 ```bash
-PSO_DB_USER=billing uv run alembic upgrade 0001:0002 --sql
+PSO_DB_USER=billing uv run alembic upgrade 0002:0003 --sql
 ```
 
 ```text evidence="expected"
--- Running upgrade 0001 -> 0002
+-- Running upgrade 0002 -> 0003
 
 CREATE TABLE invoices (
     id UUID NOT NULL,

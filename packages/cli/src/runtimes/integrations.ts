@@ -31,7 +31,7 @@ export interface RuntimeIntegration {
   build: string[][];
   test: string[][];
   /** the development server (with reload), on `port` */
-  dev(port: number): string[];
+  dev(port: number, projectDir: string): string[];
   /** a Dispatch worker process, for the frameworks whose web workers do not hold a broker connection */
   worker?: string[];
   /** where `pso make:migration <name>` puts its file, or the command that creates it */
@@ -51,12 +51,13 @@ export const INTEGRATIONS: Readonly<Record<NativeRuntime, RuntimeIntegration>> =
   dotnet: {
     runtime: "dotnet", label: "ASP.NET Core (.NET 10 LTS)", ecosystem: "nuget", template: "service-dotnet",
     vars: (i) => ({ name: i.name, Name: pascal(i.name), port: i.port, prefix: i.prefix, dbname: i.dbname, psoVersion: PSO_SDK_VERSION }),
-    crudFiles: () => (rel) => /Controllers\/ProductsController\.cs$|Contracts\/ProductContracts\.cs$|Domain\/Product\.cs$|Services\/ProductService\.cs$|ProductsApiTests\.cs$|Data\/Migrations\//.test(rel),
+    crudFiles: () => (rel) => /Controllers\/ProductsController\.cs$|Contracts\/ProductContracts\.cs$|Domain\/Product\.cs$|Services\/ProductService\.cs$|ProductsApiTests\.cs$|ProductContractTests\.cs$|Data\/Migrations\//.test(rel),
     lock: [["dotnet", "restore", "--force-evaluate"]],
     install: [["dotnet", "tool", "restore"], ["dotnet", "restore"]],
     build: [["dotnet", "build", "-c", "Release", "--no-restore", "-nologo", "-v", "q"]],
     test: [["dotnet", "test", "-c", "Release"]],
-    dev: () => ["dotnet", "watch", "run", "--non-interactive"],
+    // the service root holds the solution: `dotnet watch run` needs the web project itself
+    dev: (_port, dir) => ["dotnet", "watch", "run", "--project", `src/${readdirProject(dir)}`, "--non-interactive"],
     migration: (dir, name) => {
       const project = readdirProject(dir);
       return { argv: ["dotnet", "ef", "migrations", "add", pascal(name), "--project", `src/${project}`, "--output-dir", "Data/Migrations"] };
@@ -67,7 +68,7 @@ export const INTEGRATIONS: Readonly<Record<NativeRuntime, RuntimeIntegration>> =
   laravel: {
     runtime: "laravel", label: "Laravel 13 (PHP 8.4)", ecosystem: "composer", template: "service-laravel",
     vars: (i) => ({ name: i.name, port: i.port, prefix: i.prefix, dbname: i.dbname, psoVersion: PSO_SDK_VERSION }),
-    crudFiles: () => (rel) => /ProductController\.php$|ProductRequest\.php$|ProductResource\.php$|Models\/Product\.php$|ProductService\.php$|create_products_table\.php$|ProductApiTest\.php$/.test(rel),
+    crudFiles: () => (rel) => /ProductController\.php$|ProductRequest\.php$|ProductResource\.php$|Models\/Product\.php$|ProductService\.php$|create_products_table\.php$|ProductApiTest\.php$|ProductRulesTest\.php$/.test(rel),
     lock: [["composer", "update", "--no-install", "--no-interaction", "--no-progress", "--no-scripts"]],
     install: [["composer", "install", "--no-interaction", "--no-progress"]],
     build: [["composer", "install", "--no-dev", "--dry-run", "--no-interaction"], ["php", "artisan", "route:list", "--json"]],
@@ -81,7 +82,7 @@ export const INTEGRATIONS: Readonly<Record<NativeRuntime, RuntimeIntegration>> =
   fastapi: {
     runtime: "fastapi", label: "FastAPI (Python 3.13)", ecosystem: "python", template: "service-fastapi",
     vars: (i) => ({ name: i.name, port: i.port, prefix: i.prefix, dbname: i.dbname, psoVersion: PSO_SDK_VERSION }),
-    crudFiles: () => (rel) => /routers\/products\.py$|schemas\/product\.py$|models\/product\.py$|services\/product_service\.py$|0001_create_products\.py$|test_products\.py$/.test(rel),
+    crudFiles: () => (rel) => /routers\/products\.py$|schemas\/product\.py$|models\/product\.py$|services\/product_service\.py$|0002_create_products\.py$|test_products\.py$|test_product_schema\.py$/.test(rel),
     lock: [["uv", "lock"]],
     install: [["uv", "sync", "--locked"]],
     build: [["uv", "sync", "--locked"], ["uv", "run", "python", "-m", "compileall", "-q", "app"]],

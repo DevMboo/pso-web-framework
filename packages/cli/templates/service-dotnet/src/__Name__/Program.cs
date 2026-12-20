@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Pso;
 using Pso.EntityFrameworkCore;
 using {{Name}}.Data;
-using {{Name}}.Services;
+using {{Name}}.Services; // pso:crud
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,7 +13,7 @@ var pso = builder.AddPso();
 
 builder.Services.AddDbContext<{{Name}}DbContext>(o => o.UseNpgsql(pso.Settings.Database.ConnectionString));
 pso.AddPsoDatabase<{{Name}}DbContext>();
-builder.Services.AddScoped<ProductService>();
+builder.Services.AddScoped<ProductService>(); // pso:crud
 builder.Services.AddControllers();
 
 var app = builder.Build();

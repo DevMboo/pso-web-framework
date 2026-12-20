@@ -12,7 +12,7 @@ COPY .pso/vendor/python .pso/vendor/python
 RUN uv sync --locked --no-dev --no-install-project
 COPY manage.py ./
 COPY config config
-COPY products products
+COPY products products # pso:crud
 COPY dispatch dispatch
 
 FROM python:3.13.18-slim-trixie

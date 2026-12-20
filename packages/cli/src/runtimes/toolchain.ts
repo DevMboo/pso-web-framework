@@ -45,7 +45,8 @@ export const TOOLCHAINS: Readonly<Record<Exclude<BackendRuntime, "spring-boot">,
     runtime: "dotnet",
     tools: [{ bin: "dotnet", versionArgs: ["--version"], parse: /(\d+\.\d+\.\d+)/, min: "10.0.100", role: ".NET SDK (build, test, EF Core migrations)", install: "https://dotnet.microsoft.com/download/dotnet/10.0" }],
     image: { ref: "mcr.microsoft.com/dotnet/sdk:10.0.404-noble" },
-    caches: [{ volume: "pso-toolchain-nuget", target: "/root/.nuget/packages" }],
+    // the tool resolver cache too: `dotnet tool restore` and the tool (dotnet ef) run in separate containers
+    caches: [{ volume: "pso-toolchain-nuget", target: "/root/.nuget/packages" }, { volume: "pso-toolchain-dotnet-tools", target: "/root/.dotnet/toolResolverCache" }],
   },
   laravel: {
     runtime: "laravel",

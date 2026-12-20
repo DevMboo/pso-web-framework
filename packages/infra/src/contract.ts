@@ -83,6 +83,12 @@ export interface FrontendInfraDecl {
 export interface ServiceInfraDecl {
   /** the orchestrator must present a client certificate to this service (mutual TLS) */
   mtls?: boolean;
+  /**
+   * Services this one calls directly (not through the orchestrator). PSO gives it PSO_UPSTREAM_<NAME> for each, with the prefix, TLS
+   * and, when the target requires mutual TLS, a client certificate of its own. ASP.NET Core, Laravel, FastAPI and Django read these;
+   * a Spring service declares its destinations in application.yml (pso.http.services).
+   */
+  calls?: string[];
   resources?: ResourceLimits;
   /** names of declared secrets this service receives as files */
   secrets?: string[];
@@ -161,7 +167,7 @@ export const DEFAULT_IMAGES = { nginx: "nginx:1.27-alpine", postgres: "postgres:
  * so a typo in the contract can never switch off TLS or replace the identity provider. With `authentication: "application"` the identity
  * variables (PSO_JWT_*, PSO_SECURITY_JWT_*) belong to the application and may be set.
  */
-export const MANAGED_VARIABLES = /^(PORT|HOST|PSO_ENV|PSO_SERVICE|PSO_WORKSPACE|PSO_UPSTREAM_.*|PSO_HTTP_TLS_.*|PSO_SHUTDOWN_GRACE_MS|SERVER_SSL_.*|SPRING_CONFIG_IMPORT|SPRING_PROFILES_ACTIVE|DB_URL|DB_USER|DB_PASSWORD|PSO_SECRET_FILES|PSO_SECRETS_DIR|NODE_EXTRA_CA_CERTS)$/;
+export const MANAGED_VARIABLES = /^(PORT|HOST|PSO_ENV|PSO_SERVICE|PSO_WORKSPACE|PSO_UPSTREAM_(?![A-Z0-9_]+_(AUTH|AUTH_SCOPE|AUTH_AUDIENCE|AUTH_RESOURCE|RETRY_[A-Z_]+|CIRCUIT_[A-Z_]+)$).*|PSO_HTTP_TLS_.*|PSO_SHUTDOWN_GRACE_MS|SERVER_SSL_.*|SPRING_CONFIG_IMPORT|SPRING_PROFILES_ACTIVE|DB_URL|DB_USER|DB_PASSWORD|PSO_SECRET_FILES|PSO_SECRETS_DIR|NODE_EXTRA_CA_CERTS)$/;
 export const IDENTITY_VARIABLES = /^PSO_(JWT|SECURITY_JWT)_[A-Z0-9_]+$/;
 /** a variable name that announces a credential: its value must be a secret:// reference, never plain text in the contract */
 export const CREDENTIAL_NAME = /(PASSWORD|PASSWD|SECRET|TOKEN|PRIVATE_KEY|API_KEY|CREDENTIAL|SIGNING_KEY|TRUST_KEY)/;
@@ -293,6 +299,7 @@ export function validateContract(raw: unknown): ContractIssue[] {
   if (isObj(raw["services"])) for (const [n, s] of Object.entries(raw["services"])) {
     if (!isObj(s)) { err(`$.services.${n}`, "PSO_INFRA_SERVICE", "must be an object"); continue; }
     if (s["mtls"] !== undefined && typeof s["mtls"] !== "boolean") err(`$.services.${n}.mtls`, "PSO_INFRA_SERVICE", `"mtls" must be true or false`);
+    if (s["calls"] !== undefined && (!Array.isArray(s["calls"]) || !(s["calls"] as unknown[]).every((x) => typeof x === "string" && KEBAB.test(x)))) err(`$.services.${n}.calls`, "PSO_INFRA_CALLS", `"calls" must be a list of service names`);
     lim(`$.services.${n}.resources`, s["resources"]);
     if (s["secrets"] !== undefined && (!Array.isArray(s["secrets"]) || !(s["secrets"] as unknown[]).every((x) => typeof x === "string"))) err(`$.services.${n}.secrets`, "PSO_INFRA_SERVICE", `"secrets" must be a list of declared secret names`);
     serviceCommon(`$.services.${n}`, s, raw);

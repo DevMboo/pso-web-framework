@@ -11,6 +11,7 @@ A generated service comes with a test project, `tests/Billing.Tests`, that uses 
 
 ```tree title="services/billing/tests/Billing.Tests"
 Billing.Tests.csproj        # xunit.v3, Pso.Testing, Mvc.Testing, EF Core SQLite
+HealthTests.cs              # every template: the service starts; an anonymous request gets a 401 problem
 ProductContractTests.cs     # unit: the response mapping, no HTTP, no database
 ProductsApiTests.cs         # the API through the real pipeline, on SQLite in memory
 ```
@@ -31,12 +32,13 @@ Runtime:  ASP.NET Core (xUnit v3)
 Category: Unit
 Runner:   xunit.v3 (Microsoft.Testing.Platform) in mcr.microsoft.com/dotnet/sdk:10.0.404-noble
 
+PASS  Billing.Tests.HealthTests             2/2
 PASS  Billing.Tests.ProductContractTests    2/2
 PASS  Billing.Tests.ProductsApiTests        2/2
 
 Results:
-  Total:         4
-  Passed:        4
+  Total:         6
+  Passed:        6
   Failed:        0
   Skipped:       0
   Incomplete:    0

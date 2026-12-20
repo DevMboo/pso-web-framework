@@ -19,7 +19,19 @@ The client knows only the services declared in its environment. For a service na
 | `PSO_UPSTREAM_ORDERS_TLS_CERT_FILE` / `_TLS_KEY_FILE` | none | this service's client certificate, for an upstream that requires mutual TLS |
 | `PSO_UPSTREAM_ORDERS_PREFIX` | none | the upstream's endpoint prefix, prepended to every path (`/orders`) |
 
-A name that is not declared fails before any network I/O with `502` `PSO_UPSTREAM_UNKNOWN_SERVICE`. For a local process, put the declaration in `services/billing/.env`. In this version the infrastructure engine writes `PSO_UPSTREAM_*` variables for the orchestrator only, and `pso.infra.json` refuses them in a service's `environment` (they are managed names), so a container deployment where one FastAPI service calls another must supply them from its platform.
+A name that is not declared fails before any network I/O with `502` `PSO_UPSTREAM_UNKNOWN_SERVICE`. For a local process, put the declaration in `services/billing/.env`.
+
+In a container, declare the services this one calls in `pso.infra.json`. The infrastructure engine then writes `PSO_UPSTREAM_ORDERS`, `_PREFIX`, `_TLS=true` and `_TLS_CA_FILE` into the service's container, plus `_TLS_CERT_FILE` and `_TLS_KEY_FILE` with a client certificate of its own (`billing-client`) when the target requires mutual TLS:
+
+```json title="pso.infra.json (excerpt)"
+{
+  "services": {
+    "billing": { "calls": ["orders"] }
+  }
+}
+```
+
+`pso infra:plan` refuses a name that is not a service of the workspace, the service itself, or the orchestrator (`PSO_INFRA_CALLS`). The address, prefix and TLS variables stay reserved in `environment`. How the service calls the upstream stays yours: `PSO_UPSTREAM_ORDERS_AUTH`, `_AUTH_SCOPE`, `_AUTH_AUDIENCE`, `_AUTH_RESOURCE`, `_RETRY_*` and `_CIRCUIT_*` may be set there.
 
 ## Call with the service client
 

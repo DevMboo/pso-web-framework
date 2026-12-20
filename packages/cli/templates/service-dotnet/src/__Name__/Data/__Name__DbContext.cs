@@ -1,15 +1,16 @@
 using Microsoft.EntityFrameworkCore;
 using Pso.EntityFrameworkCore;
-using {{Name}}.Domain;
+using {{Name}}.Domain; // pso:crud
 
 namespace {{Name}}.Data;
 
 public sealed class {{Name}}DbContext(DbContextOptions<{{Name}}DbContext> options) : DbContext(options)
 {
-    public DbSet<Product> Products => Set<Product>();
+    public DbSet<Product> Products => Set<Product>(); // pso:crud
 
     protected override void OnModelCreating(ModelBuilder m)
     {
+        // pso:crud-begin
         m.Entity<Product>(e =>
         {
             e.ToTable("products");
@@ -36,6 +37,7 @@ public sealed class {{Name}}DbContext(DbContextOptions<{{Name}}DbContext> option
                 });
             }
         });
+        // pso:crud-end
         m.AddPsoOutbox(); // pso_outbox: events stored in the same transaction as the data (pso dispatch:outbox)
     }
 }

@@ -85,8 +85,8 @@ Each group has its own page with its variables:
 
 | Situation | Source |
 |---|---|
-| `pso dev`, workspace without `pso.infra.json` | `services/billing/.env`, `.env.<PSO_ENV>`, the workspace's `.env.<PSO_ENV>`, then the shell; the development identity adds `PSO_JWT_*` |
-| `pso dev --with-dependencies` | the same, then `.infra/env/<env>/billing.env` fills what is still unset (`PSO_DB_*`, `PSO_SERVICE_PREFIX`, identity) |
+| `pso dev`, workspace without `pso.infra.json` | `services/billing/.env`, `.env.<PSO_ENV>`, the workspace's `.env.<PSO_ENV>`, then the shell; the workspace sets `PORT`, `HOST`, `PSO_SERVICE_NAME` and `PSO_SERVICE_PREFIX` (a file cannot replace them); the development identity adds `PSO_JWT_*` |
+| `pso dev --with-dependencies` | the same, then `.infra/env/<env>/billing.env` fills what is still unset (`PSO_DB_*`, identity) |
 | containers (`pso docker:up`, deployments) | the environment the infrastructure engine renders, secrets as mounted files |
 
 `pso dev:env --service billing` prints every variable the process receives with its source, never a value. Use it before you read code when a setting does not seem to apply.
@@ -118,7 +118,7 @@ Because this module imports `pso` from `app.main`, include it at the end of `app
 | Symptom | Cause and fix |
 |---|---|
 | `invalid PSO configuration:` at start-up | read every line: each names the variable to fix |
-| routes answer without the prefix | `PSO_SERVICE_PREFIX` is not set for this process (for example `pso dev` without `pso.infra.json`); set it in `services/billing/.env` |
+| routes answer without the prefix | the process was started outside PSO without `PSO_SERVICE_PREFIX`; `pso dev` sets it from the workspace |
 | a value in a project `.env` is ignored in a container | the files are a development mechanism; containers get their variables from the platform |
 | `413` for a normal request | the body is over `PSO_HTTP_MAX_BODY_BYTES`; raise it deliberately, per service |
 

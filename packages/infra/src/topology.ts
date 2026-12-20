@@ -39,6 +39,8 @@ export interface ResolvedService {
   port: number;
   prefix: string;
   mtls: boolean;
+  /** services this one calls directly (pso.infra.json services.<name>.calls), validated against the workspace */
+  calls: string[];
   db: boolean;
   dependsOn: string[];
   /** how other containers reach it (DNS name on the private network: never localhost) */
@@ -132,7 +134,7 @@ export function resolveTopology(ws: WorkspaceConfig, c: InfraContract, envName: 
     const own = c.services?.[s.name] ?? {}, here = decl.services?.[s.name] ?? {};
     const mtls = role === "service" && own.mtls === true;
     return {
-      name: s.name, runtime: s.runtime, role, port: s.port, prefix: servicePrefix(s), mtls, db: s.db === "postgres",
+      name: s.name, runtime: s.runtime, role, port: s.port, prefix: servicePrefix(s), mtls, calls: [...new Set(own.calls ?? [])].sort(), db: s.db === "postgres",
       dependsOn: s.dependsOn ?? [],
       // a container never reaches another one through localhost: it is the container's own loopback
       containerUrl: `https://${s.name}:${s.port}`,
@@ -220,6 +222,12 @@ export function resolveTopology(ws: WorkspaceConfig, c: InfraContract, envName: 
   for (const n of Object.keys(c.frontends ?? {})) if (!frontends.some((f) => f.name === n)) throw new InfraError(`pso.infra.json configures frontend "${n}", which is not a FEI of this workspace`, "PSO_INFRA_UNKNOWN_FRONTEND");
   for (const s of Object.values(c.services ?? {})) for (const sec of s.secrets ?? []) if (!c.secrets?.[sec]) throw new InfraError(`secret "${sec}" is used by a service but not declared in "secrets"`, "PSO_INFRA_UNKNOWN_SECRET");
   for (const n of Object.keys(decl.services ?? {})) if (!services.some((s) => s.name === n)) throw new InfraError(`environment "${envName}" configures service "${n}", which pso.workspace.json does not declare`, "PSO_INFRA_UNKNOWN_SERVICE");
+  for (const s of services) for (const n of s.calls) {
+    const target = services.find((x) => x.name === n);
+    if (!target) throw new InfraError(`service "${s.name}" calls unknown service "${n}" (pso.infra.json services.${s.name}.calls)`, "PSO_INFRA_CALLS");
+    if (n === s.name || target.role === "orchestrator") throw new InfraError(`service "${s.name}" cannot call "${n}" directly: ${n === s.name ? "it is the service itself" : "the orchestrator is reached through the edge"}`, "PSO_INFRA_CALLS");
+    if (s.role === "orchestrator") throw new InfraError(`the orchestrator "${s.name}" already receives every service as an upstream: remove its "calls"`, "PSO_INFRA_CALLS");
+  }
   for (const n of Object.keys(redisClients)) if (!services.some((s) => s.name === n)) throw new InfraError(`redis.clients names "${n}", which pso.workspace.json does not declare`, "PSO_INFRA_UNKNOWN_SERVICE");
   for (const s of services) {
     // the identity settings belong to whoever authenticates: with the application in charge they may be set as application variables

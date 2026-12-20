@@ -73,7 +73,7 @@ export function nativeDevCommand(s: { name: string; port: number; runtime: strin
   const integ = integrationOf(runtime);
   const tc = ensurePrepared({ flags: { toolchain: mode }, positionals: [], cwd: dir, print: () => undefined } as unknown as Ctx, dir, runtime);
   runSteps(tc, dir, integ.install, `installing the dependencies of ${s.name}`);
-  const argv = integ.dev(s.port);
+  const argv = integ.dev(s.port, dir);
   if (tc.mode === "native") return { argv, tc };
   const pass: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) if (v !== undefined && DEV_PASS.test(k)) pass[k] = v.replace(/\b(localhost|127\.0\.0\.1)\b/g, "host.docker.internal");

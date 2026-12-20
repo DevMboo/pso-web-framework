@@ -129,7 +129,7 @@ The values for each environment come from the platform, not from files in the pr
 
 | Symptom | Cause and fix |
 |---|---|
-| `ConfigurationError: ... PSO_SERVICE_NAME must be the kebab-case service name` | the variable is missing; `pso dev` does not set it for Django in a workspace without `pso.infra.json`: put it in `services/<name>/.env` |
+| `ConfigurationError: ... PSO_SERVICE_NAME must be the kebab-case service name` | the process was started outside PSO (a bare `manage.py` command) without the variable; `pso dev`, `pso test` and `pso make:migration` set it, otherwise export it or put it in `services/<name>/.env` |
 | `PSO_SERVICE_PREFIX: invalid prefix 'C:/Program Files/Git/billing'` | Git Bash on Windows rewrote `/billing` into a path; run with `MSYS_NO_PATHCONV=1` or set the variable in PowerShell |
 | every route answers `404` behind the orchestrator | `PSO_SERVICE_PREFIX` is not set, so the API is at the root |
 | `400 Bad Request` from Django for every request | the `Host` header is not in `DJANGO_ALLOWED_HOSTS` |

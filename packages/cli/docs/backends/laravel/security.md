@@ -107,7 +107,7 @@ X-Correlation-ID: 3f6c2a1e-8d4b-4c5e-9a7f-1b2c3d4e5f60
 | a scope or role is missing | `403 forbidden` |
 | a Form Request fails | `400 validation_failed` with `errors: [{field, message}]`, never the rejected values |
 | a JSON body that is not JSON | `400 invalid_json` |
-| `ModelNotFoundException`, an unknown path | `404 not_found` |
+| `ModelNotFoundException`, an unknown path with a valid token | `404 not_found` (without a token, `401` comes first) |
 | `PostTooLargeException`, a `Content-Length` over the limit | `413 payload_too_large` |
 | a failed call to another service | the `upstream_*` problem of the [HTTP client](/backends/laravel/http-client#errors) |
 | anything else | `500 internal_error`, no internal details |

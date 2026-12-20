@@ -71,13 +71,11 @@ Every request except the probes writes one access-log line (`method`, `path`, `s
 
 ### Development values
 
-`pso dev` assembles each service's environment from, lowest priority first: `<workspace>/.env.development`, `services/billing/.env`, `services/billing/.env.development`, the environment `pso dev` runs in, and finally `PORT`, `HOST` and `PSO_SERVICE` from the workspace file. With an infrastructure contract (`pso.infra.json`), the file `.infra/env/<env>/billing.env` written by `pso infra:apply` also supplies `PSO_SERVICE_NAME`, `PSO_SERVICE_PREFIX` and `PSO_DB_*`. `pso dev:env --service billing` lists every variable and where it comes from, without values.
+`pso dev` assembles each service's environment from, lowest priority first: `<workspace>/.env.development`, `services/billing/.env`, `services/billing/.env.development`, the environment `pso dev` runs in, and finally `PORT`, `HOST`, `PSO_SERVICE`, `PSO_SERVICE_NAME` and `PSO_SERVICE_PREFIX` from the workspace file (a `.env` file cannot replace these). With an infrastructure contract (`pso.infra.json`), the file `.infra/env/<env>/billing.env` written by `pso infra:apply` also supplies `PSO_DB_*`. `pso dev:env --service billing` lists every variable and where it comes from, without values.
 
-Without an infrastructure contract, give the service the values the containers would get:
+Without an infrastructure contract, give the service the database settings the containers would get:
 
 ```dotenv title="services/billing/.env"
-PSO_SERVICE_NAME=billing
-PSO_SERVICE_PREFIX=/billing
 LOG_CHANNEL=pso
 PSO_LOG_FORMAT=text
 PSO_DB_HOST=127.0.0.1

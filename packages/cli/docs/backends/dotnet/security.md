@@ -82,7 +82,7 @@ The outcomes are fixed. No token or an invalid token gets `401`, with `WWW-Authe
 
 ### Trying it in development
 
-`pso dev` in a workspace without `pso.infra.json` gives services the workspace's development identity (the `PSO_JWT_*` variables), and `pso dev:token` signs a token for it. In that mode `pso dev` does not pass the prefix, so set `PSO_SERVICE_PREFIX=/billing` in `services/billing/.env.development` ([Configuration](/backends/dotnet/configuration#where-the-values-come-from)):
+`pso dev` in a workspace without `pso.infra.json` gives services the workspace's development identity (the `PSO_JWT_*` variables), and `pso dev:token` signs a token for it. It also passes the service's name and prefix from the workspace ([Configuration](/backends/dotnet/configuration#where-the-values-come-from)):
 
 ```bash
 TOKEN=$(pso dev:token --scopes products:read)

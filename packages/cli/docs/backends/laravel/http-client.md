@@ -21,21 +21,17 @@ The destination is configured in the environment of the **calling** service:
 | `PSO_UPSTREAM_<NAME>_TLS_CA_FILE` | system trust | the authority that issued the service's certificate |
 | `PSO_UPSTREAM_<NAME>_TLS_CERT_FILE`, `_TLS_KEY_FILE` | none | this service's client certificate, for mutual TLS |
 
-A malformed value stops the start, like every other setting ([configuration](/backends/laravel/configuration)). The infrastructure engine writes these variables for the orchestrator only. For a service that calls another service, declare them under the service's `environment` in `pso.infra.json`. In the generated containers the environment's authority is mounted at `/run/pso/tls/ca.crt`:
+A malformed value stops the start, like every other setting ([configuration](/backends/laravel/configuration)). In a container, declare the services this one calls in `pso.infra.json`. The infrastructure engine then writes `PSO_UPSTREAM_CATALOG`, `_PREFIX`, `_TLS=true` and `_TLS_CA_FILE` (the environment's authority, mounted at `/run/pso/tls/ca.crt`) into the service's container, plus `_TLS_CERT_FILE` and `_TLS_KEY_FILE` with a client certificate of its own (`billing-client`) when the target requires mutual TLS:
 
 ```json title="pso.infra.json (excerpt)"
 {
   "services": {
-    "billing": {
-      "environment": {
-        "PSO_UPSTREAM_CATALOG": "catalog:8083",
-        "PSO_UPSTREAM_CATALOG_PREFIX": "/catalog",
-        "PSO_UPSTREAM_CATALOG_TLS_CA_FILE": "/run/pso/tls/ca.crt"
-      }
-    }
+    "billing": { "calls": ["catalog"] }
   }
 }
 ```
+
+`pso infra:plan` refuses a name that is not a service of the workspace, the service itself, or the orchestrator (`PSO_INFRA_CALLS`). The address, prefix and TLS variables stay reserved in `environment`. How the service calls the upstream stays yours: `PSO_UPSTREAM_CATALOG_AUTH`, `_AUTH_SCOPE`, `_AUTH_AUDIENCE`, `_AUTH_RESOURCE`, `_RETRY_*` and `_CIRCUIT_*` may be set there.
 
 For a local `pso dev` session, where services speak plain HTTP on loopback, `services/billing/.env` can say `PSO_UPSTREAM_CATALOG=127.0.0.1:8083`, `PSO_UPSTREAM_CATALOG_PREFIX=/catalog` and `PSO_UPSTREAM_CATALOG_TLS=false`.
 

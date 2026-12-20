@@ -53,7 +53,7 @@ This is the contract of the reference workspace (`support/fixtures/pso-reference
 | `identity.users` | development users (`username`, `scopes`): their passwords are generated secrets, never written here | - |
 | `api.host` | host label of the API (the orchestrator through the edge) | `api` |
 | `frontends.<fei>` | `host` label, `basePath` (`/admin/`), runtime sign-in `auth` (`oidc`, `dev-token`, `none`), OIDC `clientId` | `<fei without fei->`, `/`, `oidc` when an identity provider exists, the FEI name |
-| `services.<name>` | `mtls: true` (the orchestrator must present a client certificate), `resources` (`memory`, `cpus`), `secrets` (declared secret names mounted as files) | - |
+| `services.<name>` | `mtls: true` (callers must present a client certificate), `calls` (the services this one calls directly, see below), `resources` (`memory`, `cpus`), `secrets` (declared secret names mounted as files) | - |
 | `services.<name>.environment` | the application's own variables for that service: a plain value, or `secret://<declared secret>` (mounted as a file in a container, resolved by `pso dev` for a process; never written in a generated file) | - |
 | `services.<name>.authentication` | `infrastructure` (the service validates tokens of the environment's identity provider, configured by PSO) or `application` (the application configures token validation itself; PSO gives this service no `PSO_JWT_*` setting) | `infrastructure` |
 | `services.<name>.volumes` | persistent named volumes: `{ "uploads": "/var/lib/app/uploads" }` becomes the volume `<service>-uploads`, kept by `pso docker:down` | - |
@@ -65,6 +65,23 @@ This is the contract of the reference workspace (`support/fixtures/pso-reference
 | `environments.<name>.redis` | `provider`: `container` (PSO runs it), `external` (the address is the supplied secret `redis-url`) or `none`; `port`: loopback port of the dependencies stack for `pso dev` | `container`, `6379` |
 | `secrets.<name>` | declared application secrets: `description`, `generate: "random"` (development only) | - |
 | `docker` | Compose `project` name, `logs` (`maxSize`, `maxFile`), default `resources`, `images` (`nginx` for the shells and the pso-dev key server, `postgres`, `keycloak`, `redis`; the edge always runs the framework's own image) | `<workspace>-<env>`, `10m`/3 |
+
+### Calls between services
+
+The orchestrator receives every service as an upstream. A service that calls another one directly, without going through the orchestrator, names it in `calls`:
+
+```json
+{
+  "services": {
+    "orders": { "calls": ["catalog"], "environment": { "PSO_UPSTREAM_CATALOG_AUTH": "client-credentials" } },
+    "catalog": { "mtls": true }
+  }
+}
+```
+
+The `orders` container then receives the same upstream variables as the orchestrator: `PSO_UPSTREAM_CATALOG` (`catalog:<port>` on the private network), `PSO_UPSTREAM_CATALOG_PREFIX`, `PSO_UPSTREAM_CATALOG_TLS=true` and `PSO_UPSTREAM_CATALOG_TLS_CA_FILE`. When the target requires mutual TLS, PSO issues the caller its own client certificate (`orders-client`, never the orchestrator's) and sets `PSO_UPSTREAM_CATALOG_TLS_CERT_FILE` and `_TLS_KEY_FILE`. The ASP.NET Core, Laravel, FastAPI and Django kits read these variables; a Spring service declares its destinations in `application.yml` (`pso.http.services`).
+
+The address, prefix and TLS variables stay PSO's. How the application calls the service is its own: `PSO_UPSTREAM_<NAME>_AUTH`, `_AUTH_SCOPE`, `_AUTH_AUDIENCE`, `_AUTH_RESOURCE`, `_RETRY_*` and `_CIRCUIT_*` may be set in `environment`. A name in `calls` that the workspace does not declare, the service itself or the orchestrator is refused (`PSO_INFRA_CALLS`).
 
 ### Redis, application settings and authentication
 
@@ -95,8 +112,9 @@ They are errors, not warnings, because each one would produce an environment tha
 - `PSO_INFRA_IDENTITY_DEV`: the `pso-dev` identity cannot serve a production environment. `PSO_INFRA_DEV_TOKEN_PRODUCTION`: `dev-token` sign-in is refused in production.
 - `PSO_INFRA_HOST_CONFLICT`: two shells on one host with overlapping base paths (a shell at `/` would swallow `/admin/`), or a shell on the API's or the identity provider's host.
 - `PSO_INFRA_UNKNOWN_SERVICE`, `PSO_INFRA_UNKNOWN_FRONTEND`, `PSO_INFRA_UNKNOWN_SECRET`: the contract names something the workspace does not declare.
+- `PSO_INFRA_CALLS`: `calls` names a service the workspace does not declare, the service itself, or the orchestrator; or the orchestrator declares `calls` (it already receives every service).
 - `PSO_INFRA_RESERVED_NAME`: a service named `edge`, `idp`, `redis`, `*-db` or `*-client` would collide with the generated topology.
-- `PSO_INFRA_ENV_RESERVED`: `environment` (or `redis.clients`) names a variable PSO manages (`PORT`, `HOST`, `PSO_UPSTREAM_*`, `PSO_HTTP_TLS_*`, `SERVER_SSL_*`, `DB_URL`, `SPRING_CONFIG_IMPORT`, `PSO_SECRET_FILES`, ...), or an identity setting (`PSO_JWT_*`) of a service whose authentication is the infrastructure's. A typo in the contract can never switch TLS off or replace the identity provider.
+- `PSO_INFRA_ENV_RESERVED`: `environment` (or `redis.clients`) names a variable PSO manages (`PORT`, `HOST`, the address, prefix and TLS variables of `PSO_UPSTREAM_*`, `PSO_HTTP_TLS_*`, `SERVER_SSL_*`, `DB_URL`, `SPRING_CONFIG_IMPORT`, `PSO_SECRET_FILES`, ...), or an identity setting (`PSO_JWT_*`) of a service whose authentication is the infrastructure's. A typo in the contract can never switch TLS off or replace the identity provider.
 - `PSO_INFRA_SECRET_IN_CONTRACT` also covers `environment`: a variable named like a credential (`*_PASSWORD`, `*_SECRET`, `*_TOKEN`, `*_API_KEY`, ...) with a plain value, a private key, a JWT or a URL with credentials. Declare a secret and write `secret://<name>`.
 - `PSO_INFRA_REPLICAS`: several replicas in an environment that publishes every service on its own host port.
 

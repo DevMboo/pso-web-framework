@@ -14,7 +14,7 @@ A generated ASP.NET Core service stores its data in PostgreSQL through Entity Fr
 |---|---|---|
 | `Npgsql.EntityFrameworkCore.PostgreSQL` | `Billing.csproj` | the EF Core provider |
 | `BillingDbContext` | `Data/BillingDbContext.cs` | the model: tables, columns, indexes, constraints, and the `pso_outbox` table |
-| migrations | `Data/Migrations/` | the schema, versioned; `InitialCreate` creates `products` and `pso_outbox` |
+| migrations | `Data/Migrations/` | the schema, versioned; `InitialCreate` creates `products` and `pso_outbox` (the `crud` template; see below for `--template empty`) |
 | `pso.AddPsoDatabase<BillingDbContext>()` | `Program.cs` | the `database` readiness check, `IPsoOutbox` and (when enabled) the outbox relay |
 | `Database.MigrateAsync()` | `Program.cs` | applies pending migrations when the service starts |
 
@@ -137,7 +137,13 @@ private async Task SaveAsync(string sku, CancellationToken ct)
 
 ## Migrations
 
-Schema changes are EF Core migrations. The `dotnet-ef` tool is pinned in `.config/dotnet-tools.json`, so every developer and CI job uses the same version. Run these from `services/billing` with the .NET SDK:
+Schema changes are EF Core migrations. The `dotnet-ef` tool is pinned in `.config/dotnet-tools.json`, so every developer and CI job uses the same version. Create one with `pso make:migration`, from the workspace root:
+
+```bash
+pso make:migration add-invoices --service billing
+```
+
+It runs `dotnet ef migrations add AddInvoices --project src/Billing --output-dir Data/Migrations` with the installed .NET SDK, or in the pinned SDK image (`--toolchain native|docker` chooses). It restores the tools and packages first and passes `PSO_SERVICE_NAME` and `PSO_SERVICE_PREFIX` itself. `--dry-run` prints the command and writes nothing. With the .NET SDK installed, the same command run from `services/billing` does the same:
 
 ```bash
 dotnet tool restore
@@ -146,7 +152,7 @@ dotnet ef migrations add AddInvoices --project src/Billing --output-dir Data/Mig
 
 Two files appear in `Data/Migrations/` (the migration and its designer file), and `BillingDbContextModelSnapshot.cs` is updated. Commit all three. EF Core compares the next migration with the snapshot, so the snapshot must match the migrations. The service applies pending migrations the next time it starts.
 
-`pso make:migration` writes Flyway files and belongs to Spring Boot services. For a .NET service, use `dotnet ef`.
+A service created with `--template empty` has no migration yet. Its `DbContext` already declares the `pso_outbox` table (`m.AddPsoOutbox()`), so the first `pso make:migration initial --service billing` creates it.
 
 ### Adding a table
 

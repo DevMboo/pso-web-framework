@@ -9,7 +9,8 @@ from pso.settings import load_settings
 from pso_fastapi.database import PsoBase, database_url
 
 from app.db import Base
-from app.models import product  # noqa: F401 - the models must be imported for autogenerate to see them
+# the models must be imported for autogenerate to see them
+from app.models import product  # noqa: F401  # pso:crud
 
 target_metadata = [Base.metadata, PsoBase.metadata]
 

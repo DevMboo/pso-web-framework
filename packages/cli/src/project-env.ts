@@ -98,7 +98,7 @@ export function projectEnv(root: string, svc: Pick<ServiceDecl, "path">, environ
 }
 
 /** Variables `pso dev` sets from the workspace declaration: a file cannot change them (the workspace file is their single source). */
-export const DECLARED_BY_WORKSPACE = ["PORT", "HOST", "PSO_WORKSPACE", "PSO_SERVICE"] as const;
+export const DECLARED_BY_WORKSPACE = ["PORT", "HOST", "PSO_WORKSPACE", "PSO_SERVICE", "PSO_SERVICE_NAME", "PSO_SERVICE_PREFIX"] as const;
 
 export interface EffectiveEnv {
   env: NodeJS.ProcessEnv;

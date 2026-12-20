@@ -8,7 +8,7 @@ _prefix = service().settings.prefix.lstrip("/")
 
 urlpatterns = [
     path("", include("pso_django.urls")),
-    path(f"{_prefix}/" if _prefix else "", include("products.urls")),
+    path(f"{_prefix}/" if _prefix else "", include("products.urls")),  # pso:crud
 ]
 
 handler404 = "pso_django.views.not_found"

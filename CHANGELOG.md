@@ -12,6 +12,23 @@
 - The error pages of the edge (`502`, `503`, ... shown in front of an application) use the same palette, in both color schemes;
   their style hash in the Content-Security-Policy follows automatically.
 
+### Fixed: the native runtimes (ASP.NET Core, Laravel, FastAPI, Django)
+- `pso make:migration` wrote a Flyway SQL file into any service, which none of these runtimes reads. It now runs the runtime's own
+  tool (`dotnet ef migrations add`, a Laravel migration file, an Alembic revision, `manage.py makemigrations`), natively or in the PSO
+  toolchain image, and lists the files it created. `--dry-run` shows the command and writes nothing.
+- `pso create service --template empty` left the reference CRUD in shared files (DbContext and `Program.cs`, `routes/api.php`,
+  `main.py` and the Alembic environment, `settings.py`, `urls.py` and the Dockerfile), so the service did not compile in any of the
+  four runtimes. Template lines that belong to the CRUD are now marked and left out. Every template has a health test, so `pso test`
+  of an empty service runs; FastAPI's first revision creates the outbox table and the products table moves to the second.
+- `pso dev` without `pso.infra.json` gave a native service no identity and no prefix: Django did not start
+  (`PSO_SERVICE_NAME` missing) and the others answered at `/`. `PSO_SERVICE_NAME` and `PSO_SERVICE_PREFIX` now come from the
+  workspace, like `PORT`. A service with a database and no `PSO_DB_HOST` gets a note on how to provide one.
+- .NET: `pso dev` ran `dotnet watch run` in the service folder, which holds the solution, and failed; it now runs the web project.
+- Containers: a service could not call another one directly, because the infrastructure engine wrote `PSO_UPSTREAM_*` for the
+  orchestrator only and the contract refused those names. `services.<name>.calls` in `pso.infra.json` now gives a service the
+  upstreams it calls, with a client certificate of its own for a mutual-TLS target. Service credentials, retries and the circuit
+  breaker of an upstream (`PSO_UPSTREAM_<NAME>_AUTH*`, `_RETRY_*`, `_CIRCUIT_*`) may be set in `environment`.
+
 ### Security: CORS in the native kits, a Laravel version Composer accepts
 - The Laravel, FastAPI and Django kits validated `PSO_CORS_ALLOWED_ORIGINS` but never applied it. They now apply the policy the
   ASP.NET Core kit has: only listed origins (exact, echoed, never `*`), the methods `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, the headers

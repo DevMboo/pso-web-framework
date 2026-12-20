@@ -13,7 +13,7 @@ import { formatLine, type LogConfig } from "@pso/http";
 import { CliError } from "./fsx.ts";
 import { DEV_DB_PROFILE_ID, planDevDatabase, stopDevDatabase } from "./spring-dev-db.ts";
 import { npmInvocation } from "./proc.ts";
-import { describeSources, effectiveProjectEnv } from "./project-env.ts";
+import { DECLARED_BY_WORKSPACE, describeSources, effectiveProjectEnv } from "./project-env.ts";
 import { devIdentityVariables, ensureDevIdentity, ensureWorkDir, mergeProcessEnvironment, processEnvironment, workPath, type DevIdentity } from "@pso/infra";
 
 /**
@@ -129,6 +129,8 @@ export function devEnvironment(root: string, s: ServiceDecl, base: NodeJS.Proces
     ...dispatchDefaults,
     ...e.env,
     PORT: String(s.port), HOST: "127.0.0.1", PSO_WORKSPACE: join(root, WORKSPACE_FILE), PSO_SERVICE: s.name,
+    // the native kits read their identity and prefix from these (Spring takes them from application.yml): the workspace declares both
+    ...(isNativeRuntime(s.runtime) ? { PSO_SERVICE_NAME: s.name, PSO_SERVICE_PREFIX: s.prefix ?? "" } : {}),
     // `pso dev` is a local development session: Spring services get the "local" profile unless the developer chose another one
     ...(s.runtime === "spring-boot" && !e.env["SPRING_PROFILES_ACTIVE"] ? { SPRING_PROFILES_ACTIVE: "local" } : {}),
     ...(color && e.env["PSO_LOG_COLOR"] === undefined ? { PSO_LOG_COLOR: "always" } : {}),
@@ -156,7 +158,7 @@ export function explainEnvironment(root: string, s: ServiceDecl, base: NodeJS.Pr
   const started = devEnvironment(root, s, base, false);
   const origin = new Map<string, EnvOrigin>();
   for (const k of Object.keys(started.env)) {
-    const declared = ["PORT", "HOST", "PSO_WORKSPACE", "PSO_SERVICE"].includes(k);
+    const declared = (DECLARED_BY_WORKSPACE as readonly string[]).includes(k);
     const fromBase = base[k] !== undefined;
     const file = fileOf.get(k);
     if (declared) origin.set(k, { name: k, source: "pso.workspace.json (set by pso dev)", secret: false });
@@ -305,6 +307,8 @@ export async function startDev(opts: DevOptions): Promise<DevSession> {
           if (stopDevDatabase(dbDir)) log(`[pso] ${s.name}: stopped the development database left running by an earlier session`);
           log(`[pso] ${s.name}: development database: embedded PostgreSQL, data in .infra/work/db/${s.name}/ (no DB_URL given)`);
         } else if (plan?.note) log(`[pso] ${s.name}: ${plan.note.replace("<service>", s.name)}`);
+        // a native service has no embedded database: without PSO_DB_HOST its data endpoints fail, so say so before the first request does
+        if (isNativeRuntime(s.runtime) && !!s.db && !s.dev?.command && !started.env["PSO_DB_HOST"]) log(`[pso] ${s.name}: no database configured (PSO_DB_HOST is not set): its data endpoints fail until one is. Start the workspace's PostgreSQL with \`pso dev --with-dependencies\`, or set PSO_DB_HOST, PSO_DB_PORT, PSO_DB_NAME, PSO_DB_USER and PSO_DB_PASSWORD in the service's .env`);
         // ASP.NET Core, Laravel, FastAPI, Django: the framework's development server, natively or in the PSO toolchain image
         const base = isNativeRuntime(s.runtime) && !s.dev?.command ? nativeDevCommand(s, dir, started.env, (opts.toolchain ?? "auto") as ToolchainMode).argv : devCommand(s);
         const [cmd, ...args] = plan?.use ? base.flatMap((a) => (a === "spring-boot:run" ? [`-P${DEV_DB_PROFILE_ID}`, a] : [a])) : base;

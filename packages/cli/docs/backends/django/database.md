@@ -15,7 +15,7 @@ A Django service persists with the Django ORM on PostgreSQL (driver `psycopg` 3)
 |---|---|
 | `pso create service billing --runtime django` | the CRUD and a declared PostgreSQL database |
 | `pso create service billing --runtime django --db none` | refused: the reference CRUD persists its data |
-| `pso create service billing --runtime django --template empty --db postgres` | no CRUD, a declared database (see the `--template empty` limit in the [overview](/backends/django/overview#limits)) |
+| `pso create service billing --runtime django --template empty --db postgres` | no CRUD, a declared database; the first model you add gets its migration from `pso make:migration` |
 
 ## The connection
 
@@ -63,10 +63,16 @@ This creates the `products` table and `pso_outbox`, the table of the transaction
 Change a model, then let Django write the migration:
 
 ```bash
-uv run python manage.py makemigrations products --name add_product_notes
+pso make:migration add-product-notes --service billing
 ```
 
-Migrations are append-only: never edit one that has been applied anywhere; add the next one. `makemigrations` imports the settings, so it needs `PSO_SERVICE_NAME` like every management command; Django also compares the migration history with the database and only warns when it cannot reach it. `pso make:migration` does not produce a Django migration today (it writes a Flyway file); use `makemigrations`.
+It runs `uv run python manage.py makemigrations --name add_product_notes` in the service, with `uv` on your machine or in the pinned image, and passes `PSO_SERVICE_NAME` and `PSO_SERVICE_PREFIX` itself. It reports the files Django wrote, for example `products/migrations/0002_add_product_notes.py`, or prints `No changes detected` when no model changed. `--dry-run` prints the command and writes nothing. Run by hand, `makemigrations` imports the settings, so it needs `PSO_SERVICE_NAME` like every management command:
+
+```bash
+PSO_SERVICE_NAME=billing uv run python manage.py makemigrations products --name add_product_notes
+```
+
+Migrations are append-only: never edit one that has been applied anywhere; add the next one. Django compares the migration history with the database and only warns when it cannot reach it.
 
 ## The reference CRUD
 

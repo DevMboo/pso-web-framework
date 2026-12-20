@@ -74,9 +74,12 @@ products/                # the reference CRUD: one Django application
     __init__.py
     test_api.py
     test_rules.py
+tests/
+  __init__.py
+  test_health.py         # the service starts and answers through the PSO pipeline
 ```
 
-`products/` is the reference Product CRUD: the same API, scopes and problems as every other runtime ([database](/backends/django/database) walks through it). It is a working example to copy or delete.
+`products/` is the reference Product CRUD: the same API, scopes and problems as every other runtime ([database](/backends/django/database) walks through it). It is a working example to copy or delete. `--template empty` leaves it out: `settings.py`, `urls.py` and the `Dockerfile` then do not mention it, and `pso test` runs `tests/test_health.py`.
 
 ## Where your code goes
 
@@ -103,7 +106,7 @@ The generators write files only. After `pso make:app`, add the application to `I
 
 `pso dev` starts the service with Django's development server (`python manage.py runserver 0.0.0.0:<port>`, with reload), after `uv sync --locked`. Without an installed `uv` it runs the same command in the toolchain image, publishes the port on `127.0.0.1` only, and rewrites `localhost` in the PSO variables to the Docker host.
 
-Two settings have no default and must reach the process: `PSO_SERVICE_NAME` (the start-up fails without it) and a PostgreSQL database (`/health/ready`, which `pso dev` waits for, answers `503` until the database answers). A workspace with an infrastructure contract (`pso infra:init`) provides both:
+Two settings have no default and must reach the process: `PSO_SERVICE_NAME` (the start-up fails without it) and a PostgreSQL database (`/health/ready`, which `pso dev` waits for, answers `503` until the database answers). `pso dev` always passes the name and the prefix from `pso.workspace.json`. The database comes from a workspace with an infrastructure contract (`pso infra:init`):
 
 ```bash
 pso infra:init
@@ -111,11 +114,9 @@ pso infra:apply
 pso dev --service billing --with-dependencies   # billing-db in Docker, then billing
 ```
 
-In a workspace without `pso.infra.json`, give them in the service's own `services/billing/.env`, which `pso dev` reads ([environment files](/devops/environment-configuration)):
+In a workspace without `pso.infra.json`, `pso dev` says at start that no database is configured. Give it in the service's own `services/billing/.env`, which `pso dev` reads ([environment files](/devops/environment-configuration)):
 
 ```ini title="services/billing/.env (yours: add .env to .gitignore)"
-PSO_SERVICE_NAME=billing
-PSO_SERVICE_PREFIX=/billing
 PSO_DB_HOST=127.0.0.1
 PSO_DB_USER=billing
 PSO_DB_PASSWORD=change-me
@@ -138,13 +139,11 @@ The orchestrator routes `/billing/**` to the service under its declared prefix a
 
 ## Common mistakes
 
-- Starting the service without `PSO_SERVICE_NAME`: start-up stops with `PSO_SERVICE_NAME must be the kebab-case service name`.
+- Starting the service outside PSO (a bare `manage.py` command) without `PSO_SERVICE_NAME`: start-up stops with `PSO_SERVICE_NAME must be the kebab-case service name`. `pso dev` and `pso make:migration` set it.
 - Adding an application or `clients/` and forgetting the `Dockerfile`: tests pass locally, and the image fails with `ModuleNotFoundError`.
 - Moving `PsoMiddleware` from the first position of `MIDDLEWARE`, or replacing the DRF defaults: Django's system checks stop the service (`pso.E001` to `pso.E004`, see [security](/backends/django/security#the-system-checks)).
 
 ## Limits
 
-- `pso create service <name> --runtime django --template empty` writes a project whose `settings.py`, `urls.py` and `Dockerfile` still name the `products` application it leaves out, so `pso build` fails with `No module named 'products'`. Create the service with the CRUD and delete `products/` together with those three references instead.
 - With more than one application, `pso make:controller`, `make:dto`, `make:service` and `make:dispatch-handler` cannot choose one (they refuse `--app`); `make:entity` and `make:middleware` accept `--app <name>`.
-- `pso make:migration` writes a Flyway file for a Django service; use `manage.py makemigrations` ([database](/backends/django/database#add-a-migration)).
 - What PSO does not generate for any runtime is listed in [Backend runtimes](/microservices/runtimes#limits-and-what-is-not-supported).
