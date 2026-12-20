@@ -176,7 +176,7 @@ test("work state: a root .pso/ holding anything the CLI did not write there is n
 
 test("work state with real Git: nothing under .infra/work/ is ever staged", { skip: !hasGit && "git is not installed" }, () => {
   const root = ws();
-  writeFileSync(join(root, ".gitignore"), `node_modules\n${ROOT_IGNORE_BLOCK}`);
+  writeFileSync(join(root, ".gitignore"), `node_modules\n${ROOT_IGNORE_BLOCK.join("\n")}\n`);
   ensureWorkDir(root, "logs"); put(root, ".infra/work/logs/users.log", "secret-ish line\n"); put(root, ".infra/work/registry.json", "{}\n");
   assert.deepEqual(staged(root), [".infra/.gitignore"]);
 });

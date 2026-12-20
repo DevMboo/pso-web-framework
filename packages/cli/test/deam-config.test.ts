@@ -117,9 +117,11 @@ test("static security commands evaluate the sources the application runs with, f
   const saved = { ...process.env };
   for (const k of Object.keys(process.env)) if (/^PSO_/.test(k)) delete process.env[k];
   try {
-    // the guarded route needs JWT settings: none anywhere yet
+    // the guarded route has no JWT settings of its own: in development without pso.infra.json `pso dev` provides them (0.3.2, level 0),
+    // so SEC005 is information there (it stays high in production, checked below)
     const none = await pso(root, "security:check");
-    assert.equal(none.code, 1, none.out);
+    assert.equal(none.code, 0, none.out);
+    assert.match(none.out, /pso dev.*provides the development identity/);
     assert.match(none.out, /environment: development \(default; choose another with --env or PSO_ENV\)/);
     assert.match(none.out, /SEC005 gw/);
     assert.match(none.out, /is not configured for "development"/);

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "name": "pso-level0",
+  "services": [
+    {
+      "name": "gateway",
+      "path": "orchestrators/gateway",
+      "runtime": "node",
+      "role": "orchestrator",
+      "port": 3000,
+      "health": "/health/ready"
+    },
+    {
+      "name": "catalog",
+      "path": "services/catalog",
+      "runtime": "spring-boot",
+      "role": "service",
+      "prefix": "/catalog",
+      "db": "postgres",
+      "port": 8081,
+      "health": "/actuator/health"
+    }
+  ]
+}

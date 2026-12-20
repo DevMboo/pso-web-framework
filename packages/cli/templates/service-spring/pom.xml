@@ -120,5 +120,5 @@
         </dependency>
       </dependencies>
     </profile>
-  </profiles>
+{{dbDevProfile}}  </profiles>
 </project>

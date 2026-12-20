@@ -1,39 +1,27 @@
 ---
 title: Running the environment
-description: Start, monitor and stop the whole workspace with pso dev, including JWT configuration, what each log line means, how to check health, and how to recover from the failures you will meet first.
+description: Start, monitor and stop the whole workspace with pso dev, including the development identity and tokens (pso dev:token), what each log line means, how to check health, and how to recover from the failures you will meet first.
 order: 11
-keywords: [pso dev, jwt, env, run, services:health, logs, smoke]
+keywords: [pso dev, pso dev:token, jwt, development identity, level 0, run, services:health, logs, smoke]
 prerequisites: [A workspace with at least an orchestrator]
 related: [devops/development-environment, security/authentication, devops/logging, tutorials/local-debugging]
 ---
-## 1. Configure the orchestrator's guard
+## 1. Nothing to configure first (level 0)
 
-The `jwt` guard denies everything until it knows whom to trust. Generate a key pair and point the guard at the public key:
+The orchestrator's routes are protected by the `jwt` guard, and they stay protected in development. You do not create keys or write a `.env` for that: in a workspace without `pso.infra.json`, `pso dev` gives every service a **development identity**.
 
-```powershell
-pso security:keys --generate --alg ES256
-```
+- The first `pso dev` creates an ES256 signing key in `.infra/identity/dev/`. The `.infra/` ignore rules keep it out of Git; it is never used outside development.
+- The session serves the matching public keys on `127.0.0.1` and starts each service with `PSO_JWT_ISSUER`, `PSO_JWT_AUDIENCE`, `PSO_JWT_JWKS_URI` and `PSO_JWT_ALGORITHMS`.
+- `pso dev:token` signs tokens with that key (step 4). The services verify them exactly as in production: signature, issuer, audience, expiry and scopes.
 
-Real output (verified; the key id is specific to the run):
+A service that configures its own key source (`PSO_JWT_JWKS_URI` or `PSO_JWT_PUBLIC_KEY_FILE` in its `.env`) keeps it, and a service started with `PSO_ENV=production` never receives the development identity. When the workspace declares its infrastructure (`pso infra:init`, for HTTPS, Keycloak or containers), the identity provider declared in `pso.infra.json` replaces this one; see [Infrastructure](/infrastructure/overview).
 
-```text evidence="verified"
-generated k-20261108-21b1a884 (ES256); private key: keys\k-20261108-21b1a884.private.pem (owner-only ACL applied); public JWKS: keys\jwks.json
-active    k-20261108-21b1a884  ES256  2026-11-08T14:56:58.368Z
-```
+The same holds for the database of a Spring service created with PostgreSQL (the default CRUD, or `--db postgres`): when it receives no `DB_URL`, `pso dev` starts it on a real **embedded PostgreSQL**, without Docker or an installed server.
 
-> [!NOTE]
-> The command appends `keys/*.private.pem` to the workspace `.gitignore` for you (expected), and the orchestrator's own `.gitignore` already lists `.env`. Check `git status` before your first commit anyway: a private signing key in version control must be treated as compromised.
-
-Create `gateway/.env` (git-ignored by the orchestrator's own `.gitignore`; loaded automatically by `npm run dev`):
-
-```text evidence="expected"
-PSO_JWT_ISSUER=https://my-platform.local
-PSO_JWT_AUDIENCE=my-platform-api
-PSO_JWT_PUBLIC_KEY_FILE=../keys/<kid>.public.pem
-PSO_JWT_ALGORITHMS=ES256
-```
-
-Use `PSO_JWT_JWKS_URI` instead of `PSO_JWT_PUBLIC_KEY_FILE` when an identity provider publishes a JWKS. Spring services read `PSO_JWT_ISSUER`, `PSO_JWT_AUDIENCE` and `PSO_JWT_ALGORITHMS` too, but **not** `PSO_JWT_PUBLIC_KEY_FILE`: a Spring service needs `PSO_JWT_JWKS_URI` (plain `http` is accepted only for loopback, so in development serve `keys/jwks.json` on `127.0.0.1`; see [Build a CRUD API](/tutorials/crud-api) for a ten-line script). For the orchestrator alone, the variables above are the whole development configuration; in production see [security configuration](/security/security-configuration).
+- The service carries it in the Maven profile `pso-dev-db` and in `src/dev/java/.../DevDatabaseConfig.java`. Only `pso dev` activates them; `mvn package` and the container image contain neither.
+- The data lives in `.infra/work/db/<service>/` (never committed) and survives restarts: Flyway applies only new migrations. Delete that folder to start from an empty database.
+- The first start downloads the PostgreSQL binaries through Maven, once per machine (the service's own tests use the same ones).
+- A `DB_URL` in the service's `.env` or in the shell, `PSO_ENV=production` or `staging`, or a `prod`/`staging` Spring profile turns it off. A service created before 0.3.2 gets it with `pso database:enable postgresql --service <name>`.
 
 ## 2. Start
 
@@ -45,10 +33,13 @@ Expected output (the layout comes from the command; the addresses are those of y
 
 ```text evidence="expected"
 Starting 2 service(s)...
+[pso] development identity: signing key created in .infra/identity/dev/ (never committed), public keys at http://127.0.0.1:<port>/.well-known/jwks.json
 
 Ready:
   catalog            http://127.0.0.1:8081      READY/UP
   gateway            http://127.0.0.1:3000      READY/UP
+
+Protected routes accept a development token: pso dev:token  (every scope of the routes; --scopes a,b for fewer)
 
 Press Ctrl+C to stop.
 ```
@@ -56,12 +47,13 @@ Press Ctrl+C to stop.
 What `pso dev` does, in order:
 
 1. validates the workspace (`pso validate`) and stops if it fails;
-2. checks that every port is free;
-3. starts services in dependency order (a service listed in another's `dependsOn` starts first);
-4. waits until each service's health path answers;
-5. monitors them every 5 seconds;
-6. writes each service's output to `.infra/work/logs/<service>.log`;
-7. on Ctrl+C stops everything in reverse order.
+2. without `pso.infra.json`, prepares the development identity (step 1);
+3. checks that every port is free;
+4. starts services in dependency order (a service listed in another's `dependsOn` starts first);
+5. waits until each service's health path answers;
+6. monitors them every 5 seconds;
+7. writes each service's output to `.infra/work/logs/<service>.log`;
+8. on Ctrl+C stops everything in reverse order.
 
 Options (verified from `pso dev --help`): `--only a,b` starts just those services, `--install` runs `npm install` where needed, `--timeout 120` sets the seconds to wait for readiness, `--smoke` starts everything, checks it and stops (useful in CI).
 
@@ -78,25 +70,39 @@ pso studio
 Read a service's log:
 
 ```powershell
-Get-Content .pso\logs\gateway.log -Tail 20 -Wait
+Get-Content .infra\work\logs\gateway.log -Tail 20 -Wait
 ```
 
 The orchestrator's lines look like this (Expected output; `PSO_LOG_FORMAT=json` gives one JSON object per line instead; see [Logging](/devops/logging)):
 
 ```text evidence="expected"
 2026-11-08 14:54:30.537 INFO  [http] orchestrator listening  host=127.0.0.1 port=3000 routes=4 modules=2
-2026-11-08 14:54:30.643 WARN  [security] authentication failed  reason=missing_header route="GET /customers"
+2026-11-08 14:54:30.643 WARN  [security] authentication failed  reason=missing_header route="GET /products"
 ```
 
 ## 4. Make a first authenticated request
 
-Mint a token with the private key from step 1 using your usual JWT tool (claims: `iss` and `aud` as configured, a `scope` claim such as `customers:read`, a short `exp`). Then:
+In a second terminal, while `pso dev` runs:
 
 ```bash
-curl -i http://127.0.0.1:3000/customers -H "authorization: Bearer $TOKEN"
+TOKEN=$(pso dev:token)
+curl -i http://127.0.0.1:3000/products -H "authorization: Bearer $TOKEN"
 ```
 
-Without the token, or with a wrong one, the answers are exactly those shown in [First endpoint](/getting-started/first-endpoint): `401`, `403`, and `503` when the service behind is down.
+In PowerShell: `$TOKEN = pso dev:token`, then `curl.exe -i http://127.0.0.1:3000/products -H "authorization: Bearer $TOKEN"`.
+
+`pso dev:token` prints only the token, so it can be captured. By default it carries every scope the orchestrator's routes require, for the subject `dev`, and is valid for one hour. `--scopes products:read` gives fewer scopes, `--sub` another subject, `--ttl <seconds>` another lifetime (60 to 86400), and `--json` adds the issuer, audience, scopes and expiry. The Studio API Client signs as the same `dev` user.
+
+Real answers of the reference CRUD (verified: `products` has no service behind it yet):
+
+```text evidence="verified"
+no token                      -> 401
+a token with a forged signature -> 401
+--scopes nothing:here         -> 403
+pso dev:token                 -> 502 (authenticated; the service behind /products is not running)
+```
+
+With a service behind the route, the last answer is the service's own. The other answers are described in [First endpoint](/getting-started/first-endpoint).
 
 ## 5. Troubleshooting: when it does not start
 
@@ -105,7 +111,10 @@ Without the token, or with a wrong one, the answers are exactly those shown in [
 | `port N is already in use` | another process owns the port | change the port in `pso.workspace.json` (to find the process on Windows run `netstat -ano` and look for the port), then run `pso dev` again |
 | `dependencies are not installed` | `npm install` was not run in the orchestrator | pass `--install` or run `npm install` in `gateway/` |
 | a service is `DOWN` after the timeout | it started but its health path does not answer | read `.infra/work/logs/<service>.log`; for Spring check the active profile and the `PSO_JWT_*` settings |
-| every guarded request is `401` | the guard has no key source, or issuer/audience differ from the token | read the orchestrator's `security initialized` line and the `authentication failed reason=...` warnings; compare with the token's claims |
+| every guarded request is `401` | the token is missing or expired, or the service uses its own key source, issuer or audience | take a new `pso dev:token`; read the orchestrator's `security initialized` line and the `authentication failed reason=...` warnings, and the `[pso] <service>: development identity` line of `pso dev` |
+| `PSO_SEC_MISSING` and the orchestrator exits | the workspace has `pso.infra.json` without an identity provider, or the service is started outside `pso dev` | inside a declared infrastructure, choose one: `pso infra:init --identity pso-dev` (or `keycloak`); outside `pso dev`, set the `PSO_JWT_*` variables yourself ([Authentication](/security/authentication)) |
+| `Connection to localhost:5432 refused` (Spring) | the service receives no `DB_URL` and has no development database (created before 0.3.2); `pso dev` prints `no DB_URL and no development database` | `pso database:enable postgresql --service <name>`, then `pso dev` again: the line `development database: embedded PostgreSQL` appears; or point `DB_URL` at your own PostgreSQL |
+| Flyway reports a checksum or version mismatch at start | a migration that was already applied to the development database changed | revert the edit and add a new migration (`pso make:migration`); for throwaway development data, stop `pso dev` and delete `.infra/work/db/<service>/` |
 | `startup failed ... diagnostics=["PSO_..."]` | the route registry or security configuration is invalid | run `pso validate`; fix the first diagnostic |
 | the Spring service stops with a missing configuration message in prod | production requires JWT settings | set `PSO_JWT_JWKS_URI`, `PSO_JWT_ISSUER`, `PSO_JWT_AUDIENCE` |
 
@@ -115,7 +124,7 @@ After any fix the check is the same: `pso services:health` exits 0 and `GET /hea
 
 - Keep one terminal for `pso dev` and use `pso services:health` from another.
 - Use `PSO_LOG_LEVEL=debug` on one service while you investigate, not everywhere.
-- Do not commit `.env`, `.pso/`, the generated part of `.infra/` (the `.gitignore` already keeps it out) or private keys (`keys/*.private.pem`).
+- Do not commit `.env`, `.pso/`, the generated part of `.infra/` (the `.gitignore` already keeps it out, including the development key and database) or private keys.
 - Use `--only` to work on one service without starting the rest.
 
 ## Next steps

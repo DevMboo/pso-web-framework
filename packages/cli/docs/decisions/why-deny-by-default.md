@@ -40,7 +40,7 @@ valid token without scope customers:read  -> 403 PSO_AUTH_FORBIDDEN
 valid token with the scope                -> forwarded to the service
 ```
 
-and a fresh orchestrator with a guarded route but no JWT settings is flagged before it ever runs:
+and a fresh orchestrator with a guarded route but no JWT settings is flagged for production before it ever runs (`pso security:check --env production`; in development `pso dev` provides a development identity instead):
 
 ```text evidence="expected"
 HIGH     SEC005 gateway

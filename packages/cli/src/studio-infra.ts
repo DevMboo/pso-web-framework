@@ -4,6 +4,9 @@ import {
   INFRA_FILE, apply, compose, composeSync, composeTarget, dockerReady, hostsBlockPresent, hostsMarker, loadContract, plan, ps, readState, redact, renderHosts, startupOrder, systemHostsFile, validate,
 } from "@pso/infra";
 import { INFRA_HOOKS } from "./commands-infra.ts";
+import { loadWorkspace } from "@pso/core";
+import { ensureDevIdentity } from "@pso/infra";
+import { orchestratorScopes } from "./http-static.ts";
 import { envDeployPlan, releasesOf } from "./deploy-env.ts";
 
 /**
@@ -23,6 +26,14 @@ export class StudioInfra {
 
   private declared(): boolean { return existsSync(join(this.root, INFRA_FILE)); }
 
+  /** Level 0 (no pso.infra.json): the development identity `pso dev` gives the services; the API Client signs as "dev" with every route scope. */
+  private levelZeroIdentity(): Record<string, unknown> | undefined {
+    const ws = loadWorkspace(this.root).config;
+    if (!ws) return undefined;
+    const id = ensureDevIdentity(this.root, ws.name), scopes = orchestratorScopes(this.root, ws);
+    return { provider: "development (level 0)", issuer: id.issuer, audience: id.audience, jwksContainer: "", jwksHost: "served by pso dev", users: [{ username: "dev", scopes }], scopes };
+  }
+
   environments(): R {
     const { contract, declared, issues } = loadContract(this.root);
     const st = readState(this.root);
@@ -36,7 +47,7 @@ export class StudioInfra {
       return ok({
         environment: p.environment, kind: p.kind, declared: p.declared, summary: p.summary, interrupted: p.interrupted,
         topology: { domain: t.domain, httpsPort: t.httpsPort, runtime: t.runtime, tls: t.tlsSource, secrets: t.secretProvider, project: t.project, api: t.api, publicHosts: t.publicHosts,
-          identity: t.identity ? { provider: t.identity.provider, issuer: t.identity.issuer, audience: t.identity.audience, jwksContainer: t.identity.jwksContainer, jwksHost: t.identity.jwksHost, users: t.identity.users.map((u) => ({ username: u.username, scopes: u.scopes })), scopes: t.identity.scopes } : null,
+          identity: !p.declared && !t.identity ? this.levelZeroIdentity() : t.identity ? { provider: t.identity.provider, issuer: t.identity.issuer, audience: t.identity.audience, jwksContainer: t.identity.jwksContainer, jwksHost: t.identity.jwksHost, users: t.identity.users.map((u) => ({ username: u.username, scopes: u.scopes })), scopes: t.identity.scopes } : null,
           frontends: t.frontends.map((f) => ({ name: f.name, url: f.url, host: f.host, basePath: f.basePath, auth: f.auth, clientId: f.clientId, redirectUris: f.redirectUris, webOrigins: f.webOrigins, microfrontends: f.info.microfrontends })),
           services: t.services.map((s) => ({ name: s.name, role: s.role, runtime: s.runtime, port: s.port, prefix: s.prefix, mtls: s.mtls, db: s.db, containerUrl: s.containerUrl, hostUrl: s.hostUrl, dependsOn: s.dependsOn })) },
         resources: p.resources.map((r) => ({ id: r.id, kind: r.kind, module: r.module, owner: r.owner, description: r.description, status: r.status, action: r.action, reasons: r.reasons, warnings: r.warnings, files: r.files.map((f) => ({ path: f.path, sensitive: f.sensitive })), facts: r.facts, affects: r.affects })),

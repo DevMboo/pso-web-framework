@@ -2,9 +2,9 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { loadWorkspace } from "@pso/core";
-import { ensureWorkDir, workPath, atomicWrite, developmentUserToken, environmentCa, localResolution, mintDevToken, netRequest, NetError, plan, protectFile, redact, redactKnown, rememberSecret, type Topology } from "@pso/infra";
+import { INFRA_FILE, mintLocalDevToken, ensureWorkDir, workPath, atomicWrite, developmentUserToken, environmentCa, localResolution, mintDevToken, netRequest, NetError, plan, protectFile, redact, redactKnown, rememberSecret, type Topology } from "@pso/infra";
 import { INFRA_HOOKS, hasInfraContract } from "./commands-infra.ts";
-import { analyzeOrchestrator, routeRows } from "./http-static.ts";
+import { analyzeOrchestrator, orchestratorScopes, routeRows } from "./http-static.ts";
 
 /**
  * The Studio API Client: real HTTP requests to the workspace's own endpoints, executed by the Studio server (so TLS is verified against the
@@ -126,10 +126,18 @@ export class ApiClient {
     try {
       if (b.auth?.kind === "bearer") { if (!/^[A-Za-z0-9._~+/=-]{8,8192}$/.test(b.auth.token)) return { status: 400, body: { error: "the bearer token contains characters a token cannot have" } }; headers["authorization"] = `Bearer ${b.auth.token}`; rememberSecret(b.auth.token); authNote = "bearer (typed)"; }
       else if (b.auth?.kind === "dev-user") {
-        if (!t) return { status: 400, body: { error: "development users need pso.infra.json" } };
         const user = b.auth.user;
-        const tok = t.identity?.provider === "pso-dev" ? mintDevToken(this.root, t, { sub: user, scopes: t.identity.users.find((u) => u.username === user)?.scopes ?? [] }) : (await developmentUserToken(this.root, t, user)).accessToken;
-        headers["authorization"] = `Bearer ${tok}`; authNote = `development user ${user} (${t.identity?.provider})`;
+        if (!existsSync(join(this.root, INFRA_FILE))) {
+          // level 0 (no pso.infra.json): the development identity `pso dev` gives the services, every route scope
+          const ws = loadWorkspace(this.root).config;
+          if (!ws) return { status: 400, body: { error: "pso.workspace.json could not be read" } };
+          const tok = mintLocalDevToken(this.root, ws.name, { sub: user, scopes: orchestratorScopes(this.root, ws) }).token;
+          headers["authorization"] = `Bearer ${tok}`; authNote = `development user ${user} (level 0)`;
+        } else if (!t) return { status: 400, body: { error: "development users are not available for this environment" } };
+        else {
+          const tok = t.identity?.provider === "pso-dev" ? mintDevToken(this.root, t, { sub: user, scopes: t.identity.users.find((u) => u.username === user)?.scopes ?? [] }) : (await developmentUserToken(this.root, t, user)).accessToken;
+          headers["authorization"] = `Bearer ${tok}`; authNote = `development user ${user} (${t.identity?.provider})`;
+        }
       }
     } catch (e) { return { status: 502, body: { error: `could not obtain a token: ${redact((e as Error).message)}` } }; }
     if (payload) headers["content-length"] = String(payload.length);

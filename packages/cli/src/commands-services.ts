@@ -6,6 +6,9 @@ import { str } from "./args.ts";
 import { explainEnvironment, startDev, type DevOptions } from "./dev.ts";
 import { emit, requireWorkspace, saveWorkspace, kebabName, validateAll, type Command } from "./commands.ts";
 import { hasInfraContract } from "./commands-infra.ts";
+import { orchestratorScopes } from "./http-static.ts";
+import { DEV_TOKEN_MAX_TTL, mintLocalDevToken } from "@pso/infra";
+
 
 export async function liveHealth(s: ServiceDecl): Promise<{ name: string; url: string; status: "UP" | "DOWN"; httpStatus: number | null; ms: number | null }> {
   const url = `http://127.0.0.1:${s.port}${s.health ?? "/actuator/health"}`;
@@ -81,12 +84,13 @@ export const SERVICE_COMMANDS: Record<string, Command> = {
           depsStop = async () => { await infraMod.compose(c, ["stop"]); };
         }
       }
-      const opts: DevOptions = { root, config, readyTimeoutMs: timeoutSec * 1000, install: ctx.flags["install"] === true, ...(str(ctx.flags["toolchain"]) ? { toolchain: str(ctx.flags["toolchain"])! } : {}), log: ctx.print, ...(infra ? { infraEnv: str(ctx.flags["env"]) ?? "" } : {}) };
+      const opts: DevOptions = { root, config, devIdentity: !infra, readyTimeoutMs: timeoutSec * 1000, install: ctx.flags["install"] === true, ...(str(ctx.flags["toolchain"]) ? { toolchain: str(ctx.flags["toolchain"])! } : {}), log: ctx.print, ...(infra ? { infraEnv: str(ctx.flags["env"]) ?? "" } : {}) };
       if (only) opts.only = only;
       ctx.print(`Starting ${(only ?? config.services).length} service(s)...`);
       let session;
       try { session = await startDev(opts); } catch (e) { if (depsStop) await depsStop(); throw e; }
       ctx.print("\nReady:\n" + session.registry().map((e) => `  ${e.name.padEnd(18)} ${e.url.padEnd(26)} ${e.state}/${e.status}`).join("\n"));
+      if (!infra) ctx.print("\nProtected routes accept a development token: pso dev:token  (every scope of the routes; --scopes a,b for fewer)");
       // the frontend development servers of one FEI (its shell and the MEIs it mounts), with the same lifecycle as the services
       // (frontend:dev stops its own servers on the same Ctrl+C)
       const feiFlag = str(ctx.flags["fei"]);
@@ -113,6 +117,27 @@ export const SERVICE_COMMANDS: Record<string, Command> = {
         process.once("SIGTERM", () => handler("SIGTERM"));
       });
       ctx.print("all services stopped");
+      return 0;
+    },
+  },
+
+  "dev:token": {
+    usage: "pso dev:token [--scopes a,b] [--sub <name>] [--ttl <seconds>] [--json]",
+    summary: "Sign a development access token for the services `pso dev` starts in a workspace without pso.infra.json (level 0). Default: every scope the orchestrator's routes require, subject \"dev\", valid 1 hour",
+    run(ctx) {
+      const { root, config } = requireWorkspace(ctx);
+      if (hasInfraContract(root)) throw new CliError("this workspace declares its infrastructure (pso.infra.json): its tokens come from the identity provider declared there", "pso infra:token --user <name> (pso-dev identity), or sign in through Keycloak");
+      const scopesFlag = str(ctx.flags["scopes"]);
+      const scopes = scopesFlag !== undefined ? [...new Set(scopesFlag.split(",").map((x) => x.trim()).filter(Boolean))].sort() : orchestratorScopes(root, config);
+      for (const sc of scopes) if (!/^[A-Za-z0-9:._-]{1,100}$/.test(sc)) throw new CliError(`invalid scope "${sc.slice(0, 40)}"`, "letters, digits and : . _ -");
+      const ttlRaw = str(ctx.flags["ttl"]) ?? "3600";
+      if (!/^\d+$/.test(ttlRaw)) throw new CliError("--ttl must be a whole number of seconds", `60 to ${DEV_TOKEN_MAX_TTL}`);
+      let t;
+      try { t = mintLocalDevToken(root, config.name, { sub: str(ctx.flags["sub"]) ?? "dev", scopes, ttlSec: Number(ttlRaw) }); }
+      catch (e) { const x = e as Error & { hint?: string }; throw new CliError(x.message, x.hint); }
+      if (ctx.flags["json"] === true) { emit(ctx, { token: t.token, expiresAt: t.expiresAt, issuer: t.identity.issuer, audience: t.identity.audience, scopes }, ""); return 0; }
+      // the token alone on stdout, so it can be captured: TOKEN=$(pso dev:token)
+      ctx.print(t.token);
       return 0;
     },
   },

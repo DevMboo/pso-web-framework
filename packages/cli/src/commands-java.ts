@@ -11,6 +11,7 @@ import { cpSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { renderTemplate } from "./templates.ts";
+import { DEV_DB_PROFILE, DEV_DB_PROFILE_ID, hasDevDbProfile } from "./spring-dev-db.ts";
 import { findJavaPackage } from "./generators.ts";
 import { configurationSources, environmentFlag } from "./commands-security.ts";
 import { effectiveProjectEnv } from "./project-env.ts";
@@ -159,6 +160,13 @@ export const JAVA_COMMANDS: Record<string, Command> = {
         if (!z) throw new CliError("pom.xml has an unexpected shape: add io.zonky.test:embedded-postgres (test) yourself");
         if (z.changed) changes.push("pom.xml: + embedded-postgres (test scope, for the service's own tests)");
         pom = z.text;
+        // level 0 (0.3.2): the same embedded PostgreSQL for `pso dev` when the service receives no DB_URL (Maven profile pso-dev-db only)
+        if (!hasDevDbProfile(pom)) {
+          if (/<\/profiles>/.test(pom)) pom = pom.replace(/(\r?\n)?(\s*)<\/profiles>/, (m, nl = "\n") => `${nl}${DEV_DB_PROFILE.replace(/\n$/, "")}${m}`);
+          else if (/<\/project>/.test(pom)) pom = pom.replace(/<\/project>/, `  <profiles>\n${DEV_DB_PROFILE}  </profiles>\n</project>`);
+          else throw new CliError("pom.xml has an unexpected shape: no </project>");
+          changes.push(`pom.xml: + profile ${DEV_DB_PROFILE_ID} (embedded PostgreSQL for pso dev, never in a normal build)`);
+        }
       }
       if (provider === "h2") {
         const h2 = addPomDependency(pom, "h2", H2_DEP);
@@ -195,6 +203,8 @@ export const JAVA_COMMANDS: Record<string, Command> = {
         const pkg = findJavaPackage(dir);
         const testCfg = renderTemplate("service-spring-postgres", { pkg, pkgpath: pkg.split(".").join("/") }, (rel) => !rel.endsWith("TestDatabaseConfig.java"));
         for (const [rel, text] of Object.entries(testCfg)) { const target = join(dir, "src", "test", "java", ...rel.replace(/^src\/test\/java\//, "").split("/")); if (!existsSync(target)) { files[target] = text; changes.push(`${rel}: tests use an embedded PostgreSQL`); } }
+        const devCfg = renderTemplate("service-spring-postgres", { pkg, pkgpath: pkg.split(".").join("/") }, (rel) => !rel.endsWith("DevDatabaseConfig.java"));
+        for (const [rel, text] of Object.entries(devCfg)) { const target = join(dir, ...rel.split("/")); if (!existsSync(target)) { files[target] = text; changes.push(`${rel}: the development database of pso dev (profile ${DEV_DB_PROFILE_ID})`); } }
         const mig = join(dir, "src/main/resources/db/migration");
         if (!existsSync(mig)) { files[join(mig, ".gitkeep")] = ""; changes.push("src/main/resources/db/migration/ (Flyway migrations go here)"); }
       } else {

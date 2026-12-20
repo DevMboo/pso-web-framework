@@ -2,6 +2,7 @@ export * from "./contract.ts";
 export * from "./topology.ts";
 export * from "./engine.ts";
 export * from "./layout.ts";
+export * from "./dev-identity.ts";
 export * from "./render.ts";
 export * from "./secrets.ts";
 export * from "./pki.ts";

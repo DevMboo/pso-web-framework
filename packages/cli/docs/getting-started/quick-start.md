@@ -6,6 +6,23 @@ keywords: [tutorial, quickstart, crud, make:module, make:route, validate, routes
 prerequisites: [The pso command is installed, "Node.js 24 and a JDK 21+", "Docker to run it"]
 related: [getting-started/first-workspace, getting-started/first-endpoint, getting-started/running, tutorials/first-application, architecture/overview]
 ---
+## The shortest path (level 0)
+
+Four commands, nothing to configure: no keys, no certificates, no identity provider and no Docker.
+
+```bash
+pso create workspace shop
+cd shop
+pso create orchestrator gateway --install
+pso dev
+```
+
+The orchestrator's `products` routes are protected from the start, and they stay protected. `pso dev` creates a development signing key in `.infra/identity/dev/` (never committed) and gives its public keys to every service it starts. In a second terminal, `TOKEN=$(pso dev:token)` signs a token with every scope the routes require; see [Running the environment](/getting-started/running#4-make-a-first-authenticated-request).
+
+Add HTTPS, Keycloak or containers later, when you need them: `pso infra:init` ([Infrastructure](/infrastructure/overview)). The rest of this page is the full tour.
+
+## The full tour
+
 These commands are executed by the documentation test suite, so they are known to work with PSO Web {{version}}.
 
 This quick start has two checkpoints. **First, declare and inspect the application** with the commands below; this works without starting

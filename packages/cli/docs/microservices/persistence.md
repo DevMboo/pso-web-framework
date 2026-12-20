@@ -19,10 +19,11 @@ For a complete, tested example with entity, repository, DTOs, transactions and t
 | Dependencies | `pso-data-spring-boot-starter` (JPA, `flyway-core`, `flyway-database-postgresql`, `postgresql` runtime) and the embedded PostgreSQL for tests |
 | `application.yml` | `pso.database.provider: postgresql`; `DB_URL`, `DB_USER`, `DB_PASSWORD` read from the environment; no credentials in the file |
 | Migrations | an empty `src/main/resources/db/migration/`: the service ships no table of its own. Add the first one with `pso make:migration` |
+| Development | the Maven profile `pso-dev-db` and `src/dev/java/<package>/DevDatabaseConfig.java`: `pso dev` runs the service on an embedded PostgreSQL when it receives no `DB_URL`, data in `.infra/work/db/<service>/`; never part of `mvn package` or the image ([Run the workspace](/getting-started/running)) |
 | Tests | `TestDatabaseConfig` starts an **embedded native PostgreSQL** (no Docker); `DatabaseMigrationTests` checks that the data source answers and that every migration was applied |
 | Workspace | `"db": "postgres"` on the service |
 
-Verified file list for `pso create service catalog --db postgres` (database-related files): `src/main/resources/db/migration/.gitkeep`, `src/test/java/com/pso/catalog/DatabaseMigrationTests.java`, `src/test/java/com/pso/catalog/TestDatabaseConfig.java`.
+Verified file list for `pso create service catalog --db postgres` (database-related files): `src/dev/java/com/pso/catalog/DevDatabaseConfig.java`, `src/main/resources/db/migration/.gitkeep`, `src/test/java/com/pso/catalog/DatabaseMigrationTests.java`, `src/test/java/com/pso/catalog/TestDatabaseConfig.java`.
 
 Each service owns its data. **Databases are never shared between services by default.** An existing service can opt in later with `pso database:enable postgresql`; without a chosen provider no database starts ([Database selection and H2](/spring/database-and-h2)).
 
@@ -64,7 +65,8 @@ DROP TABLE outbox_event;
 |---|---|
 | a database in an existing service | `pso database:enable postgresql --service orders` |
 | H2 for quick local work | `pso database:enable h2` (local profile only; refused in staging/prod) |
-| run against a real PostgreSQL locally | start one (the CRUD page shows a Docker command), set `DB_URL`, `DB_USER`, `DB_PASSWORD` |
+| a database while developing, with nothing installed | `pso dev`: the embedded development PostgreSQL, when the service receives no `DB_URL` |
+| run against your own PostgreSQL locally | start one (the CRUD page shows a Docker command), set `DB_URL`, `DB_USER`, `DB_PASSWORD` |
 | events with your data in one transaction | `pso dispatch:outbox` ([decision](/decisions/outbox-or-direct-publish)) |
 
 ## Common mistakes

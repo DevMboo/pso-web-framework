@@ -1,0 +1,44 @@
+{
+  "name": "fei-shop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "rspack serve",
+    "build": "rspack build --mode production",
+    "typecheck": "pso-frontend generate && tsc --noEmit",
+    "test": "node --import @pso/testing/register --test --test-force-exit \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@module-federation/enhanced": "2.9.7",
+    "@pso/channels-client": "file:../../../../../packages/channels-client",
+    "@pso/frontend": "file:../../../../../packages/frontend",
+    "@pso/frontend-client": "file:../../../../../packages/frontend-client",
+    "@pso/frontend-react": "file:../../../../../packages/frontend-react",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-icons": "5.7.0",
+    "react-router-dom": "7.18.5"
+  },
+  "devDependencies": {
+    "@pso/testing": "file:../../../../../packages/testing",
+    "@rspack/cli": "2.3.2",
+    "@rspack/core": "2.3.2",
+    "@rspack/dev-server": "2.2.2",
+    "@tailwindcss/postcss": "4.3.5",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "^24.0.0",
+    "@types/react": "18.3.12",
+    "@types/react-dom": "18.3.1",
+    "css-loader": "7.1.5",
+    "jsdom": "31.0.1",
+    "postcss": "8.5.35",
+    "postcss-loader": "8.2.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

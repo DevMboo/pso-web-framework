@@ -225,11 +225,13 @@ ERROR   PSO_MISPLACED_RESOURCE services/catalog/src/main/java/com/pso/catalog/mi
 
 ### 11. A guard with no JWT configuration (`SEC005`, `PSO_SEC_MISSING`)
 
-A workspace whose orchestrator uses the `jwt` guard but has no issuer, audience or key source:
+A workspace whose orchestrator uses the `jwt` guard but has no issuer, audience or key source, checked for production:
 
 ```bash
-pso security:check
+pso security:check --env production
 ```
+
+In development, a workspace without `pso.infra.json` gets `INFO SEC005` instead: `pso dev` gives the orchestrator its development identity (level 0). Started outside `pso dev`, or in production, the orchestrator still refuses to start without these settings.
 
 ```text evidence="verified"
 HIGH     SEC005 gateway

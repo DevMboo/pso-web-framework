@@ -143,7 +143,9 @@ test("check: public state-changing route, jwt guard without configuration, wide 
   const r = await pso(root, "security:check", "--json");
   assert.equal(r.code, 1);
   const got = ids(r.out);
-  for (const want of ["SEC004:high", "SEC005:high", "SEC009:medium", "SEC008:high"]) assert.ok(got.includes(want), `${want} in ${got.join(",")}`);
+  // SEC005 is information in development without pso.infra.json (`pso dev` provides the identity, 0.3.2) and high everywhere else
+  for (const want of ["SEC004:high", "SEC005:info", "SEC009:medium", "SEC008:high"]) assert.ok(got.includes(want), `${want} in ${got.join(",")}`);
+  assert.ok(ids((await pso(root, "security:check", "--env", "production", "--json")).out).includes("SEC005:high"));
 
   writeFileSync(join(root, "gw/pso.config.json"), JSON.stringify({ security: { jwt: { issuer: "i", audience: "a", jwksUri: "https://idp.test/jwks" } } }));
   writeFileSync(routesFile, readFileSync(routesFile, "utf8").replace("security: { public: true }", "security: { guard: \"jwt\" }"));

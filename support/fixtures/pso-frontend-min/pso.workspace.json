@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "name": "pso-frontend-min",
+  "services": [
+    {
+      "name": "gateway",
+      "path": "orchestrators/gateway",
+      "runtime": "node",
+      "role": "orchestrator",
+      "port": 3000,
+      "health": "/health/ready"
+    }
+  ],
+  "frontends": [
+    {
+      "name": "fei-shop",
+      "kind": "fei",
+      "path": "frontends/fei-shop",
+      "port": 4200
+    },
+    {
+      "name": "mei-catalog",
+      "kind": "mei",
+      "path": "frontends/modules/mei-catalog",
+      "port": 9000
+    }
+  ]
+}

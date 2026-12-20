@@ -5,14 +5,16 @@ import { nativeDispatchEnv } from "./runtimes/dispatch-native.ts";
 import { nativeDevCommand } from "./runtimes/lifecycle.ts";
 import type { ToolchainMode } from "./runtimes/toolchain.ts";
 import { createServer } from "node:net";
+import { createServer as createHttpServer, type Server } from "node:http";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LifecycleManager, WORKSPACE_FILE, type ServiceDecl, type WorkspaceConfig, type State } from "@pso/core";
 import { formatLine, type LogConfig } from "@pso/http";
 import { CliError } from "./fsx.ts";
+import { DEV_DB_PROFILE_ID, planDevDatabase, stopDevDatabase } from "./spring-dev-db.ts";
 import { npmInvocation } from "./proc.ts";
 import { describeSources, effectiveProjectEnv } from "./project-env.ts";
-import { ensureWorkDir, mergeProcessEnvironment, processEnvironment, workPath } from "@pso/infra";
+import { devIdentityVariables, ensureDevIdentity, ensureWorkDir, mergeProcessEnvironment, processEnvironment, workPath, type DevIdentity } from "@pso/infra";
 
 /**
  * Colour for the `pso dev` terminal. The services' output is piped (so it can be mirrored into .infra/work/logs), which makes every child believe it is
@@ -84,6 +86,31 @@ export interface DevOptions {
    * references are resolved now, into the child's environment only. "" means the contract's default environment.
    */
   infraEnv?: string;
+  /**
+   * 0.3.2 (level 0): a workspace without pso.infra.json gets a development identity. PSO creates its signing key on first use, this
+   * session serves the public key set on loopback, and every service receives PSO_JWT_ISSUER / AUDIENCE / JWKS_URI unless it configures
+   * its own key source. Tokens: `pso dev:token`. Never used with an infrastructure contract (its identity provider is the one declared).
+   */
+  devIdentity?: boolean;
+}
+
+/** Serves the development key set on 127.0.0.1 (an ephemeral port) for the services of one `pso dev` session. Only GET of the key set. */
+export function serveDevJwks(jwks: string): Promise<{ server: Server; uri: string }> {
+  return new Promise((resolve, reject) => {
+    const server = createHttpServer((req, res) => {
+      if (req.method === "GET" && (req.url === "/.well-known/jwks.json" || req.url?.startsWith("/.well-known/jwks.json?"))) {
+        res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(jwks); return;
+      }
+      res.writeHead(404, { "content-type": "text/plain" }); res.end("not found");
+    });
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const a = server.address();
+      if (!a || typeof a === "string") { server.close(); reject(new Error("the development key server has no port")); return; }
+      server.unref();
+      resolve({ server, uri: `http://127.0.0.1:${a.port}/.well-known/jwks.json` });
+    });
+  });
 }
 
 /**
@@ -205,6 +232,18 @@ export async function startDev(opts: DevOptions): Promise<DevSession> {
   const regFile = workPath(opts.root, "registry.json");
   const timeout = opts.readyTimeoutMs ?? 120_000;
 
+  // level 0: the development identity, served before any service starts (a service fetches the key set at start or on its first request)
+  /** The development data folder of each service that runs on its embedded PostgreSQL (level 0), to stop that database with the service. */
+  const devDbDirs = new Map<string, string>();
+  let identity: { id: DevIdentity; vars: Record<string, string>; server: Server } | undefined;
+  if (opts.devIdentity && opts.infraEnv === undefined) {
+    const id = ensureDevIdentity(opts.root, opts.config.name);
+    const served = await serveDevJwks(id.jwks);
+    identity = { id, vars: devIdentityVariables(id, served.uri), server: served.server };
+    log(`[pso] development identity: ${id.created ? "signing key created in" : "signing key from"} .infra/identity/dev/ (never committed), public keys at ${served.uri}`);
+  }
+  const closeIdentity = () => { identity?.server.close(); };
+
   const persist = () => {
     for (const e of entries.values()) { const st = lc.state(e.name); e.state = st.state; if (st.error) e.error = st.error; }
     ensureWorkDir(opts.root);
@@ -237,6 +276,15 @@ export async function startDev(opts: DevOptions): Promise<DevSession> {
         // every service gets its own environment: its files, then the environment of this command, then what the workspace declares
         const started = devEnvironment(opts.root, s, opts.env ?? process.env, color);
         for (const n of started.notes) log(`[pso] ${s.name}: ${n}`);
+        if (identity) {
+          const env = (started.env["PSO_ENV"] ?? "development").toLowerCase();
+          if (env === "production" || env === "staging") log(`[pso] ${s.name}: development identity not applied: PSO_ENV is "${env}"`);
+          else {
+            const merged = mergeProcessEnvironment(started.env, identity.vars);
+            if (merged.added.length) log(`[pso] ${s.name}: development identity: ${merged.added.join(", ")}`);
+            for (const x of merged.skipped) log(`[pso] ${s.name}: development identity not applied: ${x.reason}`);
+          }
+        }
         if (opts.infraEnv !== undefined) {
           const pe = processEnvironment(opts.root, s.name, opts.infraEnv || undefined);
           if (pe) {
@@ -248,8 +296,18 @@ export async function startDev(opts: DevOptions): Promise<DevSession> {
             if (pe.missing.length) throw new Error(`secret(s) ${pe.missing.join(", ")} are not provisioned for "${pe.env}": run pso infra:apply --env ${pe.env}`);
           }
         }
+        // level 0 (0.3.2): a database-backed Spring service that receives no DB_URL runs on its embedded development PostgreSQL
+        const plan = identity !== undefined && s.runtime === "spring-boot" && !!s.db && !s.dev?.command ? planDevDatabase(dir, started.env) : undefined;
+        if (plan?.use) {
+          const dbDir = ensureWorkDir(opts.root, "db", s.name);
+          Object.assign(started.env, { SPRING_PROFILES_ACTIVE: plan.profiles, PSO_DEV_DB_DIR: dbDir });
+          devDbDirs.set(s.name, dbDir);
+          if (stopDevDatabase(dbDir)) log(`[pso] ${s.name}: stopped the development database left running by an earlier session`);
+          log(`[pso] ${s.name}: development database: embedded PostgreSQL, data in .infra/work/db/${s.name}/ (no DB_URL given)`);
+        } else if (plan?.note) log(`[pso] ${s.name}: ${plan.note.replace("<service>", s.name)}`);
         // ASP.NET Core, Laravel, FastAPI, Django: the framework's development server, natively or in the PSO toolchain image
-        const [cmd, ...args] = isNativeRuntime(s.runtime) && !s.dev?.command ? nativeDevCommand(s, dir, started.env, (opts.toolchain ?? "auto") as ToolchainMode).argv : devCommand(s);
+        const base = isNativeRuntime(s.runtime) && !s.dev?.command ? nativeDevCommand(s, dir, started.env, (opts.toolchain ?? "auto") as ToolchainMode).argv : devCommand(s);
+        const [cmd, ...args] = plan?.use ? base.flatMap((a) => (a === "spring-boot:run" ? [`-P${DEV_DB_PROFILE_ID}`, a] : [a])) : base;
         const child = spawn(cmd!, args, { cwd: dir, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"], env: started.env });
         procs.set(s.name, child);
         e.pid = child.pid ?? null;
@@ -277,6 +335,8 @@ export async function startDev(opts: DevOptions): Promise<DevSession> {
         killTree(child);
         await Promise.race([done, sleep(10_000)]);
         if (child.exitCode === null && process.platform !== "win32") { try { process.kill(-child.pid!, "SIGKILL"); } catch { /* gone */ } }
+        const dbDir = devDbDirs.get(s.name);
+        if (dbDir) stopDevDatabase(dbDir);
         e.status = "DOWN"; e.pid = null;
       },
     });
@@ -288,6 +348,7 @@ export async function startDev(opts: DevOptions): Promise<DevSession> {
     for (const [, c] of live) killTree(c);
     await Promise.all(live.map(([, c]) => new Promise<void>((r) => (c.exitCode !== null || c.signalCode !== null ? r() : c.once("exit", () => r())))));
     for (const [n] of live) { const e = entries.get(n)!; e.status = "DOWN"; e.pid = null; }
+    for (const [n, dir] of devDbDirs) if (procs.has(n)) stopDevDatabase(dir);
   };
 
   persist();
@@ -296,6 +357,7 @@ export async function startDev(opts: DevOptions): Promise<DevSession> {
   } catch (err) {
     await lc.stop();
     await killRemaining();
+    closeIdentity();
     persist();
     throw new CliError((err as Error).message, "See the service log lines above; fix the cause and re-run `pso dev`");
   }
@@ -321,6 +383,7 @@ export async function startDev(opts: DevOptions): Promise<DevSession> {
       clearInterval(monitor);
       await lc.stop();
       await killRemaining();
+      closeIdentity();
       persist();
     },
   };

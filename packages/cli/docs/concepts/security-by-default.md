@@ -42,7 +42,7 @@ Nothing in your code produced those lines. The route declared `security: { guard
 
 ## A configuration that does not exist yet fails safe
 
-On a fresh orchestrator with a guarded route and no JWT settings, `pso security:check` reports `HIGH SEC005` before you run anything, and the orchestrator itself exits at start-up rather than serving unprotected routes. Both outputs, and the other refusals (a symmetric algorithm, a missing key file, a plain-http JWKS URL), are reproduced in [Validation errors, one by one](/reference/diagnostics-catalog) and [Why the orchestrator refuses to start](/reference/startup-failures).
+On a fresh orchestrator with a guarded route and no JWT settings, `pso security:check --env production` reports `HIGH SEC005` before you run anything, and the orchestrator itself exits at start-up rather than serving unprotected routes. In development the routes stay protected without any setting: `pso dev` gives the orchestrator a development identity (a real signing key it creates, never committed), so the same finding is `INFO` there and `pso dev:token` signs the test tokens. Both outputs, and the other refusals (a symmetric algorithm, a missing key file, a plain-http JWKS URL), are reproduced in [Validation errors, one by one](/reference/diagnostics-catalog) and [Why the orchestrator refuses to start](/reference/startup-failures).
 
 ## Two layers, on purpose
 

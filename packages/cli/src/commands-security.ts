@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, appendFileSync } from "node:fs";
 import { createPublicKey, generateKeyPairSync, randomBytes } from "node:crypto";
-import { join, relative, sep } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { readAuthenticationMode } from "@pso/security";
 import { walkFiles, discover, resolveConfig, envLayer, cmp, type Diagnostic, type WorkspaceConfig } from "@pso/core";
@@ -80,15 +80,56 @@ function* files(dir: string): Generator<string> {
 }
 const posix = (root: string, p: string) => relative(root, p).split(sep).join("/");
 
-function ignoredByGit(root: string, rel: string): boolean {
-  const gi = join(root, ".gitignore");
-  if (!existsSync(gi)) return false;
-  return readFileSync(gi, "utf8").split(/\r?\n/).some((l) => {
-    const t = l.trim();
-    if (!t || t.startsWith("#")) return false;
-    const re = new RegExp("^" + t.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\/$/, "(/.*)?") + "$");
-    return re.test(rel) || re.test(rel.split("/").pop()!) || rel.startsWith(t.replace(/\/$/, "") + "/");
-  });
+/**
+ * Whether Git ignores a workspace file. Real Git answers when the workspace is a repository (`git check-ignore`); otherwise the rules
+ * are evaluated the way Git does: every .gitignore from the workspace root down to the file's folder, patterns anchored by a slash,
+ * `*`, `**` and `?`, directory-only patterns, negation (`!`), the last matching rule wins, and a file inside an ignored folder stays
+ * ignored (Git cannot re-include it). Before 0.3.2 only the root file was read and negation was not understood, so the key material
+ * of the .infra/ allow-list (`.infra/*` with `!.infra/custom/`) was reported as not ignored.
+ */
+export function ignoredByGit(root: string, rel: string): boolean {
+  const g = spawnSync("git", ["check-ignore", "-q", "--no-index", "--", rel], { cwd: root, windowsHide: true, stdio: "ignore" });
+  if (g.status === 0) return true;
+  if (g.status === 1) {
+    // 1 = not ignored, but only trustworthy when the workspace root is the repository's top level (a parent repository has other rules)
+    const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: root, windowsHide: true, encoding: "utf8" });
+    if (top.status === 0 && resolve(top.stdout.trim()).toLowerCase() === resolve(root).toLowerCase()) return false;
+  }
+  return ignoredByRules(root, rel);
+}
+
+/** The .gitignore evaluation without Git (see ignoredByGit). `rel` uses forward slashes, relative to the workspace root. */
+export function ignoredByRules(root: string, rel: string): boolean {
+  const parts = rel.split("/").filter(Boolean);
+  type Rule = { base: string; re: RegExp; negate: boolean; dirOnly: boolean };
+  const rules: Rule[] = [];
+  const glob = (p: string): string => p.split("/").map((seg) => seg === "**" ? "\u0000" : seg.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")).join("/")
+    .replace(/\u0000\//g, "(?:.*/)?").replace(/\/\u0000/g, "(?:/.*)?").replace(/\u0000/g, ".*");
+  for (let depth = 0; depth < parts.length; depth++) {
+    const base = parts.slice(0, depth).join("/");
+    const file = join(root, ...parts.slice(0, depth), ".gitignore");
+    if (!existsSync(file)) continue;
+    for (const raw of readFileSync(file, "utf8").split(/\r?\n/)) {
+      let t = raw.replace(/\s+$/, "");
+      if (!t || t.startsWith("#")) continue;
+      const negate = t.startsWith("!"); if (negate) t = t.slice(1);
+      const dirOnly = t.endsWith("/"); if (dirOnly) t = t.replace(/\/+$/, "");
+      const anchored = t.startsWith("/") || t.includes("/"); t = t.replace(/^\//, "");
+      if (!t) continue;
+      rules.push({ base, re: new RegExp(`^${anchored ? "" : "(?:.*/)?"}${glob(t)}$`), negate, dirOnly });
+    }
+  }
+  const decide = (path: string, isDir: boolean): boolean => {
+    let ignored = false;
+    for (const r of rules) {
+      if (r.base && !path.startsWith(`${r.base}/`)) continue;
+      if (r.dirOnly && !isDir) continue;
+      if (r.re.test(r.base ? path.slice(r.base.length + 1) : path)) ignored = !r.negate;
+    }
+    return ignored;
+  };
+  for (let i = 1; i < parts.length; i++) if (decide(parts.slice(0, i).join("/"), true)) return true; // inside an ignored folder
+  return decide(parts.join("/"), false);
 }
 
 /**
@@ -180,7 +221,11 @@ export function securityCheck(root: string, ws: WorkspaceConfig, environment: st
       if (!has("security.authentication.audience", "security.jwt.audience")) missing.push("security.authentication.audience");
       const hasKey = has("security.authentication.jwks.uri", "security.authentication.publicKey.file", "security.jwt.jwksUri", "security.jwt.publicKeyFile");
       const envOk = !!penv["PSO_JWT_ISSUER"] && !!penv["PSO_JWT_AUDIENCE"] && (!!penv["PSO_JWT_JWKS_URI"] || !!penv["PSO_JWT_PUBLIC_KEY_FILE"]);
-      if (!envOk && (missing.length || !hasKey)) add({ id: "SEC005", severity: "high", resource: orch.path, message: `jwt guard is used but ${[...missing, ...(hasKey ? [] : ["a key source (security.authentication.jwks.uri or security.authentication.publicKey.file)"])].join(", ")} is not configured for "${env}"; the orchestrator will refuse to start`, remediation: `Declare security.authentication.* in pso.config.json, or set the PSO_JWT_* variables${env === "production" ? " in the production environment (environment files are not read for production)" : ` (for development: in ${orch.path}/.env)`}; the legacy security.jwt.* keys are still read` });
+      // 0.3.2 (level 0): in development without pso.infra.json, `pso dev` gives the orchestrator its development identity, so the missing
+      // settings are information there; every other environment, and a process started outside `pso dev`, still refuses to start without them
+      const levelZero = env !== "production" && env !== "staging" && !existsSync(join(root, "pso.infra.json"));
+      const unset = [...missing, ...(hasKey ? [] : ["a key source (security.authentication.jwks.uri or security.authentication.publicKey.file)"])].join(", ");
+      if (!envOk && (missing.length || !hasKey)) add({ id: "SEC005", severity: levelZero ? "info" : "high", resource: orch.path, message: levelZero ? `jwt guard is used and ${unset} is not configured for "${env}": \`pso dev\` provides the development identity (level 0; tokens: pso dev:token); started outside \`pso dev\`, or in production, the orchestrator refuses to start without them` : `jwt guard is used but ${unset} is not configured for "${env}"; the orchestrator will refuse to start`, remediation: `Declare security.authentication.* in pso.config.json, or set the PSO_JWT_* variables${env === "production" ? " in the production environment (environment files are not read for production)" : ` (for development: in ${orch.path}/.env)`}; the legacy security.jwt.* keys are still read` });
       // the evaluated environment, and the production file whenever it exists: a check of development never hides a production mistake
       const uris = new Set<unknown>([cfg.get("security.authentication.jwks.uri") ?? cfg.get("security.jwt.jwksUri") ?? penv["PSO_JWT_JWKS_URI"]]);
       if (env !== "production") { const prod = effectiveConfig(root, ws, orch.name, "production", {}); uris.add(prod.get("security.authentication.jwks.uri") ?? prod.get("security.jwt.jwksUri")); }

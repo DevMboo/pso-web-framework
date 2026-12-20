@@ -292,3 +292,14 @@ export function serviceReferenceDiagnostics(a: Analysis, ws: WorkspaceConfig, or
   }
   return out;
 }
+
+/** Every scope the orchestrator's routes require: what a level-0 development token carries by default. */
+export function orchestratorScopes(root: string, config: WorkspaceConfig): string[] {
+  const scopes = new Set<string>();
+  for (const o of config.services.filter((s) => s.role === "orchestrator")) {
+    const dir = join(root, ...o.path.split("/"));
+    if (!existsSync(dir)) continue;
+    try { for (const r of routeRows(dir, analyzeOrchestrator(dir))) for (const sc of r.scopes ?? []) scopes.add(sc); } catch { /* an invalid registry is reported by pso validate */ }
+  }
+  return [...scopes].sort();
+}

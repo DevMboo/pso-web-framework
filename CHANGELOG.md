@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.3.2 — Level 0: create a workspace and start developing
+
+The npm packages are `0.3.2`. PSO Java (`0.3.0-rc.1`) and the native development kits (`0.3.0`) are unchanged: the Spring security
+starter already accepts a key set on loopback in development.
+
+### Added
+- **Development identity in `pso dev` (level 0).** In a workspace without `pso.infra.json`, protected routes work with nothing
+  prepared by hand: no key, no certificate, no identity provider, no Docker, no `.env`. The first `pso dev` creates an ES256 signing
+  key in `.infra/identity/dev/` (never committed), the session serves its public keys on `127.0.0.1`, and every service starts with
+  `PSO_JWT_ISSUER`, `PSO_JWT_AUDIENCE`, `PSO_JWT_JWKS_URI` and `PSO_JWT_ALGORITHMS`. Security is not switched off: the services verify
+  signature, issuer, audience, expiry and scopes as in production. Before 0.3.2 the default orchestrator (reference CRUD, `jwt` guard)
+  stopped at start-up with `PSO_SEC_MISSING` until keys and a `.env` were written by hand.
+- `pso dev:token [--scopes a,b] [--sub <name>] [--ttl <seconds>] [--json]`: signs a development token with that key. By default it
+  carries every scope the orchestrator's routes require, for the subject `dev`, valid one hour. The Studio API Client signs as the
+  same `dev` user.
+- **Development database for Spring services (level 0).** A Spring service with PostgreSQL (the default CRUD, `--db postgres`) that
+  receives no `DB_URL` runs under `pso dev` on a real embedded PostgreSQL: no Docker, no installed server. It is the native
+  PostgreSQL the service's tests already use, declared in a Maven profile, `pso-dev-db`, with `src/dev/java/.../DevDatabaseConfig.java`;
+  `pso dev` activates the profile and the Spring profile of the same name. The data lives in `.infra/work/db/<service>/` and
+  survives restarts. Before 0.3.2 the default service stopped at start-up with `Connection to localhost:5432 refused`.
+- `pso database:enable postgresql` adds the same to an existing service (and to one created before 0.3.2); a second run changes
+  nothing.
+
+### Rules
+- A service that configures its own key source (`PSO_JWT_JWKS_URI` or `PSO_JWT_PUBLIC_KEY_FILE`) keeps it: the development identity
+  is applied as one group or not at all. A service started with `PSO_ENV=production` or `staging` never receives it.
+- A workspace with `pso.infra.json` uses the identity provider declared there; `pso dev:token` is refused and points to
+  `pso infra:token`.
+- A damaged development key is reported, never replaced silently (tokens already handed out would stop working).
+- The development database is never part of `mvn package` or the container image: the profile adds it to `spring-boot:run` only, and
+  `DevDatabaseConfig` refuses to start with a `prod`, `production` or `staging` Spring profile. `pso dev` does not use it when the
+  service receives a `DB_URL`, runs with `PSO_ENV=production` or `staging`, or in a workspace with `pso.infra.json`.
+- `pso dev` stops the development database with its service. On Windows a service is ended by force, so its own shutdown never runs:
+  `pso dev` stops the PostgreSQL server that runs on exactly that data folder, and at the next start one left by a session that crashed.
+
+### Changed
+- `pso security:check`: `SEC005` (a `jwt` guard without issuer, audience or key source) is `info` in development when the workspace
+  has no `pso.infra.json`, because `pso dev` provides the development identity; it stays `high` for production, staging and a declared
+  infrastructure.
+
+### Fixed
+- `pso security:check` decided whether a private key is ignored by Git from the root `.gitignore` only, without negation, so every key
+  of the `.infra/` allow-list (CA, certificates, identity, the development key) was reported as `SEC001` (critical). It now asks Git
+  (`git check-ignore`) in a repository and otherwise evaluates every `.gitignore` the way Git does (nested files, anchors, `**`,
+  negation, ignored folders).
+
+### Documentation
+- Quick start: the four-command path. Running the environment: no keys or `.env` to write; the first authenticated request uses
+  `pso dev:token`. Fixed the log path (`.infra\work\logs`), the route of the example (`/products`) and the description of a
+  missing configuration (the process refuses to start; it does not deny every request).
+
 ## 0.3.1 — One infrastructure folder
 
 The npm packages are `0.3.1`. PSO Java (`0.3.0-rc.1`) and the native development kits (`0.3.0`) are unchanged: projects generated

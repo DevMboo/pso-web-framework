@@ -26,6 +26,7 @@ import { orchestratorCrudDoc, springCrudDoc } from "./crud-docs.ts";
 import { bindModule, crudBindingFor, unboundModules } from "./crud-binding.ts";
 import { LAYERED_JPA_YML } from "./project-structure.ts";
 import { CUSTOM_README, INFRA_CUSTOM_DIR, INFRA_IGNORE_FILE, ROOT_IGNORE_BLOCK } from "@pso/infra";
+import { DEV_DB_PROFILE } from "./spring-dev-db.ts";
 import { ensureProjectWorkReadme } from "@pso/frontend/node";
 
 export interface Ctx {
@@ -186,6 +187,7 @@ async function createProjectIn(ctx: Ctx, role: "orchestrator" | "service"): Prom
       <scope>test</scope>
     </dependency>
 ` : "";
+  const dbDevProfile = db ? DEV_DB_PROFILE : "";
   const dbname = name.replace(/-/g, "_");
   const prefixFlag = str(ctx.flags["prefix"]);
   if (prefixFlag !== undefined && role === "orchestrator") throw new CliError("--prefix applies to services, not the orchestrator");
@@ -204,7 +206,7 @@ async function createProjectIn(ctx: Ctx, role: "orchestrator" | "service"): Prom
     const isCrud = integ.crudFiles(input);
     Object.assign(files, renderTemplate(integ.template, integ.vars(input), (rel) => template !== "crud" && isCrud(rel)));
   } else if (role === "orchestrator") {
-    const vars = { name, port, prefix, psoVersion: psoJavaVersion(), springDb, dbProvider: "none", pkg, pkgpath: pkg.split(".").join("/"), firstService: firstService ?? "none", dbDeps, dbTestDeps, dbname, crudSection: "", ...frameworkSpecs() };
+    const vars = { name, port, prefix, psoVersion: psoJavaVersion(), springDb, dbProvider: "none", pkg, pkgpath: pkg.split(".").join("/"), firstService: firstService ?? "none", dbDeps, dbTestDeps, dbDevProfile, dbname, crudSection: "", ...frameworkSpecs() };
     if (legacy) Object.assign(files, renderTemplate("orchestrator", vars));
     else {
       Object.assign(files, renderTemplate("orchestrator-modular", vars));
@@ -221,7 +223,7 @@ async function createProjectIn(ctx: Ctx, role: "orchestrator" | "service"): Prom
     }
   } else {
     const crudSection = template === "crud" ? `## Reference CRUD\n\nA complete ${PRODUCT.name} API (\`${prefix === "/" ? "" : prefix}/${PRODUCT.plural}\`) shows the structure at work: see [docs/reference-crud.md](docs/reference-crud.md) for every\nfile, the endpoints, and how to remove it or generate another resource the same way.\n` : "";
-    const vars = { name, port, prefix, psoVersion: psoJavaVersion(), springDb, dbProvider: db ? "postgresql" : "none", pkg, pkgpath: pkg.split(".").join("/"), firstService: firstService ?? "none", dbDeps, dbTestDeps, dbname, crudSection, ...frameworkSpecs() };
+    const vars = { name, port, prefix, psoVersion: psoJavaVersion(), springDb, dbProvider: db ? "postgresql" : "none", pkg, pkgpath: pkg.split(".").join("/"), firstService: firstService ?? "none", dbDeps, dbTestDeps, dbDevProfile, dbname, crudSection, ...frameworkSpecs() };
     if (legacy) Object.assign(files, renderTemplate("service-spring", vars), db ? renderTemplate("service-spring-postgres", vars) : {});
     else {
       Object.assign(files, renderTemplate("service-spring-layered", vars), db ? renderTemplate("service-spring-postgres", vars) : {});

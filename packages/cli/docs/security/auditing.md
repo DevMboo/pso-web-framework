@@ -16,7 +16,7 @@ Exit code `1` on high or critical findings (`--strict` also fails on medium).
 | SEC001 | critical | private key material in a file that is not git-ignored |
 | SEC003 | medium | private key file readable by group or others (POSIX) |
 | SEC004 | high / info | public state-changing route / list of public routes |
-| SEC005 | high | `jwt` guard used but issuer, audience or key source not configured |
+| SEC005 | high (info in development without `pso.infra.json`, where `pso dev` provides the development identity) | `jwt` guard used but issuer, audience or key source not configured |
 | SEC006 | high / critical / medium | Spring chain without `anyRequest().authenticated()`, `anyRequest().permitAll()`, or `permitAll()` beyond health |
 | SEC007 | high | JWKS fetched over plain http |
 | SEC008 | high | secret stored as plain text in configuration |
@@ -26,7 +26,7 @@ Exit code `1` on high or critical findings (`--strict` also fails on medium).
 
 ### Real findings, and what to do
 
-A fresh orchestrator with a guarded route and no JWT settings (expected):
+A fresh orchestrator with a guarded route and no JWT settings, checked with `--env production` (expected; in development without `pso.infra.json` the same finding is `INFO`, because `pso dev` provides the development identity):
 
 ```text evidence="expected"
 HIGH     SEC005 gateway
