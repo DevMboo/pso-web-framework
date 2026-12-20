@@ -53,6 +53,11 @@ export function ensureProjectWorkReadme(projectDir: string): void {
   if (existsSync(f)) return;
   try { mkdirSync(join(projectDir, ".pso"), { recursive: true }); writeFileSync(f, PROJECT_WORK_README); } catch { /* a README must never fail a build */ }
 }
+/**
+ * The PSO logo, the favicon of every page PSO serves (documentation, Studio, a generated FEI's public/favicon.svg). Embedded here for the
+ * pages this package writes itself (the standalone page of a MEI); a test keeps it equal to the official file.
+ */
+export const PSO_FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7d90ff"/><stop offset="1" stop-color="#e66fb0"/></linearGradient></defs><polygon points="0,0 100,0 100,60 60,100 0,100" fill="url(#g)"/></svg>`;
 /** Versions the generated projects are pinned to. They were verified together by a real build. */
 export const TOOLCHAIN = {
   "@rspack/core": "2.3.2", "@rspack/cli": "2.3.2", "@rspack/dev-server": "2.2.2", "@module-federation/enhanced": "2.9.7",
@@ -572,7 +577,7 @@ export async function meiConfig(dir: string, overrides: { env?: NodeJS.ProcessEn
       ...extra,
       ...(production ? [new rspack.SubresourceIntegrityPlugin({ hashFuncNames: ["sha384"], htmlPlugin: false })] : []),
       new rspack.DefinePlugin({ ...defines, ...(fw === "angular" ? ANGULAR_DEFINES(production) : {}), __PSO_DEV__: JSON.stringify(!production), __PSO_MEI__: JSON.stringify(def.name), __PSO_HOST__: JSON.stringify(def.host) }),
-      ...(standalone ? [new rspack.HtmlRspackPlugin({ templateContent: `<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>${def.name} (standalone)</title></head><body><div id="root"></div></body></html>` } as Record<string, unknown>)] : []),
+      ...(standalone ? [new rspack.HtmlRspackPlugin({ templateContent: `<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>${def.name} (standalone)</title><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${encodeURIComponent(PSO_FAVICON_SVG)}"/></head><body><div id="root"></div></body></html>` } as Record<string, unknown>)] : []),
       new ModuleFederationPlugin({ name: ident(def.name), filename: "remoteEntry.js", exposes, shared: sharedConfig(dir, false), manifest: true, dts: false }),
     ],
     devServer: {

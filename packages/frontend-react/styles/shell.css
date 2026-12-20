@@ -1,13 +1,28 @@
 /* Values of the tokens. Loaded by the FEI only (a MEI never redefines the identity of the application). */
 @layer base {
+  /* The default identity is PSO's own (the documentation and Studio palette: warm neutrals, the pink of the logo). An application sets
+     its own by redefining these --pso-* values after this file. */
   :root {
-    --pso-bg: #f6f7f9; --pso-surface: #ffffff; --pso-surface-2: #eef0f4; --pso-fg: #111827; --pso-muted: #5b6472; --pso-line: #d9dde4;
-    --pso-brand: #1d4ed8; --pso-brand-fg: #ffffff; --pso-ok: #15803d; --pso-warn: #b45309; --pso-bad: #b91c1c;
+    --pso-bg: oklch(97.5% 0.005 85); --pso-surface: oklch(99.5% 0.002 85); --pso-surface-2: oklch(94.5% 0.007 85); --pso-fg: oklch(20% 0.01 75);
+    --pso-muted: oklch(46% 0.012 75); --pso-line: oklch(88.5% 0.008 85);
+    --pso-brand: color-mix(in oklab, #e66fb0 68%, black); --pso-brand-fg: #ffffff;
+    --pso-ok: oklch(46% 0.12 150); --pso-warn: oklch(50% 0.11 70); --pso-bad: oklch(50% 0.18 25);
     --pso-radius: 0.5rem; --pso-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   }
   [data-theme="dark"] {
-    --pso-bg: #0b0f17; --pso-surface: #131a26; --pso-surface-2: #1b2433; --pso-fg: #e6e9ef; --pso-muted: #9aa4b5; --pso-line: #2a3446;
-    --pso-brand: #6ea0ff; --pso-brand-fg: #0b1220; --pso-ok: #4ade80; --pso-warn: #fbbf24; --pso-bad: #f87171;
+    --pso-bg: oklch(15% 0.005 75); --pso-surface: oklch(18% 0.006 75); --pso-surface-2: oklch(21.5% 0.007 75); --pso-fg: oklch(95% 0.006 85);
+    --pso-muted: oklch(69% 0.01 80); --pso-line: oklch(27.5% 0.007 75);
+    --pso-brand: #e66fb0; --pso-brand-fg: color-mix(in oklab, #e66fb0 12%, black);
+    --pso-ok: oklch(80% 0.15 150); --pso-warn: oklch(85% 0.14 85); --pso-bad: oklch(72% 0.17 25);
+  }
+  /* before the runtime sets data-theme (first paint, a start-up error page) the system preference applies */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) {
+      --pso-bg: oklch(15% 0.005 75); --pso-surface: oklch(18% 0.006 75); --pso-surface-2: oklch(21.5% 0.007 75); --pso-fg: oklch(95% 0.006 85);
+      --pso-muted: oklch(69% 0.01 80); --pso-line: oklch(27.5% 0.007 75);
+      --pso-brand: #e66fb0; --pso-brand-fg: color-mix(in oklab, #e66fb0 12%, black);
+      --pso-ok: oklch(80% 0.15 150); --pso-warn: oklch(85% 0.14 85); --pso-bad: oklch(72% 0.17 25);
+    }
   }
   html { background: var(--pso-bg); color: var(--pso-fg); font-family: var(--pso-font); }
   body { min-height: 100vh; }

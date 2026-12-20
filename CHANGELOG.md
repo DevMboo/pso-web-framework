@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — One visual identity
+
+### Changed
+- PSO Studio uses the accent of the documentation, the colors of the PSO logo (pink `#e66fb0`, periwinkle `#7d90ff`), in both
+  themes; it used a cyan accent of its own. Neutrals and status colors were already shared.
+- The default theme of a generated FEI (`shell.css` of `@pso/frontend-react` and `@pso/frontend-client`) uses the same palette
+  instead of its blue one. An application that sets its own `--pso-*` values is not affected.
+- A generated FEI uses the PSO logo as favicon (`public/favicon.svg`), and the standalone page of a MEI
+  (`pso frontend:dev --standalone`) has it too; before, a FEI showed a blue "P" and a standalone MEI none.
+- The error pages of the edge (`502`, `503`, ... shown in front of an application) use the same palette, in both color schemes;
+  their style hash in the Content-Security-Policy follows automatically.
+
+### Fixed
+- A FEI on a dark system painted its first frame, and its start-up error page, in the light theme: until the runtime sets
+  `data-theme`, the system preference now applies.
+
 ## 0.3.2 — Level 0: create a workspace and start developing
 
 The npm packages are `0.3.2`. PSO Java (`0.3.0-rc.1`) and the native development kits (`0.3.0`) are unchanged: the Spring security

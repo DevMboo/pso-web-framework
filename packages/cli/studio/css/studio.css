@@ -16,12 +16,14 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --dur-micro: 120ms; --dur-short: 200ms;
   --z-raised: 10; --z-sticky: 200; --z-dropdown: 300; --z-drawer: 400; --z-toast: 500;
 }
+/* the colors of the PSO logo: the same accent as the documentation (portal/assets/portal.css) */
+:root { --pso-pink: #e66fb0; --pso-periwinkle: #7d90ff; }
 :root, :root[data-theme="dark"] {
   color-scheme: dark;
   --color-paper: oklch(15% 0.005 75); --color-paper-2: oklch(18% 0.006 75); --color-paper-3: oklch(21.5% 0.007 75); --color-paper-4: oklch(26% 0.008 75);
   --color-rule: oklch(27.5% 0.007 75); --color-rule-strong: oklch(44% 0.01 75);
   --color-ink: oklch(95% 0.006 85); --color-ink-2: oklch(84% 0.008 85); --color-muted: oklch(69% 0.01 80);
-  --color-accent: oklch(83% 0.12 195); --color-accent-strong: oklch(90% 0.09 195); --color-accent-ink: oklch(17% 0.03 205); --color-focus: oklch(85% 0.12 195);
+  --color-accent: var(--pso-pink); --color-accent-strong: color-mix(in oklab, var(--pso-pink) 72%, white); --color-accent-ink: color-mix(in oklab, var(--pso-pink) 12%, black); --color-focus: var(--pso-pink); --color-accent-2: var(--pso-periwinkle);
   --color-ok: oklch(80% 0.15 150); --color-warn: oklch(85% 0.14 85); --color-bad: oklch(72% 0.17 25); --color-info: oklch(79% 0.09 255); --color-idle: oklch(67% 0.01 80); --color-unknown: oklch(75% 0.07 300);
   --color-code: oklch(12% 0.004 75); --color-shadow: oklch(4% 0.004 75 / .6);
   --tint: 14%;
@@ -31,7 +33,7 @@
   --color-paper: oklch(97.5% 0.005 85); --color-paper-2: oklch(99.5% 0.002 85); --color-paper-3: oklch(94.5% 0.007 85); --color-paper-4: oklch(91% 0.009 85);
   --color-rule: oklch(88.5% 0.008 85); --color-rule-strong: oklch(62% 0.012 80);
   --color-ink: oklch(20% 0.01 75); --color-ink-2: oklch(33% 0.01 75); --color-muted: oklch(46% 0.012 75);
-  --color-accent: oklch(49% 0.1 205); --color-accent-strong: oklch(42% 0.1 205); --color-accent-ink: oklch(99% 0.003 85); --color-focus: oklch(49% 0.12 205);
+  --color-accent: color-mix(in oklab, var(--pso-pink) 68%, black); --color-accent-strong: color-mix(in oklab, var(--pso-pink) 58%, black); --color-accent-ink: #ffffff; --color-focus: color-mix(in oklab, var(--pso-pink) 68%, black); --color-accent-2: color-mix(in oklab, var(--pso-periwinkle) 72%, black);
   --color-ok: oklch(46% 0.12 150); --color-warn: oklch(50% 0.11 70); --color-bad: oklch(50% 0.18 25); --color-info: oklch(47% 0.13 255); --color-idle: oklch(47% 0.012 75); --color-unknown: oklch(47% 0.14 300);
   --color-code: oklch(95.5% 0.006 85); --color-shadow: oklch(25% 0.02 75 / .16);
   --tint: 11%;
