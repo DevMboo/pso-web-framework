@@ -179,11 +179,13 @@ figure.code figcaption { display: flex; align-items: center; gap: var(--sp-3); p
 .copy { display: inline-flex; align-items: center; gap: 6px; background: transparent; color: var(--text-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 4px 9px; font: inherit; font-size: var(--fs-xs); cursor: pointer; }
 .copy:hover { color: var(--text); border-color: var(--border-strong); background: var(--surface-2); }
 .copy.is-copied { color: var(--ok); border-color: var(--ok); }
-figure.code pre { margin: 0; padding: 14px 0; overflow-x: auto; font-size: .84rem; line-height: 1.65; tab-size: 2; scrollbar-width: thin;
+figure.code pre { margin: 0; padding: 14px 0; overflow-x: auto; overflow-wrap: anywhere; font-size: .84rem; line-height: 1.65; tab-size: 2; scrollbar-width: thin;
   background: linear-gradient(270deg, var(--code-bg) 30%, transparent) right / 28px 100% no-repeat local, radial-gradient(farthest-side at 100% 50%, var(--shadow-edge), transparent) right / 12px 100% no-repeat scroll; }
 figure.code pre:focus-visible { outline-offset: -2px; }
-figure.code code { display: block; min-width: max-content; background: none; padding: 0; }
-.line { display: block; padding: 0 16px; white-space: pre; }
+figure.code code { display: block; min-width: 0; background: none; padding: 0; }
+/* a wide line wraps instead of scrolling: its continuation hangs 4ch past the line's own indentation (class iN = N leading spaces); the copied text is unchanged */
+.line { display: block; --i: 0ch; padding: 0 16px 0 calc(16px + var(--i) + 4ch); text-indent: calc(-1 * (var(--i) + 4ch)); white-space: pre-wrap; overflow-wrap: anywhere; }
+.line.i1{--i:1ch}.line.i2{--i:2ch}.line.i3{--i:3ch}.line.i4{--i:4ch}.line.i5{--i:5ch}.line.i6{--i:6ch}.line.i7{--i:7ch}.line.i8{--i:8ch}.line.i9{--i:9ch}.line.i10{--i:10ch}.line.i11{--i:11ch}.line.i12{--i:12ch}.line.i13{--i:13ch}.line.i14{--i:14ch}.line.i15{--i:15ch}.line.i16{--i:16ch}.line.i17{--i:17ch}.line.i18{--i:18ch}.line.i19{--i:19ch}.line.i20{--i:20ch}.line.i21{--i:21ch}.line.i22{--i:22ch}.line.i23{--i:23ch}.line.i24{--i:24ch}.line.i25{--i:25ch}.line.i26{--i:26ch}.line.i27{--i:27ch}.line.i28{--i:28ch}.line.i29{--i:29ch}.line.i30{--i:30ch}.line.i31{--i:31ch}.line.i32{--i:32ch}
 .line.hl { background: var(--code-line); box-shadow: inset 2px 0 var(--accent); }
 .hljs-keyword, .hljs-built_in, .hljs-literal, .hljs-selector-tag, .hljs-meta .hljs-keyword { color: var(--tok-keyword); }
 .hljs-string, .hljs-regexp, .hljs-addition { color: var(--tok-string); }
@@ -210,8 +212,6 @@ figure.code.k-output pre { color: var(--text-2); }
 .k-output .log-level-debug, .k-output .log-level-trace { color: var(--info); }
 .k-output .log-level-warn { color: var(--warn); }
 .k-output .log-level-error, .k-output .log-level-fatal { color: var(--bad); }
-figure.code.k-output.log code { min-width: 0; }
-figure.code.k-output.log .line { white-space: pre-wrap; overflow-wrap: anywhere; }
 figure.code.k-output figcaption .code-lang { color: var(--muted); }
 figure.code.k-http-request figcaption .code-lang { color: var(--info); }
 figure.code.k-http-response figcaption .code-lang { color: var(--accent); }

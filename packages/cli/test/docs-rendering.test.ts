@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
-import { architecture, codeBlock, fileTree, flow } from "../src/portal/render.ts";
+import { architecture, codeBlock, CODE_WIDTH, fileTree, flow, formatJson, layoutJson } from "../src/portal/render.ts";
 import { buildSite } from "../src/portal/build.ts";
 import { ALL_COMMANDS } from "../src/registry.ts";
 
@@ -128,4 +128,33 @@ test("the stylesheet defines the architecture and flow components for both theme
   for (const sel of [".archtree", ".ar-edge", ".ar-client", ".ar-orchestrator", ".ar-service", ".ar-database", ".flow-steps", ".flow-node", ".flow-arrow"]) assert.ok(css.includes(sel), sel);
   assert.match(css, /\.flow-steps \{[^}]*flex-wrap: wrap/, "flows wrap on narrow screens instead of overflowing");
   assert.doesNotMatch(css.slice(css.indexOf("architecture and flow components")), /#[0-9a-f]{3,6}\b/i, "colors come from the existing theme tokens, none are hard-coded");
+});
+
+test("code blocks read without a horizontal scroll: wide JSON is laid out, every other wide line wraps under its own indentation", () => {
+  // a value that fits stays on one line; one that does not gets a member per line, nested values the same rule
+  assert.equal(formatJson({ a: 1, b: [1, 2] }), '{ "a": 1, "b": [1, 2] }');
+  const wide = { name: "catalog", path: "services/catalog", runtime: "spring-boot", role: "service", prefix: "/catalog", db: "postgres", port: 8081, tags: ["a", "b"] };
+  const out = formatJson(wide);
+  assert.deepEqual(JSON.parse(out), wide, "the layout never changes the value");
+  assert.ok(out.split("\n").every((l) => l.length <= CODE_WIDTH), out);
+  assert.match(out, /^\{\n  "name": "catalog",\n/);
+  // a whole JSON block, a wide JSON line in a snippet (key and trailing comma kept) and program output; log output keeps one event per line
+  const block = layoutJson(JSON.stringify({ services: [wide, wide] }), "json");
+  assert.deepEqual(JSON.parse(block), { services: [wide, wide] });
+  assert.ok(block.split("\n").every((l) => l.length <= CODE_WIDTH));
+  const snippet = layoutJson('{\n  "services": [\n    ' + JSON.stringify(wide) + ',\n    ...\n  ]\n}', "json");
+  assert.match(snippet, /^ {4}\{\n {6}"name": "catalog",/m); assert.match(snippet, /^ {4}\},$/m); assert.match(snippet, /^ {4}\.\.\.$/m);
+  assert.match(layoutJson("HTTP/1.1 200 OK\n\n" + JSON.stringify(wide), "text"), /^ {2}"runtime": "spring-boot",$/m);
+  const log = JSON.stringify({ ...wide, level: "info", msg: "orchestrator listening" });
+  assert.equal(layoutJson(log, "jsonl"), log); assert.equal(layoutJson(log, "log"), log); assert.equal(layoutJson(log + "\n" + log, "json"), log + "\n" + log, "JSON Lines in a json fence are a log too");
+  assert.match(codeBlock(log + "\n" + log, "json"), /Log output/);
+  assert.equal(layoutJson("short", "text"), "short"); assert.equal(layoutJson("{ not json " + "x".repeat(120), "json"), "{ not json " + "x".repeat(120));
+  // the copied text of a block is what the page shows; each line carries its indentation (iN) for the hanging indent
+  const java = codeBlock("class A {\n    void m() {}\n}", "java");
+  assert.match(java, /class="line i4"/); assert.match(java, /class="line"/);
+  const css = readFileSync(resolve(import.meta.dirname, "..", "portal", "assets", "portal.css"), "utf8");
+  assert.match(css, /\.line \{[^}]*white-space: pre-wrap;[^}]*\}/, "a code line wraps");
+  assert.match(css, /\.line \{[^}]*text-indent: calc\(-1 \* \(var\(--i\) \+ 4ch\)\)/, "with a hanging indent");
+  assert.match(css, /\.line\.i32\{--i:32ch\}/);
+  assert.match(css, /figure\.code code \{ display: block; min-width: 0;/, "the code never stretches past its column");
 });

@@ -143,6 +143,19 @@ test("responsive: no horizontal overflow on desktop, tablet and mobile; mobile n
   } finally { await ctx.close(); }
 });
 
+test("code blocks: no block scrolls sideways on the pages with the widest code, at desktop and mobile widths", { skip, timeout: 240_000 }, async () => {
+  const pages = ["architecture/manual-crud-0-1.html", "orchestrator/channels.html", "testing/frontend.html", "dispatch/outbox.html", "cloud/kubernetes.html", "getting-started/first-endpoint.html", "tutorials/crud-api.html"];
+  for (const vp of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    for (const p of pages) {
+      const { page, ctx } = await open(p, vp);
+      try {
+        const wide = await page.evaluate(() => [...document.querySelectorAll("figure.code pre")].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => (e.textContent ?? "").slice(0, 80)));
+        assert.deepEqual(wide, [], `${p} at ${vp.width}px: blocks that scroll sideways`);
+      } finally { await ctx.close(); }
+    }
+  }
+});
+
 test("diagrams are interactive and keyboard operable; tabs work with arrow keys", { skip }, async () => {
   const { page, ctx } = await open("index.html");
   try {

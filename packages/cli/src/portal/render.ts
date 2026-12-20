@@ -123,14 +123,65 @@ function logLevel(line: string): { level: LogLevel; start: number; length: numbe
 
 let currentSection = "";
 
+/** The widest code line, in characters, that the content column shows without a horizontal scroll (800px at the code font size). */
+export const CODE_WIDTH = 92;
+
+/** JSON as a reader expects it: a value stays on one line when it fits, otherwise each member goes on its own line (Prettier's rule). */
+export function formatJson(value: unknown, indent = "", width = CODE_WIDTH, used = indent.length): string {
+  const inline = (v: unknown): string => v === null || typeof v !== "object" ? JSON.stringify(v) ?? "null"
+    : Array.isArray(v) ? "[" + v.map(inline).join(", ") + "]"
+    : Object.keys(v).length === 0 ? "{}" : "{ " + Object.entries(v as Record<string, unknown>).map(([k, x]) => JSON.stringify(k) + ": " + inline(x)).join(", ") + " }";
+  const one = inline(value);
+  // the line also carries a trailing comma or bracket: leave one character for it
+  if (value === null || typeof value !== "object" || used + one.length < width) return one;
+  const inner = indent + "  ";
+  if (Array.isArray(value)) return value.length === 0 ? "[]" : "[\n" + value.map((v) => inner + formatJson(v, inner, width)).join(",\n") + "\n" + indent + "]";
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length === 0) return "{}";
+  return "{\n" + entries.map(([k, v]) => { const head = inner + JSON.stringify(k) + ": "; return head + formatJson(v, inner, width, head.length); }).join(",\n") + "\n" + indent + "}";
+}
+
+const parseJson = (text: string): { ok: true; value: unknown } | { ok: false } => { try { return { ok: true, value: JSON.parse(text) }; } catch { return { ok: false }; } };
+
+/** JSON Lines: a log, one event (a JSON object) per line, as a program writes it. */
+export function isJsonLines(body: string): boolean {
+  const events = body.split("\n").filter((l) => l.trim() !== "");
+  return events.length > 1 && !parseJson(body).ok && events.every((l) => /^\{.*\}$/.test(l.trim()) && parseJson(l).ok);
+}
+
+/**
+ * Lays out the JSON of a block so it reads without a horizontal scroll: a whole JSON block is re-indented; in a snippet (with `...` or
+ * comments) or in program output, each line that is too wide and holds one JSON object or array is expanded at its own indentation.
+ * Log output keeps one event per line, as the program writes it (it wraps instead). The Markdown keeps the exact text a run printed.
+ */
+export function layoutJson(body: string, lang: string): string {
+  if (lang === "log" || lang === "jsonl") return body;
+  if (lang === "json" || lang === "jsonc") {
+    const whole = parseJson(body);
+    if (whole.ok && body.split("\n").some((l) => l.length > CODE_WIDTH)) return formatJson(whole.value);
+    if (isJsonLines(body)) return body;
+  }
+  return body.split("\n").map((line) => {
+    if (line.length <= CODE_WIDTH) return line;
+    const m = /^(\s*)((?:"[^"]+"\s*:\s*)?)([[{].*[\]}])(,?)\s*$/.exec(line);
+    if (!m) return line;
+    const parsed = parseJson(m[3]!);
+    if (!parsed.ok || parsed.value === null || typeof parsed.value !== "object") return line;
+    const key = m[2] ? m[2].replace(/\s*:\s*$/, ": ") : "";
+    return m[1] + key + formatJson(parsed.value, m[1]!, CODE_WIDTH, m[1]!.length + key.length) + m[4];
+  }).join("\n");
+}
+
 export function codeBlock(code: string, infoStr: string, extra: { title?: string } = {}): string {
   const info = parseInfo(infoStr);
   let lang = ALIAS[info.lang] ?? info.lang;
+  // a log written in a json fence is shown as the log output it is (one event per line, its level marked)
+  if ((lang === "json" || lang === "jsonc") && isJsonLines(code.replace(/\n$/, ""))) lang = "jsonl";
   if (lang === "tree") return fileTree(code, extra.title ?? info.title);
   if (lang === "architecture") return architecture(code, extra.title ?? info.title);
   if (lang === "flow") return flow(code, extra.title ?? info.title);
   if (lang === "diagram") throw new Error("a ```diagram fence is not a component: use ```architecture (who talks to whom, as a connected hierarchy), ```flow (an ordered execution path) or ```tree (files), or `:::diagram name=...` for the built-in interactive diagrams");
-  const body = code.replace(/\n$/, "");
+  const body = layoutJson(code.replace(/\n$/, ""), lang);
   const kind = classify(lang, body);
   if (kind === "http-request" || kind === "http-response") lang = "http";
   const known = kind !== "output" && kind !== "diagram" && hljs.getLanguage(lang) !== undefined;
@@ -144,7 +195,9 @@ export function codeBlock(code: string, infoStr: string, extra: { title?: string
   const html = lines.map((l, i) => {
     const severity = kind === "output" ? logLevel(raw[i]!) : undefined;
     const content = severity ? esc(raw[i]!.slice(0, severity.start)) + `<span class="log-level log-level-${severity.level}">` + esc(raw[i]!.slice(severity.start, severity.start + severity.length)) + "</span>" + esc(raw[i]!.slice(severity.start + severity.length)) : l;
-    return '<span class="line' + (info.highlight.has(i + 1) ? " hl" : "") + (starts[i] ? " cmd" : "") + (severity ? ` log-${severity.level}` : "") + '">' + (content || " ") + "</span>";
+    // a line wider than the column wraps under its own indentation, a little further in (the stylesheet's hanging indent): no horizontal scroll
+    const lead = Math.min(32, (/^[ \t]*/.exec(raw[i]!)?.[0] ?? "").replace(/\t/g, "  ").length);
+    return '<span class="line' + (lead ? " i" + lead : "") + (info.highlight.has(i + 1) ? " hl" : "") + (starts[i] ? " cmd" : "") + (severity ? ` log-${severity.level}` : "") + '">' + (content || " ") + "</span>";
   }).join("");
   const evidence = info.evidence !== undefined && EVIDENCE[info.evidence] ? '<span class="code-evidence ev-' + info.evidence + '">' + EVIDENCE[info.evidence] + "</span>" : "";
   const shell = lang === "powershell" ? " ps" : lang === "log" || lang === "jsonl" ? " log" : "";

@@ -12,6 +12,14 @@
 - The error pages of the edge (`502`, `503`, ... shown in front of an application) use the same palette, in both color schemes;
   their style hash in the Content-Security-Policy follows automatically.
 
+### Documentation: code blocks without a horizontal scroll
+- Wide JSON is laid out when the page is built: a value stays on one line when it fits, otherwise one member per line. The Markdown
+  keeps the exact text a run printed, so Verified blocks still match their evidence. JSON Lines written in a `json` fence are shown as
+  the log output they are.
+- Every other wide line (commands, output, source) wraps under its own indentation with a hanging indent instead of scrolling; the Copy
+  button still copies the original text. A browser test checks that no block on the widest pages scrolls sideways, at desktop and mobile
+  widths.
+
 ### Documentation: one rule for "partial"
 - "Partial" has a definition ("Page status" in `support/docs/documentation-authoring.md`): a page is partial only when a capability of
   its own subject is missing and that is not a recorded design decision. Each missing capability has exactly one home page; limits of
