@@ -55,9 +55,9 @@ export function ensureProjectWorkReadme(projectDir: string): void {
 }
 /** Versions the generated projects are pinned to. They were verified together by a real build. */
 export const TOOLCHAIN = {
-  "@rspack/core": "2.3.2", "@rspack/cli": "2.3.2", "@rspack/dev-server": "2.2.2", "@module-federation/enhanced": "2.9.3",
+  "@rspack/core": "2.3.2", "@rspack/cli": "2.3.2", "@rspack/dev-server": "2.2.2", "@module-federation/enhanced": "2.9.7",
   react: "18.3.1", "react-dom": "18.3.1", "react-router-dom": "7.18.5", "react-icons": "5.7.0",
-  tailwindcss: "4.3.5", "@tailwindcss/postcss": "4.3.5", "postcss-loader": "8.2.1", "css-loader": "7.1.5", postcss: "8.5.6", typescript: "5.9.3",
+  tailwindcss: "4.3.5", "@tailwindcss/postcss": "4.3.5", "postcss-loader": "8.2.1", "css-loader": "7.1.5", postcss: "8.5.35", typescript: "5.9.3",
   "@types/react": "18.3.12", "@types/react-dom": "18.3.1",
 } as const;
 /**
