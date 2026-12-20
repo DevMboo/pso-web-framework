@@ -1,0 +1,406 @@
+
+$ pso create workspace shop
+created    .gitignore
+created    .infra/.gitignore
+created    .infra/custom/README.md
+created    README.md
+created    docs/README.md
+created    frontends/modules/.gitkeep
+created    orchestrators/.gitkeep
+created    pso.workspace.json
+created    services/.gitkeep
+created    shared/README.md
+created    tests/README.md
+[exit 0]
+
+$ pso create service catalog --runtime django
+created    .dockerignore
+created    .gitignore
+created    .python-version
+created    Dockerfile
+created    config/__init__.py
+created    config/settings.py
+created    config/test_settings.py
+created    config/urls.py
+created    config/wsgi.py
+created    dispatch/catalog.events.json
+created    manage.py
+created    products/__init__.py
+created    products/apps.py
+created    products/migrations/0001_initial.py
+created    products/migrations/__init__.py
+created    products/models.py
+created    products/serializers.py
+created    products/services.py
+created    products/tests/__init__.py
+created    products/tests/test_api.py
+created    products/tests/test_rules.py
+created    products/urls.py
+created    products/views.py
+created    pyproject.toml
+created    tests/__init__.py
+created    tests/test_health.py
+registered "catalog" in pso.workspace.json (port 8081)
+PSO development kit 4 package(s) -> services/catalog/.pso/vendor/python
+locked the dependencies (installed tools)
+[exit 0]
+
+$ pso create orchestrator gateway
+created    .gitignore
+created    README.md
+created    docs/README.md
+created    docs/api/products.collection.json
+created    docs/reference-crud.md
+created    package.json
+created    src/.app/configs/.gitkeep
+created    src/.app/contracts/.gitkeep
+created    src/.app/decorators/.gitkeep
+created    src/.app/filters/.gitkeep
+created    src/.app/guards/jwt.guard.ts
+created    src/.app/interceptors/.gitkeep
+created    src/.app/middlewares/.gitkeep
+created    src/main.ts
+created    src/modules/.gitkeep
+created    src/modules/products/MODULE.pso.ts
+created    src/modules/products/contracts/product.contract.ts
+created    src/modules/products/controllers/product.controller.ts
+created    src/modules/products/dto/request/create-product.dto.ts
+created    src/modules/products/dto/request/update-product.dto.ts
+created    src/modules/products/dto/response/product-page.dto.ts
+created    src/modules/products/dto/response/product.dto.ts
+created    src/modules/products/mappers/product.mapper.ts
+created    src/modules/products/providers/product.provider.ts
+created    src/modules/products/routes/ROUTES.pso.ts
+created    src/modules/products/services/product.service.ts
+created    src/shared/.gitkeep
+created    tests/app.test.ts
+created    tests/products/product.mapper.test.ts
+created    tests/products/product.provider.test.ts
+created    tests/security.test.ts
+created    tests/tsconfig.json
+created    tsconfig.json
+registered "gateway" in pso.workspace.json (port 3000)
+reference CRUD: module "products" bound to service "catalog" (the service of this workspace that serves /products)
+[exit 0]
+
+$ pso validate
+catalog: 6 resource(s), digest efb9973c60ce
+gateway: 12 resource(s), digest e010c0bcf740
+OK
+[exit 0]
+
+$ pso routes:list
+GET     /products                products.list           -> catalog        guard:jwt
+POST    /products                products.create         -> catalog        guard:jwt
+DELETE  /products/:id            products.remove         -> catalog        guard:jwt
+GET     /products/:id            products.find           -> catalog        guard:jwt
+PUT     /products/:id            products.update         -> catalog        guard:jwt
+GET     /products/options        products.options                          public
+[exit 0]
+
+$ pso routes:inspect /products
+GET /products  ->  catalog:8081
+access:   guard jwt, scopes products:read
+defined:  orchestrators/gateway/src/modules/products/routes/ROUTES.pso.ts
+contract: typed (orchestrators/gateway/src/modules/products/contracts/product.contract.ts)
+handlers: none found
+[exit 0]
+
+$ pso infra:init --identity keycloak --runtime docker --users ana,bob:products:read
+wrote pso.infra.json: environment "local" (development, pso.localhost, runtime docker), identity keycloak
+next: pso infra:plan   then   pso infra:apply
+[exit 0]
+
+$ pso docker:up --vendor
+provisioned 17 infrastructure resource(s) of "local" first (pso infra:apply)
+note: the image shop-local-catalog:local exists but was not built by this workspace (another workspace with the same name?): building it again
+note: the image shop-local-gateway:local exists but was not built by this workspace (another workspace with the same name?): building it again
+services/catalog/.pso/vendor/python: PSO development kit current
+vendored 4 framework package(s) 0.3.0-rc.1 into orchestrators/gateway/vendor/pso
+created orchestrators/gateway/Dockerfile
+created orchestrators/gateway/.dockerignore
+building catalog, gateway ...
+   Image shop-local-gateway:local Building 
+   Image shop-local-catalog:local Building 
+  #1 [internal] load local bake definitions
+  #1 reading from stdin 1.33kB 0.0s done
+  #1 DONE 0.0s
+  #2 [gateway internal] load build definition from Dockerfile
+  #2 transferring dockerfile: 1.08kB done
+  #2 DONE 0.0s
+  #3 [catalog internal] load build definition from Dockerfile
+  #3 transferring dockerfile: 1.52kB done
+  #3 DONE 0.0s
+  #4 [catalog] resolve image config for docker-image://docker.io/docker/dockerfile:1
+  #4 DONE 0.6s
+  #5 [gateway] docker-image://docker.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+  #5 resolve docker.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 0.0s done
+  #5 CACHED
+  #6 [gateway internal] load metadata for docker.io/library/node:24-alpine
+  #6 DONE 0.6s
+  #7 [catalog internal] load metadata for docker.io/library/python:3.13.18-slim-trixie
+  #7 DONE 0.8s
+  #8 [catalog internal] load metadata for ghcr.io/astral-sh/uv:0.13.10
+  #8 DONE 0.7s
+  #9 [gateway internal] load .dockerignore
+  #9 transferring context: 104B done
+  #9 DONE 0.6s
+  #10 [catalog internal] load .dockerignore
+  #10 transferring context: 101B done
+  #10 DONE 0.4s
+  #11 [catalog internal] load build context
+  #11 DONE 0.0s
+  #12 [gateway build 1/8] FROM docker.io/library/node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+  #12 resolve docker.io/library/node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f 0.0s done
+  #12 DONE 0.0s
+  #13 [gateway internal] load build context
+  #13 transferring context: 272.95kB 0.1s done
+  #13 DONE 0.1s
+  #14 [catalog uv 1/1] FROM ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f
+  #14 resolve ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f 0.0s done
+  #14 DONE 0.0s
+  #15 [catalog build  1/10] FROM docker.io/library/python:3.13.18-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
+  #15 resolve docker.io/library/python:3.13.18-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 0.0s done
+  #15 DONE 0.1s
+  #16 [gateway build 5/8] RUN npm install
+  #16 CACHED
+  #17 [gateway build 7/8] COPY src ./src
+  #17 CACHED
+  #18 [gateway build 4/8] COPY vendor ./vendor
+  #18 CACHED
+  #19 [gateway build 3/8] COPY package*.json ./
+  #19 CACHED
+  #20 [gateway build 8/8] RUN npm run build && npm prune --omit=dev
+  #20 CACHED
+  #21 [gateway stage-1 4/5] COPY --from=build --chown=node:node /app/dist ./dist
+  #21 CACHED
+  #22 [gateway build 6/8] COPY tsconfig.json ./
+  #22 CACHED
+  #23 [gateway stage-1 3/5] COPY --from=build --chown=node:node /app/node_modules ./node_modules
+  #23 CACHED
+  #24 [gateway build 2/8] WORKDIR /app
+  #24 CACHED
+  #25 [gateway stage-1 5/5] COPY --chown=node:node package.json pso.config*.json ./
+  #25 CACHED
+  #11 [catalog internal] load build context
+  #11 transferring context: 252.90kB 0.0s done
+  #11 DONE 0.1s
+  #26 [catalog build  5/10] COPY .pso/vendor/python .pso/vendor/python
+  #26 CACHED
+  #27 [catalog build  8/10] COPY config config
+  #27 CACHED
+  #28 [catalog build 10/10] COPY dispatch dispatch
+  #28 CACHED
+  #29 [catalog build  6/10] RUN uv sync --locked --no-dev --no-install-project
+  #29 CACHED
+  #30 [catalog stage-2 2/4] RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*  && groupadd --system --gid 10001 app && useradd --system --uid 10001 --gid app --no-create-home app
+  #30 CACHED
+  #31 [catalog stage-2 3/4] WORKDIR /app
+  #31 CACHED
+  #32 [catalog build  9/10] COPY products products
+  #32 CACHED
+  #33 [catalog build  7/10] COPY manage.py ./
+  #33 CACHED
+  #34 [catalog build  2/10] COPY --from=uv /uv /usr/local/bin/uv
+  #34 CACHED
+  #35 [catalog build  4/10] COPY pyproject.toml uv.lock ./
+  #35 CACHED
+  #36 [catalog build  3/10] WORKDIR /app
+  #36 CACHED
+  #37 [catalog stage-2 4/4] COPY --from=build /app /app
+  #37 CACHED
+  #38 [catalog] exporting to image
+  #38 exporting layers done
+  #38 ...
+  #39 [gateway] exporting to image
+  #39 exporting layers done
+  #39 exporting manifest sha256:fa1351668fd04ea8cab6d5455af8d0c25feebd696c257cce6d85f4bdd69ebd0e done
+  #39 exporting config sha256:6061833d7e086de4eb1c67b7b38065817ed469fb58c1d87dc648c77d67f01249 done
+  #39 exporting attestation manifest sha256:3752831c403e60f28aa64f59747f034c105e33d61a298fe34a2316e09e192cb2 0.0s done
+  #39 exporting manifest list sha256:dc19495956a93b464494bc4a66777ae3ff4f106676aacec6db322ab781d3ad9c 0.0s done
+  #39 naming to docker.io/library/shop-local-gateway:local done
+  #39 unpacking to docker.io/library/shop-local-gateway:local 0.0s done
+  #39 DONE 0.2s
+  #38 [catalog] exporting to image
+  #38 exporting manifest sha256:331729478dd6c12d0c90a3eca5c642785fe89fbc1ce59c0886afec430aa0094a 0.0s done
+  #38 exporting config sha256:22d1456daeb02f45d2c4d76827cd24a5fa1f418bf4a1553a5821d7e7cbfd88dd 0.0s done
+  #38 exporting attestation manifest sha256:fa87c84668625a44925323b0f4363dd67006a86f884cabfaf9b48b1169a66a12 0.0s done
+  #38 exporting manifest list sha256:04e254b9aa0bd9602ca293bf5b30bd9d67af202cb057fc0d97e0587b93fe2584 0.0s done
+  #38 naming to docker.io/library/shop-local-catalog:local
+  #38 naming to docker.io/library/shop-local-catalog:local 0.0s done
+  #38 unpacking to docker.io/library/shop-local-catalog:local
+  #38 ...
+  #40 [gateway] resolving provenance for metadata file
+  #40 DONE 0.0s
+  #38 [catalog] exporting to image
+  #38 unpacking to docker.io/library/shop-local-catalog:local 3.9s done
+  #38 DONE 4.1s
+  #41 [catalog] resolving provenance for metadata file
+  #41 DONE 0.0s
+   Image shop-local-catalog:local Built 
+   Image shop-local-gateway:local Built 
+starting 5 container(s) of "local" in dependency order: catalog-db -> idp -> catalog -> gateway -> edge
+  edge configuration accepted by nginx -t
+   Container shop-local-catalog-db-1 Creating 
+   Container shop-local-idp-1 Creating 
+   Container shop-local-catalog-db-1 Created 
+   Container shop-local-idp-1 Created 
+   Container shop-local-catalog-1 Creating 
+   Container shop-local-catalog-1 Created 
+   Container shop-local-gateway-1 Creating 
+   Container shop-local-gateway-1 Created 
+   Container shop-local-edge-1 Creating 
+   Container shop-local-edge-1 Created 
+   Container shop-local-idp-1 Starting 
+   Container shop-local-catalog-db-1 Starting 
+   Container shop-local-catalog-db-1 Started 
+   Container shop-local-idp-1 Started 
+   Container shop-local-catalog-db-1 Waiting 
+   Container shop-local-idp-1 Waiting 
+   Container shop-local-catalog-db-1 Healthy 
+   Container shop-local-idp-1 Healthy 
+   Container shop-local-catalog-1 Starting 
+   Container shop-local-catalog-1 Started 
+   Container shop-local-idp-1 Waiting 
+   Container shop-local-catalog-1 Waiting 
+   Container shop-local-idp-1 Healthy 
+   Container shop-local-catalog-1 Healthy 
+   Container shop-local-gateway-1 Starting 
+   Container shop-local-gateway-1 Started 
+   Container shop-local-gateway-1 Waiting 
+   Container shop-local-idp-1 Waiting 
+   Container shop-local-idp-1 Healthy 
+   Container shop-local-gateway-1 Healthy 
+   Container shop-local-edge-1 Starting 
+   Container shop-local-edge-1 Started 
+   Container shop-local-catalog-1 Waiting 
+   Container shop-local-gateway-1 Waiting 
+   Container shop-local-edge-1 Waiting 
+   Container shop-local-catalog-db-1 Waiting 
+   Container shop-local-idp-1 Waiting 
+   Container shop-local-gateway-1 Healthy 
+   Container shop-local-catalog-db-1 Healthy 
+   Container shop-local-idp-1 Healthy 
+   Container shop-local-catalog-1 Healthy 
+   Container shop-local-edge-1 Healthy 
+catalog          running   healthy    Up 17 seconds (healthy)  8081/tcp
+catalog-db       running   healthy    Up About a minute (healthy) 5432/tcp
+edge             running   healthy    Up 5 seconds (healthy)   127.0.0.1:8443->8443/tcp
+gateway          running   healthy    Up 11 seconds (healthy)  3000/tcp
+idp              running   healthy    Up About a minute (healthy) 8080/tcp, 8443/tcp, 9000/tcp
+
+ready:   api https://api.pso.localhost:8443
+[exit 0]
+
+### GET /products/options (no token)
+status 200
+{"sort":["sku","name","price","createdAt","updatedAt"],"directions":["asc","desc"],"filters":["sku","name","active"],"maxPageSize":100,"defaultPageSize":20}
+
+### GET /products (no token)
+status 401
+{"type":"urn:pso:problem:auth-unauthorized","title":"Authentication required","status":401,"detail":"Valid credentials are required to access this resource.","code":"PSO_AUTH_UNAUTHORIZED","error":"unauthorized","instance":"/products","correlationId":"86dc4ffc-2468-4632-b47e-cf418d65d390"}
+
+### POST /products (bob: products:read)
+status 403
+{"type":"urn:pso:problem:auth-forbidden","title":"Access denied","status":403,"detail":"The authenticated caller is not allowed to perform this operation.","code":"PSO_AUTH_FORBIDDEN","error":"forbidden","instance":"/products","correlationId":"b83b0d86-7b9c-425f-8804-1632311a92d3"}
+
+### POST /products (ana)
+status 201
+location: /products/ed272831-8680-4536-a36a-81e6986515fd
+{"id":"ed272831-8680-4536-a36a-81e6986515fd","sku":"KB-100","name":"Keyboard KB-100","description":"Mechanical, 87 keys","price":"49.90","active":true,"createdAt":"2026-12-20T20:19:10.660084Z","updatedAt":"2026-12-20T20:19:10.660123Z"}
+
+### POST /products (ana)
+status 201
+location: /products/29c9ffaa-b2b6-4140-a97a-2f47b020c8ed
+{"id":"29c9ffaa-b2b6-4140-a97a-2f47b020c8ed","sku":"MS-200","name":"Mouse MS-200","description":null,"price":"19.90","active":true,"createdAt":"2026-12-20T20:19:11.114036Z","updatedAt":"2026-12-20T20:19:11.114053Z"}
+
+### POST /products (ana)
+status 201
+location: /products/e03cb63b-2870-41e0-8b1a-6edc135218b6
+{"id":"e03cb63b-2870-41e0-8b1a-6edc135218b6","sku":"MN-300","name":"Monitor MN-300","description":null,"price":"189.00","active":false,"createdAt":"2026-12-20T20:19:11.479665Z","updatedAt":"2026-12-20T20:19:11.479674Z"}
+
+### POST /products (ana, same sku)
+status 409
+{"type":"urn:pso:problem:http-conflict","title":"Conflict","status":409,"detail":"a product with sku KB-100 already exists","code":"PSO_HTTP_CONFLICT","error":"conflict","instance":"/products","correlationId":"6b7de4f2-8557-4acf-86d0-75f346c7af43"}
+
+### POST /products (ana, invalid)
+status 400
+{"type":"urn:pso:problem:validation-failed","title":"Validation failed","status":400,"detail":"The request is not valid; see the errors member.","code":"PSO_VALIDATION_FAILED","error":"validation_failed","instance":"/products","correlationId":"4a95c088-ab7e-48ca-90da-94cbd8073647","errors":[{"field":"sku","message":"must contain only upper-case letters, digits and inner hyphens (for example KB-100)"},{"field":"name","message":"must have at least 1 character"},{"field":"price","message":"must be a decimal number with at most 10 integer and 2 fraction digits, as a string (for example \"12.50\")"}]}
+
+### GET /products?page=0&size=2&sort=sku,asc (bob)
+status 200
+{"items":[{"id":"ed272831-8680-4536-a36a-81e6986515fd","sku":"KB-100","name":"Keyboard KB-100","description":"Mechanical, 87 keys","price":"49.90","active":true,"createdAt":"2026-12-20T20:19:10.660084Z","updatedAt":"2026-12-20T20:19:10.660123Z"},{"id":"e03cb63b-2870-41e0-8b1a-6edc135218b6","sku":"MN-300","name":"Monitor MN-300","description":null,"price":"189.00","active":false,"createdAt":"2026-12-20T20:19:11.479665Z","updatedAt":"2026-12-20T20:19:11.479674Z"}],"page":0,"size":2,"totalItems":3,"totalPages":2}
+
+### GET /products?name=keyboard (bob)
+status 200
+{"items":[{"id":"ed272831-8680-4536-a36a-81e6986515fd","sku":"KB-100","name":"Keyboard KB-100","description":"Mechanical, 87 keys","price":"49.90","active":true,"createdAt":"2026-12-20T20:19:10.660084Z","updatedAt":"2026-12-20T20:19:10.660123Z"}],"page":0,"size":20,"totalItems":1,"totalPages":1}
+
+### GET /products/ed272831-8680-4536-a36a-81e6986515fd (bob)
+status 200
+{"id":"ed272831-8680-4536-a36a-81e6986515fd","sku":"KB-100","name":"Keyboard KB-100","description":"Mechanical, 87 keys","price":"49.90","active":true,"createdAt":"2026-12-20T20:19:10.660084Z","updatedAt":"2026-12-20T20:19:10.660123Z"}
+
+### PUT /products/ed272831-8680-4536-a36a-81e6986515fd (ana)
+status 200
+{"id":"ed272831-8680-4536-a36a-81e6986515fd","sku":"KB-100","name":"Keyboard KB-100 TKL","description":"Mechanical, 87 keys","price":"44.90","active":true,"createdAt":"2026-12-20T20:19:10.660084Z","updatedAt":"2026-12-20T20:19:13.470573Z"}
+
+### DELETE /products/ed272831-8680-4536-a36a-81e6986515fd (bob)
+status 403
+{"type":"urn:pso:problem:auth-forbidden","title":"Access denied","status":403,"detail":"The authenticated caller is not allowed to perform this operation.","code":"PSO_AUTH_FORBIDDEN","error":"forbidden","instance":"/products/ed272831-8680-4536-a36a-81e6986515fd","correlationId":"07f50182-0056-4662-a1cf-9a0741963c64"}
+
+### DELETE /products/ed272831-8680-4536-a36a-81e6986515fd (ana)
+status 204
+
+
+### GET /products/ed272831-8680-4536-a36a-81e6986515fd (bob)
+status 404
+{"type":"urn:pso:problem:http-not-found","title":"Resource not found","status":404,"detail":"product ed272831-8680-4536-a36a-81e6986515fd does not exist","code":"PSO_HTTP_NOT_FOUND","error":"not_found","instance":"/products/ed272831-8680-4536-a36a-81e6986515fd","correlationId":"325e0de4-5ba0-4bdc-a5c3-1f16991db898"}
+
+### gateway log (security lines)
+gateway-1  | {"ts":"2026-12-20T20:19:09.795Z","level":"warn","msg":"authentication failed","component":"security","reason":"missing_header","route":"GET /products"}
+gateway-1  | {"ts":"2026-12-20T20:19:10.131Z","level":"warn","msg":"authorization denied","component":"security","missing":"scope:products:write","route":"POST /products","correlationId":"b83b0d86-7b9c-425f-8804-1632311a92d3"}
+gateway-1  | {"ts":"2026-12-20T20:19:13.787Z","level":"warn","msg":"authorization denied","component":"security","missing":"scope:products:write","route":"DELETE /products/:id","correlationId":"07f50182-0056-4662-a1cf-9a0741963c64"}
+
+### catalog log (tail)
+catalog-1  | {"ts": "2026-12-20T20:19:10.665Z", "level": "info", "logger": "pso.access", "message": "request", "service": "catalog", "correlationId": "c18a56b8-05de-45c4-b56b-8bb224d215f6", "traceId": "53af32283a07142d64461910cc38e3bc", "method": "POST", "path": "/catalog/products", "status": 201, "durationMs": 173.4}
+catalog-1  | {"ts": "2026-12-20T20:19:11.118Z", "level": "info", "logger": "pso.access", "message": "request", "service": "catalog", "correlationId": "de8a9a39-129b-4228-a22e-6755914881c7", "traceId": "d38933fc15ead0c3e1dde66d3605934f", "method": "POST", "path": "/catalog/products", "status": 201, "durationMs": 27.3}
+catalog-1  | {"ts": "2026-12-20T20:19:11.481Z", "level": "info", "logger": "pso.access", "message": "request", "service": "catalog", "correlationId": "07f99cc5-b378-4d12-8be8-0ce3fce133b8", "traceId": "f89c179c0279620afbfb5ee35923bb88", "method": "POST", "path": "/catalog/products", "status": 201, "durationMs": 4.1}
+catalog-1  | {"ts": "2026-12-20T20:19:11.823Z", "level": "info", "logger": "pso.access", "message": "request", "service": "catalog", "correlationId": "6b7de4f2-8557-4acf-86d0-75f346c7af43", "traceId": "dea3bb31f0c418256e2a2fc2ed83e1ca", "method": "POST", "path": "/catalog/products", "status": 409, "durationMs": 3.2}
+catalog-1  | {"ts": "2026-12-20T20:19:11.825Z", "level": "warning", "logger": "django.request", "message": "Conflict: /catalog/products", "service": "catalog"}
+catalog-1  | {"ts": "2026-12-20T20:19:12.479Z", "level": "info", "logger": "pso.access", "message": "request", "service": "catalog", "correlationId": "57393c25-1447-4fe3-810d-51fdefd3fdce", "traceId": "ec3d9129b59785b3af52fbd00e9f850d", "method": "GET", "path": "/catalog/products", "status": 200, "durationMs": 6.2}
+catalog-1  | {"ts": "2026-12-20T20:19:12.819Z", "level": "info", "logger": "pso.access", "message": "request", "service": "catalog", "correlationId": "4cd1a280-a702-48d4-bdef-5c96d9b9a35a", "traceId": "56323e0c767cf1ce55eaab76dbd0d893", "method": "GET", "path": "/catalog/products", "status": 200, "durationMs": 4.3}
+catalog-1  | {"ts": "2026-12-20T20:19:13.146Z", "level": "info", "logger": "pso.access", "message": "request", "service": "catalog", "correlationId": "5f9a62af-2cfb-4b8a-8d0e-76bfb0220625", "traceId": "f5b230e300654496aca141a40c3dcfcf", "method": "GET", "path": "/catalog/products/ed272831-8680-4536-a36a-81e6986515fd", "status": 200, "durationMs": 3.1}
+catalog-1  | {"ts": "2026-12-20T20:19:13.474Z", "level": "info", "logger": "pso.access", "message": "request", "service": "catalog", "correlationId": "77676191-891e-4b7c-a744-0dae1b738db8", "traceId": "460fceea712790b6f80a1f824771a7fc", "method": "PUT", "path": "/catalog/products/ed272831-8680-4536-a36a-81e6986515fd", "status": 200, "durationMs": 6.0}
+catalog-1  | {"ts": "2026-12-20T20:19:14.140Z", "level": "info", "logger": "pso.access", "message": "request", "service": "catalog", "correlationId": "2dc10f24-4d76-4aca-8872-0b4737dd58b9", "traceId": "cef8d59b034c2e9d4267beb139c64f48", "method": "DELETE", "path": "/catalog/products/ed272831-8680-4536-a36a-81e6986515fd", "status": 204, "durationMs": 3.5}
+catalog-1  | {"ts": "2026-12-20T20:19:14.470Z", "level": "info", "logger": "pso.access", "message": "request", "service": "catalog", "correlationId": "325e0de4-5ba0-4bdc-a5c3-1f16991db898", "traceId": "04226aaf6d0b7c5be4c2d7cf4a1231d3", "method": "GET", "path": "/catalog/products/ed272831-8680-4536-a36a-81e6986515fd", "status": 404, "durationMs": 4.6}
+catalog-1  | {"ts": "2026-12-20T20:19:14.470Z", "level": "warning", "logger": "django.request", "message": "Not Found: /catalog/products/ed272831-8680-4536-a36a-81e6986515fd", "service": "catalog"}
+
+$ pso docker:down --volumes --yes
+   Container shop-local-edge-1 Stopping 
+   Container shop-local-edge-1 Stopped 
+   Container shop-local-edge-1 Removing 
+   Container shop-local-edge-1 Removed 
+   Container shop-local-gateway-1 Stopping 
+   Container shop-local-gateway-1 Stopped 
+   Container shop-local-gateway-1 Removing 
+   Container shop-local-gateway-1 Removed 
+   Container shop-local-catalog-1 Stopping 
+   Container shop-local-catalog-1 Stopped 
+   Container shop-local-catalog-1 Removing 
+   Container shop-local-catalog-1 Removed 
+   Container shop-local-catalog-db-1 Stopping 
+   Container shop-local-idp-1 Stopping 
+   Container shop-local-catalog-db-1 Stopped 
+   Container shop-local-catalog-db-1 Removing 
+   Container shop-local-catalog-db-1 Removed 
+   Container shop-local-idp-1 Stopped 
+   Container shop-local-idp-1 Removing 
+   Container shop-local-idp-1 Removed 
+   Volume shop-local_catalog-db-data Removing 
+   Network shop-local_internal Removing 
+   Network shop-local_edge Removing 
+   Volume shop-local_catalog-db-data Removed 
+   Network shop-local_edge Removed 
+   Network shop-local_internal Removed 
+stopped "local" and deleted its volumes
+[exit 0]
+=== done

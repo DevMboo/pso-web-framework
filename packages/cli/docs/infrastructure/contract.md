@@ -79,7 +79,7 @@ The orchestrator receives every service as an upstream. A service that calls ano
 }
 ```
 
-The `orders` container then receives the same upstream variables as the orchestrator: `PSO_UPSTREAM_CATALOG` (`catalog:<port>` on the private network), `PSO_UPSTREAM_CATALOG_PREFIX`, `PSO_UPSTREAM_CATALOG_TLS=true` and `PSO_UPSTREAM_CATALOG_TLS_CA_FILE`. When the target requires mutual TLS, PSO issues the caller its own client certificate (`orders-client`, never the orchestrator's) and sets `PSO_UPSTREAM_CATALOG_TLS_CERT_FILE` and `_TLS_KEY_FILE`. The ASP.NET Core, Laravel, FastAPI and Django kits read these variables; a Spring service declares its destinations in `application.yml` (`pso.http.services`).
+The `orders` container then receives the same upstream variables as the orchestrator: `PSO_UPSTREAM_CATALOG` (`catalog:<port>` on the private network), `PSO_UPSTREAM_CATALOG_PREFIX`, `PSO_UPSTREAM_CATALOG_TLS=true` and `PSO_UPSTREAM_CATALOG_TLS_CA_FILE`. When the target requires mutual TLS, PSO issues the caller its own client certificate (`orders-client`, never the orchestrator's) and sets `PSO_UPSTREAM_CATALOG_TLS_CERT_FILE` and `_TLS_KEY_FILE`. The ASP.NET Core, Laravel, FastAPI and Django kits read these variables; a Spring service declares its destinations in `application.yml` (`pso.http.client.services`).
 
 The address, prefix and TLS variables stay PSO's. How the application calls the service is its own: `PSO_UPSTREAM_<NAME>_AUTH`, `_AUTH_SCOPE`, `_AUTH_AUDIENCE`, `_AUTH_RESOURCE`, `_RETRY_*` and `_CIRCUIT_*` may be set in `environment`. A name in `calls` that the workspace does not declare, the service itself or the orchestrator is refused (`PSO_INFRA_CALLS`).
 

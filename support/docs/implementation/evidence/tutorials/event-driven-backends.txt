@@ -1,0 +1,227 @@
+# Publish and consume an event: the consuming service in each backend (tutorials/event-driven.md, section "Consume it in your backend")
+# Run on 2026-12-20 with the CLI of this repository (node packages/cli/bin/pso.js), one workspace per backend:
+#   pso create workspace lab; pso create orchestrator gw --template empty; pso dispatch:install redis --service gw; the tutorial's EVENTS.pso.ts, schema and consumer in gw
+#   pso create service billing [--runtime <backend> --template empty --no-lock]   (Spring Boot: pso create service billing --template empty)
+
+################ backend: spring-boot
+created: 0
+
+$ pso dispatch:install redis --service billing
+pom.xml: + pso-dispatch-redis-starter
+application.yml: pso.dispatch.provider = redis (enabled stays false)
+application.yml: + pso.dispatch.redis (values come from environment variables)
+pom.xml: + pso-dispatch-test (test scope: the in-process adapter for this service's tests)
+application-test.yml: pso.dispatch.provider = memory (the tests of this service run without a broker)
+src/main/resources/dispatch/billing.events.json: the (empty) event declarations
+Next: declare your events, then set pso.dispatch.enabled=true (and the broker URL) to activate. See /docs/dispatch/overview.
+[exit 0]
+
+$ pso make:dispatch-event orders.placed --service billing --consume-only --from gw --channel orders.placed --fields orderId:string,fail?:boolean --key orderId
+updated    src/main/resources/dispatch/billing.events.json
+created    src/main/java/com/pso/billing/application/event/OrdersPlacedEvent.java
+
+next: `pso dispatch:validate` checks the declaration, `pso dispatch:lock` records the contract; handle it with `pso make:dispatch-handler orders.placed`
+[exit 0]
+
+$ pso make:dispatch-handler orders.placed --service billing
+created    src/main/java/com/pso/billing/application/event/OrdersPlacedHandler.java
+
+next: implement OrdersPlacedHandler.on, then `pso dispatch:validate` and `pso dispatch:consumers`
+[exit 0]
+
+$ pso dispatch:validate
+INFO    PSO_DISPATCH_UNLOCKED gw (src/dispatch/orders/EVENTS.pso.ts)
+        orders.placed v1 is not locked yet
+        fix: Run `pso dispatch:lock` to record its contract
+INFO    PSO_DISPATCH_UNLOCKED gw (src/dispatch/orders/EVENTS.pso.ts)
+        orders.confirmed v1 is not locked yet
+        fix: Run `pso dispatch:lock` to record its contract
+INFO    PSO_DISPATCH_UNLOCKED billing (src/main/resources/dispatch/billing.events.json)
+        orders.placed v1 is not locked yet
+        fix: Run `pso dispatch:lock` to record its contract
+
+valid. Static validation only: event delivery is verified by running the service against a broker.
+[exit 0]
+
+$ pso dispatch:consumers
+orders.placed                gw  OrderPlacedConsumer  group gw  (src/dispatch/orders/orders.consumer.ts)
+orders.placed                billing  on  group billing  (src/main/java/com/pso/billing/application/event/OrdersPlacedHandler.java)
+[exit 0]
+=== done
+
+################ backend: dotnet
+created: 0
+
+$ pso dispatch:install redis --service billing
+src/Billing/Billing.csproj: + Pso.Dispatch.Redis (version from Directory.Packages.props)
+src/Billing/Program.cs: pso.AddRedisDispatch()
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+packages.lock.json: re-locked (toolchain image mcr.microsoft.com/dotnet/sdk:10.0.404-noble)
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso make:dispatch-event orders.placed --service billing --consume-only --from gw --channel orders.placed --fields orderId:string,fail?:boolean --key orderId
+overwritten src/Billing/dispatch/billing.events.json
+
+next: pso make:dispatch-handler orders.placed --service billing, then pso dispatch:validate
+[exit 0]
+
+$ pso make:dispatch-handler orders.placed --service billing
+created src/Billing/Dispatch/OrdersPlacedHandler.cs
+overwritten src/Billing/Program.cs
+next: implement the handler (delivery is at least once: make it idempotent), then pso dispatch:validate
+[exit 0]
+
+$ pso dispatch:validate
+INFO    PSO_DISPATCH_UNLOCKED gw (src/dispatch/orders/EVENTS.pso.ts)
+        orders.placed v1 is not locked yet
+        fix: Run `pso dispatch:lock` to record its contract
+INFO    PSO_DISPATCH_UNLOCKED gw (src/dispatch/orders/EVENTS.pso.ts)
+        orders.confirmed v1 is not locked yet
+        fix: Run `pso dispatch:lock` to record its contract
+INFO    PSO_DISPATCH_UNLOCKED billing (src/Billing/dispatch/billing.events.json)
+        orders.placed v1 is not locked yet
+        fix: Run `pso dispatch:lock` to record its contract
+
+valid. Static validation only: event delivery is verified by running the service against a broker.
+[exit 0]
+
+$ pso dispatch:consumers
+orders.placed                gw  OrderPlacedConsumer  group gw  (src/dispatch/orders/orders.consumer.ts)
+orders.placed                billing  Billing.Dispatch.OrdersPlacedHandler  group billing  (src/Billing/Program.cs)
+[exit 0]
+=== done
+
+################ backend: laravel
+created: 0
+
+$ pso dispatch:install redis --service billing
+composer.json: + predis/predis 3.8.0
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+warning: the lock file could not be updated now (locking the dependencies of Laravel 13 (PHP 8.4): `composer update --no-install --no-interaction --no-progress --no-scripts` failed (in pso-toolchain-php:c47ad8ca9f28e5bc)); `pso build --service billing` updates it
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso make:dispatch-event orders.placed --service billing --consume-only --from gw --channel orders.placed --fields orderId:string,fail?:boolean --key orderId
+overwritten dispatch/billing.events.json
+
+next: pso make:dispatch-handler orders.placed --service billing, then pso dispatch:validate
+[exit 0]
+
+$ pso make:dispatch-handler orders.placed --service billing
+created app/Dispatch/OrdersPlacedHandler.php
+overwritten app/Providers/AppServiceProvider.php
+next: implement the handler (delivery is at least once: make it idempotent), then pso dispatch:validate
+[exit 0]
+
+$ pso dispatch:validate
+INFO    PSO_DISPATCH_UNLOCKED gw (src/dispatch/orders/EVENTS.pso.ts)
+        orders.placed v1 is not locked yet
+        fix: Run `pso dispatch:lock` to record its contract
+INFO    PSO_DISPATCH_UNLOCKED gw (src/dispatch/orders/EVENTS.pso.ts)
+        orders.confirmed v1 is not locked yet
+        fix: Run `pso dispatch:lock` to record its contract
+INFO    PSO_DISPATCH_UNLOCKED billing (dispatch/billing.events.json)
+        orders.placed v1 is not locked yet
+        fix: Run `pso dispatch:lock` to record its contract
+
+valid. Static validation only: event delivery is verified by running the service against a broker.
+[exit 0]
+
+$ pso dispatch:consumers
+orders.placed                gw  OrderPlacedConsumer  group gw  (src/dispatch/orders/orders.consumer.ts)
+orders.placed                billing  \App\Dispatch\OrdersPlacedHandler  group billing  (app/Providers/AppServiceProvider.php)
+[exit 0]
+=== done
+
+################ backend: fastapi
+created: 0
+
+$ pso dispatch:install redis --service billing
+pyproject.toml: pso-sdk[redis] (the redis client, locked in uv.lock)
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+uv.lock: re-locked (installed tools)
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso make:dispatch-event orders.placed --service billing --consume-only --from gw --channel orders.placed --fields orderId:string,fail?:boolean --key orderId
+overwritten dispatch/billing.events.json
+
+next: pso make:dispatch-handler orders.placed --service billing, then pso dispatch:validate
+[exit 0]
+
+$ pso make:dispatch-handler orders.placed --service billing
+created app/dispatch/orders_placed.py
+overwritten app/main.py
+next: implement the handler (delivery is at least once: make it idempotent), then pso dispatch:validate
+[exit 0]
+
+$ pso dispatch:validate
+INFO    PSO_DISPATCH_UNLOCKED gw (src/dispatch/orders/EVENTS.pso.ts)
+        orders.placed v1 is not locked yet
+        fix: Run `pso dispatch:lock` to record its contract
+INFO    PSO_DISPATCH_UNLOCKED gw (src/dispatch/orders/EVENTS.pso.ts)
+        orders.confirmed v1 is not locked yet
+        fix: Run `pso dispatch:lock` to record its contract
+INFO    PSO_DISPATCH_UNLOCKED billing (dispatch/billing.events.json)
+        orders.placed v1 is not locked yet
+        fix: Run `pso dispatch:lock` to record its contract
+
+valid. Static validation only: event delivery is verified by running the service against a broker.
+[exit 0]
+
+$ pso dispatch:consumers
+orders.placed                gw  OrderPlacedConsumer  group gw  (src/dispatch/orders/orders.consumer.ts)
+orders.placed                billing  on_orders_placed  group billing  (app/dispatch/orders_placed.py)
+[exit 0]
+=== done
+
+################ backend: django
+created: 0
+
+$ pso dispatch:install redis --service billing
+pyproject.toml: pso-sdk[redis] (the redis client, locked in uv.lock)
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+uv.lock: re-locked (installed tools)
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso make:dispatch-event orders.placed --service billing --consume-only --from gw --channel orders.placed --fields orderId:string,fail?:boolean --key orderId
+overwritten dispatch/billing.events.json
+
+next: pso make:dispatch-handler orders.placed --service billing, then pso dispatch:validate
+[exit 0]
+
+$ pso make:app billing --service billing
+created    billing/__init__.py
+created    billing/apps.py
+created    billing/migrations/__init__.py
+created    billing/models.py
+created    billing/tests/__init__.py
+created    billing/urls.py
+[exit 0]
+
+$ pso make:dispatch-handler orders.placed --service billing
+created billing/handlers.py
+next: implement the handler (delivery is at least once: make it idempotent), then pso dispatch:validate
+[exit 0]
+
+$ pso dispatch:validate
+INFO    PSO_DISPATCH_UNLOCKED gw (src/dispatch/orders/EVENTS.pso.ts)
+        orders.placed v1 is not locked yet
+        fix: Run `pso dispatch:lock` to record its contract
+INFO    PSO_DISPATCH_UNLOCKED gw (src/dispatch/orders/EVENTS.pso.ts)
+        orders.confirmed v1 is not locked yet
+        fix: Run `pso dispatch:lock` to record its contract
+INFO    PSO_DISPATCH_UNLOCKED billing (dispatch/billing.events.json)
+        orders.placed v1 is not locked yet
+        fix: Run `pso dispatch:lock` to record its contract
+
+valid. Static validation only: event delivery is verified by running the service against a broker.
+[exit 0]
+
+$ pso dispatch:consumers
+orders.placed                gw  OrderPlacedConsumer  group gw  (src/dispatch/orders/orders.consumer.ts)
+orders.placed                billing  on_orders_placed  group billing  (billing/handlers.py)
+[exit 0]
+=== done

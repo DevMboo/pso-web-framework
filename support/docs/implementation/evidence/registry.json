@@ -335,11 +335,35 @@
         {
           "kind": "transcript",
           "artifact": "support/docs/implementation/evidence/v020/crud-http-examples.json"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/authentication-policy.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-spring-boot.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-dotnet.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-laravel.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-fastapi.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-django.txt"
         }
       ]
     },
     "tutorials/event-driven": {
-      "verified": 6,
+      "verified": 17,
       "evidence": [
         {
           "kind": "test",
@@ -348,24 +372,60 @@
         {
           "kind": "transcript",
           "artifact": "support/docs/implementation/evidence/event-driven-transcript.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/event-driven-backends.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/event-driven-matrix.txt"
         }
       ]
     },
     "tutorials/first-application": {
-      "verified": 1,
+      "verified": 14,
       "evidence": [
         {
           "kind": "test",
           "artifact": "packages/cli/test/docs-architecture.test.ts"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-spring-boot.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-dotnet.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-laravel.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-fastapi.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-django.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-routes.txt"
         }
       ]
     },
     "tutorials/production-deployment": {
-      "verified": 1,
+      "verified": 10,
       "evidence": [
         {
           "kind": "replay",
           "artifact": "support/scripts/docs-evidence.mjs"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/production-deployment-runs.txt"
         }
       ]
     },
@@ -478,6 +538,138 @@
         {
           "kind": "test",
           "artifact": "packages/cli/test/plugins.test.ts"
+        }
+      ]
+    },
+    "tutorials/crud-api": {
+      "verified": 5,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-spring-boot.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-dotnet.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-laravel.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-fastapi.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-django.txt"
+        }
+      ]
+    },
+    "tutorials/multiple-services": {
+      "verified": 16,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/multiple-services-spring-boot.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/multiple-services-dotnet.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/multiple-services-laravel.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/multiple-services-fastapi.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/multiple-services-django.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/multiple-services-containers.txt"
+        }
+      ]
+    },
+    "tutorials/local-debugging": {
+      "verified": 19,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/local-debugging-spring-boot.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/local-debugging-dotnet.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/local-debugging-laravel.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/local-debugging-fastapi.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/local-debugging-django.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/local-debugging-routes.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/multiple-services-containers.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-spring-boot.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-dotnet.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-laravel.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-fastapi.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/first-application-django.txt"
+        }
+      ]
+    },
+    "tutorials/transactional-outbox": {
+      "verified": 10,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/transactional-outbox-spring-boot.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/transactional-outbox-dotnet.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/transactional-outbox-laravel.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/transactional-outbox-fastapi.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/transactional-outbox-django.txt"
         }
       ]
     }

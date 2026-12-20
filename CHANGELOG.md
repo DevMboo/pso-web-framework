@@ -23,6 +23,16 @@
 - `pso dev` without `pso.infra.json` gave a native service no identity and no prefix: Django did not start
   (`PSO_SERVICE_NAME` missing) and the others answered at `/`. `PSO_SERVICE_NAME` and `PSO_SERVICE_PREFIX` now come from the
   workspace, like `PORT`. A service with a database and no `PSO_DB_HOST` gets a note on how to provide one.
+- `pso create orchestrator` bound its reference `products` module to a service only when that service was Spring Boot; with an
+  ASP.NET Core, Laravel, FastAPI or Django `catalog` it waited for a `products` service that never came, and every route answered
+  `502`. The reference CRUD of every runtime is now recognized.
+- `pso docker:up` built a service image only when no image of that name existed. The name is `<workspace>-<service>:<env>`, so a
+  second workspace with the same name started the first one's image, even of another runtime. The workspace now records the images
+  it built (`.infra/work/images.json`) and builds again an image it did not build, with a note.
+- `pso routes:inspect` found the handlers of Spring services only; for the other runtimes it said `handlers: none found`. It now
+  names the ASP.NET Core controller, the Laravel routes file and its controllers, the FastAPI router and the Django URLs and view set.
+- `pso security:policy` and `pso security:check` checked deny-by-default only in Spring Boot services. They now check that an
+  ASP.NET Core, Laravel, FastAPI or Django service is wired to its kit's deny-by-default security (`SEC006` when it is not).
 - .NET: `pso dev` ran `dotnet watch run` in the service folder, which holds the solution, and failed; it now runs the web project.
 - Containers: a service could not call another one directly, because the infrastructure engine wrote `PSO_UPSTREAM_*` for the
   orchestrator only and the contract refused those names. `services.<name>.calls` in `pso.infra.json` now gives a service the

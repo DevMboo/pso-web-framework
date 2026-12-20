@@ -1,0 +1,222 @@
+# multiple-services, fastapi: real run of the PSO CLI 0.3.0 on 2026-12-20 (two services and an orchestrator; the contract file of step 3 copied into orchestrators/gateway/src/.app/contracts before make:client)
+
+$ pso create workspace shop
+created    .gitignore
+created    .infra/.gitignore
+created    .infra/custom/README.md
+created    README.md
+created    docs/README.md
+created    frontends/modules/.gitkeep
+created    orchestrators/.gitkeep
+created    pso.workspace.json
+created    services/.gitkeep
+created    shared/README.md
+created    tests/README.md
+[exit 0]
+
+$ pso create service catalog --runtime fastapi --no-lock
+created    .dockerignore
+created    .gitignore
+created    .python-version
+created    Dockerfile
+created    alembic.ini
+created    app/__init__.py
+created    app/db.py
+created    app/dispatch/__init__.py
+created    app/main.py
+created    app/models/__init__.py
+created    app/models/product.py
+created    app/routers/__init__.py
+created    app/routers/products.py
+created    app/schemas/__init__.py
+created    app/schemas/product.py
+created    app/services/__init__.py
+created    app/services/product_service.py
+created    dispatch/catalog.events.json
+created    migrations/env.py
+created    migrations/script.py.mako
+created    migrations/versions/0001_create_pso_outbox.py
+created    migrations/versions/0002_create_products.py
+created    pyproject.toml
+created    tests/conftest.py
+created    tests/test_health.py
+created    tests/test_product_schema.py
+created    tests/test_products.py
+registered "catalog" in pso.workspace.json (port 8081)
+PSO development kit 4 package(s) -> services/catalog/.pso/vendor/python
+[exit 0]
+
+$ pso create service orders --runtime fastapi --template empty --db postgres --no-lock
+created    .dockerignore
+created    .gitignore
+created    .python-version
+created    Dockerfile
+created    alembic.ini
+created    app/__init__.py
+created    app/db.py
+created    app/dispatch/__init__.py
+created    app/main.py
+created    app/models/__init__.py
+created    app/routers/__init__.py
+created    app/schemas/__init__.py
+created    app/services/__init__.py
+created    dispatch/orders.events.json
+created    migrations/env.py
+created    migrations/script.py.mako
+created    migrations/versions/0001_create_pso_outbox.py
+created    pyproject.toml
+created    tests/conftest.py
+created    tests/test_health.py
+registered "orders" in pso.workspace.json (port 8082)
+PSO development kit 4 package(s) -> services/orders/.pso/vendor/python
+[exit 0]
+
+$ pso create orchestrator gateway
+created    .gitignore
+created    README.md
+created    docs/README.md
+created    docs/api/products.collection.json
+created    docs/reference-crud.md
+created    package.json
+created    src/.app/configs/.gitkeep
+created    src/.app/contracts/.gitkeep
+created    src/.app/decorators/.gitkeep
+created    src/.app/filters/.gitkeep
+created    src/.app/guards/jwt.guard.ts
+created    src/.app/interceptors/.gitkeep
+created    src/.app/middlewares/.gitkeep
+created    src/main.ts
+created    src/modules/.gitkeep
+created    src/modules/products/MODULE.pso.ts
+created    src/modules/products/contracts/product.contract.ts
+created    src/modules/products/controllers/product.controller.ts
+created    src/modules/products/dto/request/create-product.dto.ts
+created    src/modules/products/dto/request/update-product.dto.ts
+created    src/modules/products/dto/response/product-page.dto.ts
+created    src/modules/products/dto/response/product.dto.ts
+created    src/modules/products/mappers/product.mapper.ts
+created    src/modules/products/providers/product.provider.ts
+created    src/modules/products/routes/ROUTES.pso.ts
+created    src/modules/products/services/product.service.ts
+created    src/shared/.gitkeep
+created    tests/app.test.ts
+created    tests/products/product.mapper.test.ts
+created    tests/products/product.provider.test.ts
+created    tests/security.test.ts
+created    tests/tsconfig.json
+created    tsconfig.json
+registered "gateway" in pso.workspace.json (port 3000)
+reference CRUD: module "products" bound to service "catalog" (the service of this workspace that serves /products)
+[exit 0]
+
+$ pso make:client catalog --service orders
+created    app/clients/catalog.py
+
+from orchestrators/gateway/src/.app/contracts/catalog.contract.json (catalog 1.0.0). Declare it: PSO_UPSTREAM_CATALOG=<host>:<port> (and its TLS settings)
+[exit 0]
+
+$ pso validate
+catalog: 7 resource(s), digest 5a7bb7e47740
+orders: 2 resource(s), digest 9d9741ddfefc
+gateway: 13 resource(s), digest 1e2bd497827b
+OK
+[exit 0]
+
+$ pso services:list
+catalog              service       fastapi      :8081  deps=[]
+gateway              orchestrator  node         :3000  deps=[]
+orders               service       fastapi      :8082  deps=[]
+[exit 0]
+
+$ pso graph
+startup order: catalog -> gateway -> orders
+gateway routes GET /products -> catalog
+gateway routes POST /products -> catalog
+gateway routes DELETE /products/:id -> catalog
+gateway routes GET /products/:id -> catalog
+gateway routes PUT /products/:id -> catalog
+gateway routes GET /products/options -> (answered by the orchestrator)
+[exit 0]
+
+$ pso security:policy
+default: deny
+GET     /products                guarded:jwt scopes=[products:read]  -> catalog
+POST    /products                guarded:jwt scopes=[products:write]  -> catalog
+DELETE  /products/:id            guarded:jwt scopes=[products:write]  -> catalog
+GET     /products/:id            guarded:jwt scopes=[products:read]  -> catalog
+PUT     /products/:id            guarded:jwt scopes=[products:write]  -> catalog
+GET     /products/options        public  -> (orchestrator)
+[exit 0]
+
+# step 2: the orders resource and routes
+$ pso make:controller orders --service orders
+created    app/routers/orders.py
+[exit 0]
+
+$ pso make:crud order --orchestrator --to orders
+created    orchestrators/gateway/docs/api/orders.collection.json
+created    orchestrators/gateway/src/modules/orders/MODULE.pso.ts
+created    orchestrators/gateway/src/modules/orders/contracts/order.contract.ts
+created    orchestrators/gateway/src/modules/orders/controllers/order.controller.ts
+created    orchestrators/gateway/src/modules/orders/dto/request/create-order.dto.ts
+created    orchestrators/gateway/src/modules/orders/dto/request/update-order.dto.ts
+created    orchestrators/gateway/src/modules/orders/dto/response/order-page.dto.ts
+created    orchestrators/gateway/src/modules/orders/dto/response/order.dto.ts
+created    orchestrators/gateway/src/modules/orders/mappers/order.mapper.ts
+created    orchestrators/gateway/src/modules/orders/providers/order.provider.ts
+created    orchestrators/gateway/src/modules/orders/routes/ROUTES.pso.ts
+created    orchestrators/gateway/src/modules/orders/services/order.service.ts
+created    orchestrators/gateway/tests/orders/order.mapper.test.ts
+created    orchestrators/gateway/tests/orders/order.provider.test.ts
+
+Order CRUD: scopes orders:read / orders:write, public route GET /orders/options. Development users with every scope get them on the next identity reconciliation.
+reconciled "local" after generating the order CRUD: identity:realm
+  restart if the stack is running: pso docker:restart idp --env local
+[exit 0]
+
+$ pso validate
+catalog: 7 resource(s), digest 5a7bb7e47740
+orders: 3 resource(s), digest 5cddbe8b815e
+gateway: 24 resource(s), digest 768a0d500c25
+OK
+[exit 0]
+
+$ pso routes:list
+GET     /orders                  orders.list           -> orders         guard:jwt
+POST    /orders                  orders.create         -> orders         guard:jwt
+DELETE  /orders/:id              orders.remove         -> orders         guard:jwt
+GET     /orders/:id              orders.find           -> orders         guard:jwt
+PUT     /orders/:id              orders.update         -> orders         guard:jwt
+GET     /orders/options          orders.options                          public
+GET     /products                products.list           -> catalog        guard:jwt
+POST    /products                products.create         -> catalog        guard:jwt
+DELETE  /products/:id            products.remove         -> catalog        guard:jwt
+GET     /products/:id            products.find           -> catalog        guard:jwt
+PUT     /products/:id            products.update         -> catalog        guard:jwt
+GET     /products/options        products.options                          public
+[exit 0]
+
+$ pso routes:inspect /orders
+GET /orders  ->  orders:8082
+access:   guard jwt, scopes orders:read
+defined:  orchestrators/gateway/src/modules/orders/routes/ROUTES.pso.ts
+contract: typed (orchestrators/gateway/src/modules/orders/contracts/order.contract.ts)
+handlers: services/orders/app/routers/orders.py
+[exit 0]
+
+$ pso graph
+startup order: catalog -> gateway -> orders
+gateway routes GET /orders -> orders
+gateway routes POST /orders -> orders
+gateway routes DELETE /orders/:id -> orders
+gateway routes GET /orders/:id -> orders
+gateway routes PUT /orders/:id -> orders
+gateway routes GET /orders/options -> (answered by the orchestrator)
+gateway routes GET /products -> catalog
+gateway routes POST /products -> catalog
+gateway routes DELETE /products/:id -> catalog
+gateway routes GET /products/:id -> catalog
+gateway routes PUT /products/:id -> catalog
+gateway routes GET /products/options -> (answered by the orchestrator)
+[exit 0]
+

@@ -1,0 +1,403 @@
+
+$ pso create workspace shop
+created    .gitignore
+created    .infra/.gitignore
+created    .infra/custom/README.md
+created    README.md
+created    docs/README.md
+created    frontends/modules/.gitkeep
+created    orchestrators/.gitkeep
+created    pso.workspace.json
+created    services/.gitkeep
+created    shared/README.md
+created    tests/README.md
+[exit 0]
+
+$ pso create service catalog --runtime dotnet
+created    .config/dotnet-tools.json
+created    .dockerignore
+created    .gitignore
+created    Catalog.slnx
+created    Directory.Build.props
+created    Directory.Packages.props
+created    Dockerfile
+created    global.json
+created    nuget.config
+created    src/Catalog/Catalog.csproj
+created    src/Catalog/Contracts/ProductContracts.cs
+created    src/Catalog/Controllers/ProductsController.cs
+created    src/Catalog/Data/CatalogDbContext.cs
+created    src/Catalog/Data/Migrations/20260101000000_InitialCreate.Designer.cs
+created    src/Catalog/Data/Migrations/20260101000000_InitialCreate.cs
+created    src/Catalog/Data/Migrations/CatalogDbContextModelSnapshot.cs
+created    src/Catalog/Domain/Product.cs
+created    src/Catalog/Program.cs
+created    src/Catalog/Services/ProductService.cs
+created    src/Catalog/appsettings.json
+created    src/Catalog/dispatch/catalog.events.json
+created    tests/Catalog.Tests/Catalog.Tests.csproj
+created    tests/Catalog.Tests/HealthTests.cs
+created    tests/Catalog.Tests/ProductContractTests.cs
+created    tests/Catalog.Tests/ProductsApiTests.cs
+registered "catalog" in pso.workspace.json (port 8081)
+PSO development kit 6 package(s) -> services/catalog/.pso/vendor/nuget
+locked the dependencies (toolchain image mcr.microsoft.com/dotnet/sdk:10.0.404-noble)
+[exit 0]
+
+$ pso create orchestrator gateway
+created    .gitignore
+created    README.md
+created    docs/README.md
+created    docs/api/products.collection.json
+created    docs/reference-crud.md
+created    package.json
+created    src/.app/configs/.gitkeep
+created    src/.app/contracts/.gitkeep
+created    src/.app/decorators/.gitkeep
+created    src/.app/filters/.gitkeep
+created    src/.app/guards/jwt.guard.ts
+created    src/.app/interceptors/.gitkeep
+created    src/.app/middlewares/.gitkeep
+created    src/main.ts
+created    src/modules/.gitkeep
+created    src/modules/products/MODULE.pso.ts
+created    src/modules/products/contracts/product.contract.ts
+created    src/modules/products/controllers/product.controller.ts
+created    src/modules/products/dto/request/create-product.dto.ts
+created    src/modules/products/dto/request/update-product.dto.ts
+created    src/modules/products/dto/response/product-page.dto.ts
+created    src/modules/products/dto/response/product.dto.ts
+created    src/modules/products/mappers/product.mapper.ts
+created    src/modules/products/providers/product.provider.ts
+created    src/modules/products/routes/ROUTES.pso.ts
+created    src/modules/products/services/product.service.ts
+created    src/shared/.gitkeep
+created    tests/app.test.ts
+created    tests/products/product.mapper.test.ts
+created    tests/products/product.provider.test.ts
+created    tests/security.test.ts
+created    tests/tsconfig.json
+created    tsconfig.json
+registered "gateway" in pso.workspace.json (port 3000)
+reference CRUD: module "products" bound to service "catalog" (the service of this workspace that serves /products)
+[exit 0]
+
+$ pso validate
+catalog: 8 resource(s), digest 36cb9d389065
+gateway: 12 resource(s), digest e010c0bcf740
+OK
+[exit 0]
+
+$ pso routes:list
+GET     /products                products.list           -> catalog        guard:jwt
+POST    /products                products.create         -> catalog        guard:jwt
+DELETE  /products/:id            products.remove         -> catalog        guard:jwt
+GET     /products/:id            products.find           -> catalog        guard:jwt
+PUT     /products/:id            products.update         -> catalog        guard:jwt
+GET     /products/options        products.options                          public
+[exit 0]
+
+$ pso routes:inspect /products
+GET /products  ->  catalog:8081
+access:   guard jwt, scopes products:read
+defined:  orchestrators/gateway/src/modules/products/routes/ROUTES.pso.ts
+contract: typed (orchestrators/gateway/src/modules/products/contracts/product.contract.ts)
+handlers: none found
+[exit 0]
+
+$ pso infra:init --identity keycloak --runtime docker --users ana,bob:products:read
+wrote pso.infra.json: environment "local" (development, pso.localhost, runtime docker), identity keycloak
+next: pso infra:plan   then   pso infra:apply
+[exit 0]
+
+$ pso docker:up --vendor
+provisioned 17 infrastructure resource(s) of "local" first (pso infra:apply)
+note: the image shop-local-catalog:local exists but was not built by this workspace (another workspace with the same name?): building it again
+note: the image shop-local-gateway:local exists but was not built by this workspace (another workspace with the same name?): building it again
+services/catalog/.pso/vendor/nuget: PSO development kit current
+vendored 4 framework package(s) 0.3.0-rc.1 into orchestrators/gateway/vendor/pso
+created orchestrators/gateway/Dockerfile
+created orchestrators/gateway/.dockerignore
+building catalog, gateway ...
+   Image shop-local-catalog:local Building 
+   Image shop-local-gateway:local Building 
+  #1 [internal] load local bake definitions
+  #1 reading from stdin 1.33kB 0.0s done
+  #1 DONE 0.0s
+  #2 [catalog internal] load build definition from Dockerfile
+  #2 transferring dockerfile: 1.24kB done
+  #2 DONE 0.0s
+  #3 [gateway internal] load build definition from Dockerfile
+  #3 transferring dockerfile: 1.08kB done
+  #3 DONE 0.0s
+  #4 [gateway] resolve image config for docker-image://docker.io/docker/dockerfile:1
+  #4 DONE 0.8s
+  #5 [gateway] docker-image://docker.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+  #5 resolve docker.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 0.0s done
+  #5 CACHED
+  #6 [catalog internal] load metadata for mcr.microsoft.com/dotnet/sdk:10.0.404-noble
+  #6 ...
+  #7 [catalog internal] load metadata for mcr.microsoft.com/dotnet/aspnet:10.0.15-noble
+  #7 DONE 0.3s
+  #6 [catalog internal] load metadata for mcr.microsoft.com/dotnet/sdk:10.0.404-noble
+  #6 DONE 0.3s
+  #8 [catalog internal] load .dockerignore
+  #8 transferring context: 102B done
+  #8 ...
+  #9 [gateway internal] load metadata for docker.io/library/node:24-alpine
+  #9 DONE 0.6s
+  #8 [catalog internal] load .dockerignore
+  #8 DONE 0.4s
+  #10 [gateway internal] load .dockerignore
+  #10 transferring context: 104B done
+  #10 DONE 0.1s
+  #11 [catalog build 1/8] FROM mcr.microsoft.com/dotnet/sdk:10.0.404-noble@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff
+  #11 resolve mcr.microsoft.com/dotnet/sdk:10.0.404-noble@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff 0.0s done
+  #11 DONE 0.0s
+  #12 [catalog stage-1 1/4] FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-noble@sha256:446dbac5f41166b69462c29c109999b5bfc893993c4fe112cfe4a25e953272c5
+  #12 resolve mcr.microsoft.com/dotnet/aspnet:10.0.15-noble@sha256:446dbac5f41166b69462c29c109999b5bfc893993c4fe112cfe4a25e953272c5 0.0s done
+  #12 DONE 0.0s
+  #13 [catalog stage-1 2/4] RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+  #13 CACHED
+  #14 [catalog stage-1 3/4] WORKDIR /app
+  #14 CACHED
+  #15 [gateway build 1/8] FROM docker.io/library/node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+  #15 resolve docker.io/library/node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f 0.0s done
+  #15 DONE 0.0s
+  #16 [gateway internal] load build context
+  #16 transferring context: 272.95kB 0.0s done
+  #16 DONE 0.1s
+  #17 [catalog internal] load build context
+  #17 transferring context: 333.54kB 0.0s done
+  #17 DONE 0.0s
+  #18 [gateway build 3/8] COPY package*.json ./
+  #18 CACHED
+  #19 [gateway build 5/8] RUN npm install
+  #19 CACHED
+  #20 [gateway build 6/8] COPY tsconfig.json ./
+  #20 CACHED
+  #21 [gateway build 8/8] RUN npm run build && npm prune --omit=dev
+  #21 CACHED
+  #22 [gateway stage-1 4/5] COPY --from=build --chown=node:node /app/dist ./dist
+  #22 CACHED
+  #23 [gateway build 7/8] COPY src ./src
+  #23 CACHED
+  #24 [gateway build 2/8] WORKDIR /app
+  #24 CACHED
+  #25 [gateway stage-1 3/5] COPY --from=build --chown=node:node /app/node_modules ./node_modules
+  #25 CACHED
+  #26 [gateway build 4/8] COPY vendor ./vendor
+  #26 CACHED
+  #27 [gateway stage-1 5/5] COPY --chown=node:node package.json pso.config*.json ./
+  #27 CACHED
+  #28 [catalog build 3/8] COPY global.json nuget.config Directory.Build.props Directory.Packages.props Catalog.slnx ./
+  #28 CACHED
+  #29 [catalog build 2/8] WORKDIR /src
+  #29 CACHED
+  #30 [catalog build 4/8] COPY .pso/vendor/nuget .pso/vendor/nuget
+  #30 CACHED
+  #31 [catalog build 5/8] COPY src/Catalog/Catalog.csproj src/Catalog/packages.lock.json* src/Catalog/
+  #31 DONE 0.1s
+  #32 [gateway] exporting to image
+  #32 exporting layers done
+  #32 exporting manifest sha256:fa1351668fd04ea8cab6d5455af8d0c25feebd696c257cce6d85f4bdd69ebd0e done
+  #32 exporting config sha256:6061833d7e086de4eb1c67b7b38065817ed469fb58c1d87dc648c77d67f01249 done
+  #32 exporting attestation manifest sha256:079216179850164f19d6e61abab58cae12405cd9d3ce85ea2e9b5e63cb164bb7 0.0s done
+  #32 exporting manifest list sha256:956aea259544491a0e412fff0e694438534db28ff8fbe0d4f9347ffa41b74644 0.0s done
+  #32 naming to docker.io/library/shop-local-gateway:local
+  #32 naming to docker.io/library/shop-local-gateway:local done
+  #32 unpacking to docker.io/library/shop-local-gateway:local 0.0s done
+  #32 DONE 0.1s
+  #33 [gateway] resolving provenance for metadata file
+  #33 DONE 0.0s
+  #34 [catalog build 6/8] RUN dotnet restore src/Catalog/Catalog.csproj --locked-mode
+  #34 1.155   Determining projects to restore...
+  #34 7.938   Restored /src/src/Catalog/Catalog.csproj (in 6.39 sec).
+  #34 DONE 8.5s
+  #35 [catalog build 7/8] COPY src src
+  #35 DONE 0.1s
+  #36 [catalog build 8/8] RUN dotnet publish src/Catalog/Catalog.csproj -c Release --no-restore -o /app /p:UseAppHost=false
+  #36 3.190   Catalog -> /src/src/Catalog/bin/Release/net10.0/Catalog.dll
+  #36 3.279   Catalog -> /app/
+  #36 DONE 3.4s
+  #37 [catalog stage-1 4/4] COPY --from=build /app .
+  #37 DONE 0.1s
+  #38 [catalog] exporting to image
+  #38 exporting layers
+  #38 exporting layers 0.4s done
+  #38 exporting manifest sha256:64b256662e1fabd111ad5176a77888828a9caeb047e9e57d55d39dfb1f6c8a02 0.0s done
+  #38 exporting config sha256:771f38d3eff28ea1f955eda89ced803bfd60b97155da1ab199b01a51a510ffe3 0.0s done
+  #38 exporting attestation manifest sha256:e226da6cac94f9d33d94bceda06f160742ac049fb3b758af107a896608f839d8 0.0s done
+  #38 exporting manifest list sha256:253f0a3d2610d7e2ee48d201ce4301edfc5042df0cc62205bf47e139f2e3a1cd 0.0s done
+  #38 naming to docker.io/library/shop-local-catalog:local done
+  #38 unpacking to docker.io/library/shop-local-catalog:local 0.1s done
+  #38 DONE 0.7s
+  #39 [catalog] resolving provenance for metadata file
+  #39 DONE 0.0s
+   Image shop-local-catalog:local Built 
+   Image shop-local-gateway:local Built 
+starting 5 container(s) of "local" in dependency order: catalog-db -> idp -> catalog -> gateway -> edge
+  edge configuration accepted by nginx -t
+   Container shop-local-catalog-db-1 Creating 
+   Container shop-local-idp-1 Creating 
+   Container shop-local-catalog-db-1 Created 
+   Container shop-local-idp-1 Created 
+   Container shop-local-catalog-1 Creating 
+   Container shop-local-catalog-1 Created 
+   Container shop-local-gateway-1 Creating 
+   Container shop-local-gateway-1 Created 
+   Container shop-local-edge-1 Creating 
+   Container shop-local-edge-1 Created 
+   Container shop-local-idp-1 Starting 
+   Container shop-local-catalog-db-1 Starting 
+   Container shop-local-catalog-db-1 Started 
+   Container shop-local-idp-1 Started 
+   Container shop-local-idp-1 Waiting 
+   Container shop-local-catalog-db-1 Waiting 
+   Container shop-local-catalog-db-1 Healthy 
+   Container shop-local-idp-1 Healthy 
+   Container shop-local-catalog-1 Starting 
+   Container shop-local-catalog-1 Started 
+   Container shop-local-idp-1 Waiting 
+   Container shop-local-catalog-1 Waiting 
+   Container shop-local-idp-1 Healthy 
+   Container shop-local-catalog-1 Healthy 
+   Container shop-local-gateway-1 Starting 
+   Container shop-local-gateway-1 Started 
+   Container shop-local-idp-1 Waiting 
+   Container shop-local-gateway-1 Waiting 
+   Container shop-local-idp-1 Healthy 
+   Container shop-local-gateway-1 Healthy 
+   Container shop-local-edge-1 Starting 
+   Container shop-local-edge-1 Started 
+   Container shop-local-idp-1 Waiting 
+   Container shop-local-catalog-1 Waiting 
+   Container shop-local-gateway-1 Waiting 
+   Container shop-local-edge-1 Waiting 
+   Container shop-local-catalog-db-1 Waiting 
+   Container shop-local-catalog-db-1 Healthy 
+   Container shop-local-gateway-1 Healthy 
+   Container shop-local-catalog-1 Healthy 
+   Container shop-local-idp-1 Healthy 
+   Container shop-local-edge-1 Healthy 
+catalog          running   healthy    Up 17 seconds (healthy)  8081/tcp
+catalog-db       running   healthy    Up About a minute (healthy) 5432/tcp
+edge             running   healthy    Up 6 seconds (healthy)   127.0.0.1:8443->8443/tcp
+gateway          running   healthy    Up 11 seconds (healthy)  3000/tcp
+idp              running   healthy    Up About a minute (healthy) 8080/tcp, 8443/tcp, 9000/tcp
+
+ready:   api https://api.pso.localhost:8443
+[exit 0]
+
+### GET /products/options (no token)
+status 200
+{"sort":["sku","name","price","createdAt","updatedAt"],"directions":["asc","desc"],"filters":["sku","name","active"],"maxPageSize":100,"defaultPageSize":20}
+
+### GET /products (no token)
+status 401
+{"type":"urn:pso:problem:auth-unauthorized","title":"Authentication required","status":401,"detail":"Valid credentials are required to access this resource.","code":"PSO_AUTH_UNAUTHORIZED","error":"unauthorized","instance":"/products","correlationId":"eca14bca-5169-40a0-8704-b6ce6da851b3"}
+
+### POST /products (bob: products:read)
+status 403
+{"type":"urn:pso:problem:auth-forbidden","title":"Access denied","status":403,"detail":"The authenticated caller is not allowed to perform this operation.","code":"PSO_AUTH_FORBIDDEN","error":"forbidden","instance":"/products","correlationId":"e80869be-3042-4963-92f5-7f0a14814f2a"}
+
+### POST /products (ana)
+status 201
+location: /products/0271e05c-805f-495b-b31f-5cde6b5815a4
+{"id":"0271e05c-805f-495b-b31f-5cde6b5815a4","sku":"KB-100","name":"Keyboard KB-100","description":"Mechanical, 87 keys","price":"49.90","active":true,"createdAt":"2026-12-20T20:21:25.4959378Z","updatedAt":"2026-12-20T20:21:25.4959378Z"}
+
+### POST /products (ana)
+status 201
+location: /products/33f98f2c-e2dd-4365-b61e-40feba6a27c8
+{"id":"33f98f2c-e2dd-4365-b61e-40feba6a27c8","sku":"MS-200","name":"Mouse MS-200","description":null,"price":"19.90","active":true,"createdAt":"2026-12-20T20:21:26.205485Z","updatedAt":"2026-12-20T20:21:26.205485Z"}
+
+### POST /products (ana)
+status 201
+location: /products/c2d4e787-1bae-42af-87dd-c9c72022b141
+{"id":"c2d4e787-1bae-42af-87dd-c9c72022b141","sku":"MN-300","name":"Monitor MN-300","description":null,"price":"189.00","active":false,"createdAt":"2026-12-20T20:21:26.5594526Z","updatedAt":"2026-12-20T20:21:26.5594526Z"}
+
+### POST /products (ana, same sku)
+status 409
+{"type":"urn:pso:problem:http-conflict","title":"Conflict","status":409,"detail":"a product with sku KB-100 already exists","code":"PSO_HTTP_CONFLICT","error":"conflict","instance":"/products","correlationId":"d09f2416-f76c-4207-bf56-41b9c8590811"}
+
+### POST /products (ana, invalid)
+status 400
+{"type":"urn:pso:problem:validation-failed","title":"Validation failed","status":400,"detail":"The request is not valid; see the errors member.","code":"PSO_VALIDATION_FAILED","error":"validation_failed","instance":"/products","correlationId":"d3d6a1bf-9495-4b39-8001-b4737309ddc9","errors":[{"field":"sku","message":"must contain only upper-case letters, digits and inner hyphens (for example KB-100)"},{"field":"name","message":"must have at least 1 character"},{"field":"price","message":"must be a decimal number with at most 10 integer and 2 fraction digits, as a string (for example \"12.50\")"}]}
+
+### GET /products?page=0&size=2&sort=sku,asc (bob)
+status 200
+{"items":[{"id":"0271e05c-805f-495b-b31f-5cde6b5815a4","sku":"KB-100","name":"Keyboard KB-100","description":"Mechanical, 87 keys","price":"49.90","active":true,"createdAt":"2026-12-20T20:21:25.495937Z","updatedAt":"2026-12-20T20:21:25.495937Z"},{"id":"c2d4e787-1bae-42af-87dd-c9c72022b141","sku":"MN-300","name":"Monitor MN-300","description":null,"price":"189.00","active":false,"createdAt":"2026-12-20T20:21:26.559452Z","updatedAt":"2026-12-20T20:21:26.559452Z"}],"page":0,"size":2,"totalItems":3,"totalPages":2}
+
+### GET /products?name=keyboard (bob)
+status 200
+{"items":[{"id":"0271e05c-805f-495b-b31f-5cde6b5815a4","sku":"KB-100","name":"Keyboard KB-100","description":"Mechanical, 87 keys","price":"49.90","active":true,"createdAt":"2026-12-20T20:21:25.495937Z","updatedAt":"2026-12-20T20:21:25.495937Z"}],"page":0,"size":20,"totalItems":1,"totalPages":1}
+
+### GET /products/0271e05c-805f-495b-b31f-5cde6b5815a4 (bob)
+status 200
+{"id":"0271e05c-805f-495b-b31f-5cde6b5815a4","sku":"KB-100","name":"Keyboard KB-100","description":"Mechanical, 87 keys","price":"49.90","active":true,"createdAt":"2026-12-20T20:21:25.495937Z","updatedAt":"2026-12-20T20:21:25.495937Z"}
+
+### PUT /products/0271e05c-805f-495b-b31f-5cde6b5815a4 (ana)
+status 200
+{"id":"0271e05c-805f-495b-b31f-5cde6b5815a4","sku":"KB-100","name":"Keyboard KB-100 TKL","description":"Mechanical, 87 keys","price":"44.90","active":true,"createdAt":"2026-12-20T20:21:25.495937Z","updatedAt":"2026-12-20T20:21:28.9424051Z"}
+
+### DELETE /products/0271e05c-805f-495b-b31f-5cde6b5815a4 (bob)
+status 403
+{"type":"urn:pso:problem:auth-forbidden","title":"Access denied","status":403,"detail":"The authenticated caller is not allowed to perform this operation.","code":"PSO_AUTH_FORBIDDEN","error":"forbidden","instance":"/products/0271e05c-805f-495b-b31f-5cde6b5815a4","correlationId":"578a07ef-92de-4053-907b-b8a3ee98f829"}
+
+### DELETE /products/0271e05c-805f-495b-b31f-5cde6b5815a4 (ana)
+status 204
+
+
+### GET /products/0271e05c-805f-495b-b31f-5cde6b5815a4 (bob)
+status 404
+{"type":"urn:pso:problem:http-not-found","title":"Resource not found","status":404,"detail":"product 0271e05c-805f-495b-b31f-5cde6b5815a4 does not exist","code":"PSO_HTTP_NOT_FOUND","error":"not_found","instance":"/products/0271e05c-805f-495b-b31f-5cde6b5815a4","correlationId":"9c3d1452-309e-46d4-9fa7-1a510da1a491"}
+
+### gateway log (security lines)
+gateway-1  | {"ts":"2026-12-20T20:21:24.464Z","level":"warn","msg":"authentication failed","component":"security","reason":"missing_header","route":"GET /products"}
+gateway-1  | {"ts":"2026-12-20T20:21:24.821Z","level":"warn","msg":"authorization denied","component":"security","missing":"scope:products:write","route":"POST /products","correlationId":"e80869be-3042-4963-92f5-7f0a14814f2a"}
+gateway-1  | {"ts":"2026-12-20T20:21:29.270Z","level":"warn","msg":"authorization denied","component":"security","missing":"scope:products:write","route":"DELETE /products/:id","correlationId":"578a07ef-92de-4053-907b-b8a3ee98f829"}
+
+### catalog log (tail)
+catalog-1  | {"ts":"2026-12-20T20:21:25.814Z","level":"info","logger":"Pso.Observability.PsoMiddleware","message":"request POST /catalog/products 201 561.1","service":"catalog","correlationId":"14dd71bb-2ed6-4285-a268-247835266143","traceId":"b349905031399386459fd15693a610d5","method":"POST","path":"/catalog/products","status":201,"durationMs":561.1}
+catalog-1  | {"ts":"2026-12-20T20:21:26.210Z","level":"info","logger":"Pso.Observability.PsoMiddleware","message":"request POST /catalog/products 201 7.9","service":"catalog","correlationId":"d7a61ed5-02ef-46f8-85e3-0722b7d22882","traceId":"478b3ec5be49a523aea492086ec7d699","method":"POST","path":"/catalog/products","status":201,"durationMs":7.9}
+catalog-1  | {"ts":"2026-12-20T20:21:26.563Z","level":"info","logger":"Pso.Observability.PsoMiddleware","message":"request POST /catalog/products 201 5.8","service":"catalog","correlationId":"521a4525-b0a9-4899-b74a-cf771d1369ee","traceId":"2929dbeb2546ab7762b8ed8ebbfe15c1","method":"POST","path":"/catalog/products","status":201,"durationMs":5.8}
+catalog-1  | {"ts":"2026-12-20T20:21:26.925Z","level":"error","logger":"Microsoft.EntityFrameworkCore.Database.Command","message":"Failed executing DbCommand (1ms) [Parameters=[@p0='?' (DbType = Guid), @p1='?' (DbType = DateTime), @p2='?', @p3='?', @p4='?' (DbType = Decimal), @p5='?', @p6='?' (DbType = DateTime), @p7='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']\nINSERT INTO products (id, created_at, description, name, price, sku, updated_at, version)\nVALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7)\nRETURNING active;","service":"catalog","correlationId":"d09f2416-f76c-4207-bf56-41b9c8590811","traceId":"830de9aa90302f92e54d9dfd4337cb3f","elapsed":"1","parameters":"@p0='?' (DbType = Guid), @p1='?' (DbType = DateTime), @p2='?', @p3='?', @p4='?' (DbType = Decimal), @p5='?', @p6='?' (DbType = DateTime), @p7='?' (DbType = Int64)","commandType":"Text","commandTimeout":30,"newLine":"\n","commandText":"INSERT INTO products (id, created_at, description, name, price, sku, updated_at, version)\nVALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7)\nRETURNING active;"}
+catalog-1  | {"ts":"2026-12-20T20:21:26.939Z","level":"error","logger":"Microsoft.EntityFrameworkCore.Update","message":"An exception occurred in the database while saving changes for context type 'Catalog.Data.CatalogDbContext'.\nMicrosoft.EntityFrameworkCore.DbUpdateException: An error occurred while saving the entity changes. See the inner exception for details.\n ---> Npgsql.PostgresException (0x80004005): 23505: duplicate key value violates unique constraint \"uk_products_sku\"\n\nDETAIL: Detail redacted as it may contain sensitive data. Specify 'Include Error Detail' in the connection string to include this information.\n   at Npgsql.Internal.NpgsqlConnector.ReadMessageLong(Boolean async, DataRowLoadingMode dataRowLoadingMode, Boolean readingNotifications, Boolean isReadingPrependedMessage)\n   at System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder`1.StateMachineBox`1.System.Threading.Tasks.Sources.IValueTaskSource<TResult>.GetResult(Int16 token)\n   at Npgsql.NpgsqlDataReader.NextResult(Boolean async, Boolean isConsuming, CancellationToken cancellationToken)\n   at Npgsql.NpgsqlDataReader.NextResult(Boolean async, Boolean isConsuming, CancellationToken cancellationToken)\n   at Npgsql.NpgsqlCommand.ExecuteReader(Boolean async, CommandBehavior behavior, CancellationToken cancellationToken)\n   at Npgsql.NpgsqlCommand.ExecuteReader(Boolean async, CommandBehavior behavior, CancellationToken cancellationToken)\n   at Npgsql.NpgsqlCommand.ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Storage.RelationalCommand.ExecuteReaderAsync(RelationalCommandParameterObject parameterObject, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Storage.RelationalCommand.ExecuteReaderAsync(RelationalCommandParameterObject parameterObject, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Update.ReaderModificationCommandBatch.ExecuteAsync(IRelationalConnection connection, CancellationToken cancellationToken)\n  Exception data:\n    Severity: ERROR\n    SqlState: 23505\n    MessageText: duplicate key value violates unique constraint \"uk_products_sku\"\n    Detail: Detail redacted as it may contain sensitive data. Specify 'Include Error Detail' in the connection string to include this information.\n    SchemaName: public\n    TableName: products\n    ConstraintName: uk_products_sku\n    File: nbtinsert.c\n    Line: 666\n    Routine: _bt_check_unique\n   --- End of inner exception stack trace ---\n   at Microsoft.EntityFrameworkCore.Update.ReaderModificationCommandBatch.ExecuteAsync(IRelationalConnection connection, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Update.Internal.BatchExecutor.ExecuteAsync(IEnumerable`1 commandBatches, IRelationalConnection connection, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Update.Internal.BatchExecutor.ExecuteAsync(IEnumerable`1 commandBatches, IRelationalConnection connection, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Update.Internal.BatchExecutor.ExecuteAsync(IEnumerable`1 commandBatches, IRelationalConnection connection, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Storage.RelationalDatabase.SaveChangesAsync(IList`1 entries, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.ChangeTracking.Internal.StateManager.SaveChangesAsync(IList`1 entriesToSave, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.ChangeTracking.Internal.StateManager.SaveChangesAsync(StateManager stateManager, Boolean acceptAllChangesOnSuccess, CancellationToken cancellationToken)\n   at Npgsql.EntityFrameworkCore.PostgreSQL.Storage.Internal.NpgsqlExecutionStrategy.ExecuteAsync[TState,TResult](TState state, Func`4 operation, Func`4 verifySucceeded, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.DbContext.SaveChangesAsync(Boolean acceptAllChangesOnSuccess, CancellationToken cancellationToken)","service":"catalog","correlationId":"d09f2416-f76c-4207-bf56-41b9c8590811","traceId":"830de9aa90302f92e54d9dfd4337cb3f","contextType":"Catalog.Data.CatalogDbContext","newline":"\n","error":"Microsoft.EntityFrameworkCore.DbUpdateException: An error occurred while saving the entity changes. See the inner exception for details.\n ---> Npgsql.PostgresException (0x80004005): 23505: duplicate key value violates unique constraint \"uk_products_sku\"\n\nDETAIL: Detail redacted as it may contain sensitive data. Specify 'Include Error Detail' in the connection string to include this information.\n   at Npgsql.Internal.NpgsqlConnector.ReadMessageLong(Boolean async, DataRowLoadingMode dataRowLoadingMode, Boolean readingNotifications, Boolean isReadingPrependedMessage)\n   at System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder`1.StateMachineBox`1.System.Threading.Tasks.Sources.IValueTaskSource<TResult>.GetResult(Int16 token)\n   at Npgsql.NpgsqlDataReader.NextResult(Boolean async, Boolean isConsuming, CancellationToken cancellationToken)\n   at Npgsql.NpgsqlDataReader.NextResult(Boolean async, Boolean isConsuming, CancellationToken cancellationToken)\n   at Npgsql.NpgsqlCommand.ExecuteReader(Boolean async, CommandBehavior behavior, CancellationToken cancellationToken)\n   at Npgsql.NpgsqlCommand.ExecuteReader(Boolean async, CommandBehavior behavior, CancellationToken cancellationToken)\n   at Npgsql.NpgsqlCommand.ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Storage.RelationalCommand.ExecuteReaderAsync(RelationalCommandParameterObject parameterObject, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Storage.RelationalCommand.ExecuteReaderAsync(RelationalCommandParameterObject parameterObject, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Update.ReaderModificationCommandBatch.ExecuteAsync(IRelationalConnection connection, CancellationToken cancellationToken)\n  Exception data:\n    Severity: ERROR\n    SqlState: 23505\n    MessageText: duplicate key value violates unique constraint \"uk_products_sku\"\n    Detail: Detail redacted as it may contain sensitive data. Specify 'Include Error Detail' in the connection string to include this information.\n    SchemaName: public\n    TableName: products\n    ConstraintName: uk_products_sku\n    File: nbtinsert.c\n    Line: 666\n    Routine: _bt_check_unique\n   --- End of inner exception stack trace ---\n   at Microsoft.EntityFrameworkCore.Update.ReaderModificationCommandBatch.ExecuteAsync(IRelationalConnection connection, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Update.Internal.BatchExecutor.ExecuteAsync(IEnumerable`1 commandBatches, IRelationalConnection connection, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Update.Internal.BatchExecutor.ExecuteAsync(IEnumerable`1 commandBatches, IRelationalConnection connection, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Update.Internal.BatchExecutor.ExecuteAsync(IEnumerable`1 commandBatches, IRelationalConnection connection, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Storage.RelationalDatabase.SaveChangesAsync(IList`1 entries, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.ChangeTracking.Internal.StateManager.SaveChangesAsync(IList`1 entriesToSave, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.ChangeTracking.Internal.StateManager.SaveChangesAsync(StateManager stateManager, Boolean acceptAllChangesOnSuccess, CancellationToken cancellationToken)\n   at Npgsql.EntityFrameworkCore.PostgreSQL.Storage.Internal.NpgsqlExecutionStrategy.ExecuteAsync[TState,TResult](TState state, Func`4 operation, Func`4 verifySucceeded, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.DbContext.SaveChangesAsync(Boolean acceptAllChangesOnSuccess, CancellationToken cancellationToken)","error":"DbUpdateException","stack":"Microsoft.EntityFrameworkCore.DbUpdateException: An error occurred while saving the entity changes. See the inner exception for details.\n ---> Npgsql.PostgresException (0x80004005): 23505: duplicate key value violates unique constraint \"uk_products_sku\"\n\nDETAIL: Detail redacted as it may contain sensitive data. Specify 'Include Error Detail' in the connection string to include this information.\n   at Npgsql.Internal.NpgsqlConnector.ReadMessageLong(Boolean async, DataRowLoadingMode dataRowLoadingMode, Boolean readingNotifications, Boolean isReadingPrependedMessage)\n   at System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder`1.StateMachineBox`1.System.Threading.Tasks.Sources.IValueTaskSource<TResult>.GetResult(Int16 token)\n   at Npgsql.NpgsqlDataReader.NextResult(Boolean async, Boolean isConsuming, CancellationToken cancellationToken)\n   at Npgsql.NpgsqlDataReader.NextResult(Boolean async, Boolean isConsuming, CancellationToken cancellationToken)\n   at Npgsql.NpgsqlCommand.ExecuteReader(Boolean async, CommandBehavior behavior, CancellationToken cancellationToken)\n   at Npgsql.NpgsqlCommand.ExecuteReader(Boolean async, CommandBehavior behavior, CancellationToken cancellationToken)\n   at Npgsql.NpgsqlCommand.ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Storage.RelationalCommand.ExecuteReaderAsync(RelationalCommandParameterObject parameterObject, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Storage.RelationalCommand.ExecuteReaderAsync(RelationalCommandParameterObject parameterObject, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Update.ReaderModificationCommandBatch.ExecuteAsync(IRelationalConnection connection, CancellationToken cancellationToken)\n  Exception data:\n    Severity: ERROR\n    SqlState: 23505\n    MessageText: duplicate key value violates unique constraint \"uk_products_sku\"\n    Detail: Detail redacted as it may contain sensitive data. Specify 'Include Error Detail' in the connection string to include this information.\n    SchemaName: public\n    TableName: products\n    ConstraintName: uk_products_sku\n    File: nbtinsert.c\n    Line: 666\n    Routine: _bt_check_unique\n   --- End of inner exception stack trace ---\n   at Microsoft.EntityFrameworkCore.Update.ReaderModificationCommandBatch.ExecuteAsync(IRelationalConnection connection, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Update.Internal.BatchExecutor.ExecuteAsync(IEnumerable`1 commandBatches, IRelationalConnection connection, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Update.Internal.BatchExecutor.ExecuteAsync(IEnumerable`1 commandBatches, IRelationalConnection connection, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Update.Internal.BatchExecutor.ExecuteAsync(IEnumerable`1 commandBatches, IRelationalConnection connection, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.Storage.RelationalDatabase.SaveChangesAsync(IList`1 entries, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.ChangeTracking.Internal.StateManager.SaveChangesAsync(IList`1 entriesToSave, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.ChangeTracking.Internal.StateManager.SaveChangesAsync(StateManager stateManager, Boolean acceptAllChangesOnSuccess, CancellationToken cancellationToken)\n   at Npgsql.EntityFrameworkCore.PostgreSQL.Storage.Internal.NpgsqlExecutionStrategy.ExecuteAsync[TState,TResult](TState state, Func`4 operation, Func`4 verifySucceeded, CancellationToken cancellationToken)\n   at Microsoft.EntityFrameworkCore.DbContext.SaveChangesAsync(Boolean acceptAllChangesOnSuccess, CancellationToken cancellationToken)"}
+catalog-1  | {"ts":"2026-12-20T20:21:26.955Z","level":"info","logger":"Pso.Observability.PsoMiddleware","message":"request POST /catalog/products 409 34.8","service":"catalog","correlationId":"d09f2416-f76c-4207-bf56-41b9c8590811","traceId":"830de9aa90302f92e54d9dfd4337cb3f","method":"POST","path":"/catalog/products","status":409,"durationMs":34.8}
+catalog-1  | {"ts":"2026-12-20T20:21:27.902Z","level":"info","logger":"Pso.Observability.PsoMiddleware","message":"request GET /catalog/products 200 219.5","service":"catalog","correlationId":"7dbb033e-ed7f-4fed-876a-2beb06a89847","traceId":"e9843a82b86883354d1a7c99ffbed3a9","method":"GET","path":"/catalog/products","status":200,"durationMs":219.5}
+catalog-1  | {"ts":"2026-12-20T20:21:28.262Z","level":"info","logger":"Pso.Observability.PsoMiddleware","message":"request GET /catalog/products 200 35.8","service":"catalog","correlationId":"7e68c8a1-91d7-4503-af02-56e1aeb7e52f","traceId":"b0c79054b3bcf9481d9a0f3d6198a831","method":"GET","path":"/catalog/products","status":200,"durationMs":35.8}
+catalog-1  | {"ts":"2026-12-20T20:21:28.611Z","level":"info","logger":"Pso.Observability.PsoMiddleware","message":"request GET /catalog/products/0271e05c-805f-495b-b31f-5cde6b5815a4 200 24.2","service":"catalog","correlationId":"c185cd79-ff2c-4ffc-8922-ea6892992c82","traceId":"94a97a3fa0be027f1c14cd41ef86dfb9","method":"GET","path":"/catalog/products/0271e05c-805f-495b-b31f-5cde6b5815a4","status":200,"durationMs":24.2}
+catalog-1  | {"ts":"2026-12-20T20:21:28.947Z","level":"info","logger":"Pso.Observability.PsoMiddleware","message":"request PUT /catalog/products/0271e05c-805f-495b-b31f-5cde6b5815a4 200 14.9","service":"catalog","correlationId":"ee8f1719-bde9-4622-9ddf-dd5c1c4035d0","traceId":"56a287b43b185ca4c41c261a5f6fa2a8","method":"PUT","path":"/catalog/products/0271e05c-805f-495b-b31f-5cde6b5815a4","status":200,"durationMs":14.9}
+catalog-1  | {"ts":"2026-12-20T20:21:29.617Z","level":"info","logger":"Pso.Observability.PsoMiddleware","message":"request DELETE /catalog/products/0271e05c-805f-495b-b31f-5cde6b5815a4 204 17.9","service":"catalog","correlationId":"c00dbcbc-ae61-4270-98c0-2a89942f4499","traceId":"e9b71e81edc3f3ce2db187bcccd57350","method":"DELETE","path":"/catalog/products/0271e05c-805f-495b-b31f-5cde6b5815a4","status":204,"durationMs":17.9}
+catalog-1  | {"ts":"2026-12-20T20:21:29.945Z","level":"info","logger":"Pso.Observability.PsoMiddleware","message":"request GET /catalog/products/0271e05c-805f-495b-b31f-5cde6b5815a4 404 3.1","service":"catalog","correlationId":"9c3d1452-309e-46d4-9fa7-1a510da1a491","traceId":"dc5c78aa7e591821b98565dd302a64b2","method":"GET","path":"/catalog/products/0271e05c-805f-495b-b31f-5cde6b5815a4","status":404,"durationMs":3.1}
+
+$ pso docker:down --volumes --yes
+   Container shop-local-edge-1 Stopping 
+   Container shop-local-edge-1 Stopped 
+   Container shop-local-edge-1 Removing 
+   Container shop-local-edge-1 Removed 
+   Container shop-local-gateway-1 Stopping 
+   Container shop-local-gateway-1 Stopped 
+   Container shop-local-gateway-1 Removing 
+   Container shop-local-gateway-1 Removed 
+   Container shop-local-catalog-1 Stopping 
+   Container shop-local-catalog-1 Stopped 
+   Container shop-local-catalog-1 Removing 
+   Container shop-local-catalog-1 Removed 
+   Container shop-local-catalog-db-1 Stopping 
+   Container shop-local-idp-1 Stopping 
+   Container shop-local-catalog-db-1 Stopped 
+   Container shop-local-catalog-db-1 Removing 
+   Container shop-local-catalog-db-1 Removed 
+   Container shop-local-idp-1 Stopped 
+   Container shop-local-idp-1 Removing 
+   Container shop-local-idp-1 Removed 
+   Volume shop-local_catalog-db-data Removing 
+   Network shop-local_internal Removing 
+   Network shop-local_edge Removing 
+   Volume shop-local_catalog-db-data Removed 
+   Network shop-local_internal Removed 
+   Network shop-local_edge Removed 
+stopped "local" and deleted its volumes
+[exit 0]
+=== done

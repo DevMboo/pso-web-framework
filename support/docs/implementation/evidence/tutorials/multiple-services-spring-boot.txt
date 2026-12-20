@@ -1,0 +1,272 @@
+# multiple-services, spring-boot: real run of the PSO CLI 0.3.0 on 2026-12-20 (two services and an orchestrator; the contract file of step 3 copied into orchestrators/gateway/src/.app/contracts before make:client)
+
+$ pso create workspace shop
+created    .gitignore
+created    .infra/.gitignore
+created    .infra/custom/README.md
+created    README.md
+created    docs/README.md
+created    frontends/modules/.gitkeep
+created    orchestrators/.gitkeep
+created    pso.workspace.json
+created    services/.gitkeep
+created    shared/README.md
+created    tests/README.md
+[exit 0]
+
+$ pso create service catalog
+created    .gitignore
+created    .mvn/wrapper/maven-wrapper.properties
+created    README.md
+created    docs/README.md
+created    docs/reference-crud.md
+created    lombok.config
+created    mvnw
+created    mvnw.cmd
+created    pom.xml
+created    src/dev/java/com/pso/catalog/DevDatabaseConfig.java
+created    src/main/java/com/pso/catalog/Application.java
+created    src/main/java/com/pso/catalog/application/dto/request/.gitkeep
+created    src/main/java/com/pso/catalog/application/dto/request/CreateProductRequest.java
+created    src/main/java/com/pso/catalog/application/dto/request/UpdateProductRequest.java
+created    src/main/java/com/pso/catalog/application/dto/response/.gitkeep
+created    src/main/java/com/pso/catalog/application/dto/response/PageResponse.java
+created    src/main/java/com/pso/catalog/application/dto/response/ProductResponse.java
+created    src/main/java/com/pso/catalog/application/mapper/.gitkeep
+created    src/main/java/com/pso/catalog/application/mapper/ProductMapper.java
+created    src/main/java/com/pso/catalog/application/rest/.gitkeep
+created    src/main/java/com/pso/catalog/application/rest/ProductController.java
+created    src/main/java/com/pso/catalog/application/service/.gitkeep
+created    src/main/java/com/pso/catalog/application/service/ProductService.java
+created    src/main/java/com/pso/catalog/infrastructure/config/.gitkeep
+created    src/main/java/com/pso/catalog/infrastructure/entity/.gitkeep
+created    src/main/java/com/pso/catalog/infrastructure/entity/ProductEntity.java
+created    src/main/java/com/pso/catalog/infrastructure/filter/.gitkeep
+created    src/main/java/com/pso/catalog/infrastructure/persistence/.gitkeep
+created    src/main/java/com/pso/catalog/infrastructure/persistence/ProductRepository.java
+created    src/main/java/com/pso/catalog/infrastructure/persistence/ProductSpecifications.java
+created    src/main/java/com/pso/catalog/infrastructure/security/.gitkeep
+created    src/main/java/com/pso/catalog/shared/constant/.gitkeep
+created    src/main/java/com/pso/catalog/shared/exception/.gitkeep
+created    src/main/java/com/pso/catalog/shared/exception/ConflictException.java
+created    src/main/java/com/pso/catalog/shared/exception/InvalidRequestException.java
+created    src/main/java/com/pso/catalog/shared/exception/ResourceNotFoundException.java
+created    src/main/java/com/pso/catalog/shared/validation/.gitkeep
+created    src/main/java/com/pso/catalog/shared/validation/PageRequests.java
+created    src/main/resources/application-dev.yml
+created    src/main/resources/application-h2.yml
+created    src/main/resources/application-local.yml
+created    src/main/resources/application-prod.yml
+created    src/main/resources/application-staging.yml
+created    src/main/resources/application-test.yml
+created    src/main/resources/application.yml
+created    src/main/resources/db/migration/V1__create_products.sql
+created    src/test/java/com/pso/catalog/ApplicationTests.java
+created    src/test/java/com/pso/catalog/DatabaseMigrationTests.java
+created    src/test/java/com/pso/catalog/TestDatabaseConfig.java
+created    src/test/java/com/pso/catalog/application/mapper/ProductMapperTests.java
+created    src/test/java/com/pso/catalog/application/rest/ProductControllerTests.java
+registered "catalog" in pso.workspace.json (port 8081)
+[exit 0]
+
+$ pso create service orders --template empty --db postgres
+created    .gitignore
+created    .mvn/wrapper/maven-wrapper.properties
+created    README.md
+created    docs/README.md
+created    lombok.config
+created    mvnw
+created    mvnw.cmd
+created    pom.xml
+created    src/dev/java/com/pso/orders/DevDatabaseConfig.java
+created    src/main/java/com/pso/orders/Application.java
+created    src/main/java/com/pso/orders/application/dto/request/.gitkeep
+created    src/main/java/com/pso/orders/application/dto/response/.gitkeep
+created    src/main/java/com/pso/orders/application/dto/response/PageResponse.java
+created    src/main/java/com/pso/orders/application/mapper/.gitkeep
+created    src/main/java/com/pso/orders/application/rest/.gitkeep
+created    src/main/java/com/pso/orders/application/service/.gitkeep
+created    src/main/java/com/pso/orders/infrastructure/config/.gitkeep
+created    src/main/java/com/pso/orders/infrastructure/entity/.gitkeep
+created    src/main/java/com/pso/orders/infrastructure/filter/.gitkeep
+created    src/main/java/com/pso/orders/infrastructure/persistence/.gitkeep
+created    src/main/java/com/pso/orders/infrastructure/security/.gitkeep
+created    src/main/java/com/pso/orders/shared/constant/.gitkeep
+created    src/main/java/com/pso/orders/shared/exception/.gitkeep
+created    src/main/java/com/pso/orders/shared/exception/ConflictException.java
+created    src/main/java/com/pso/orders/shared/exception/InvalidRequestException.java
+created    src/main/java/com/pso/orders/shared/exception/ResourceNotFoundException.java
+created    src/main/java/com/pso/orders/shared/validation/.gitkeep
+created    src/main/java/com/pso/orders/shared/validation/PageRequests.java
+created    src/main/resources/application-dev.yml
+created    src/main/resources/application-h2.yml
+created    src/main/resources/application-local.yml
+created    src/main/resources/application-prod.yml
+created    src/main/resources/application-staging.yml
+created    src/main/resources/application-test.yml
+created    src/main/resources/application.yml
+created    src/main/resources/db/migration/.gitkeep
+created    src/test/java/com/pso/orders/ApplicationTests.java
+created    src/test/java/com/pso/orders/DatabaseMigrationTests.java
+created    src/test/java/com/pso/orders/TestDatabaseConfig.java
+registered "orders" in pso.workspace.json (port 8082)
+[exit 0]
+
+$ pso create orchestrator gateway
+created    .gitignore
+created    README.md
+created    docs/README.md
+created    docs/api/products.collection.json
+created    docs/reference-crud.md
+created    package.json
+created    src/.app/configs/.gitkeep
+created    src/.app/contracts/.gitkeep
+created    src/.app/decorators/.gitkeep
+created    src/.app/filters/.gitkeep
+created    src/.app/guards/jwt.guard.ts
+created    src/.app/interceptors/.gitkeep
+created    src/.app/middlewares/.gitkeep
+created    src/main.ts
+created    src/modules/.gitkeep
+created    src/modules/products/MODULE.pso.ts
+created    src/modules/products/contracts/product.contract.ts
+created    src/modules/products/controllers/product.controller.ts
+created    src/modules/products/dto/request/create-product.dto.ts
+created    src/modules/products/dto/request/update-product.dto.ts
+created    src/modules/products/dto/response/product-page.dto.ts
+created    src/modules/products/dto/response/product.dto.ts
+created    src/modules/products/mappers/product.mapper.ts
+created    src/modules/products/providers/product.provider.ts
+created    src/modules/products/routes/ROUTES.pso.ts
+created    src/modules/products/services/product.service.ts
+created    src/shared/.gitkeep
+created    tests/app.test.ts
+created    tests/products/product.mapper.test.ts
+created    tests/products/product.provider.test.ts
+created    tests/security.test.ts
+created    tests/tsconfig.json
+created    tsconfig.json
+registered "gateway" in pso.workspace.json (port 3000)
+reference CRUD: module "products" bound to service "catalog" (the service of this workspace that serves /products)
+[exit 0]
+
+$ pso make:client catalog --service orders
+created    src/main/java/com/pso/orders/infrastructure/client/CatalogClient.java
+created    src/main/java/com/pso/orders/infrastructure/client/catalog/Product.java
+
+from orchestrators/gateway/src/.app/contracts/catalog.contract.json (catalog 1.0.0). Declare it: pso.http.client.services.catalog.base-url
+[exit 0]
+
+$ pso validate
+catalog: 12 resource(s), digest f4307ea2aac8
+orders: 5 resource(s), digest 072f2365269f
+gateway: 13 resource(s), digest 1e2bd497827b
+OK
+[exit 0]
+
+$ pso services:list
+catalog              service       spring-boot  :8081  deps=[]
+gateway              orchestrator  node         :3000  deps=[]
+orders               service       spring-boot  :8082  deps=[]
+[exit 0]
+
+$ pso graph
+startup order: catalog -> gateway -> orders
+gateway routes GET /products -> catalog
+gateway routes POST /products -> catalog
+gateway routes DELETE /products/:id -> catalog
+gateway routes GET /products/:id -> catalog
+gateway routes PUT /products/:id -> catalog
+gateway routes GET /products/options -> (answered by the orchestrator)
+[exit 0]
+
+$ pso security:policy
+default: deny
+GET     /products                guarded:jwt scopes=[products:read]  -> catalog
+POST    /products                guarded:jwt scopes=[products:write]  -> catalog
+DELETE  /products/:id            guarded:jwt scopes=[products:write]  -> catalog
+GET     /products/:id            guarded:jwt scopes=[products:read]  -> catalog
+PUT     /products/:id            guarded:jwt scopes=[products:write]  -> catalog
+GET     /products/options        public  -> (orchestrator)
+service catalog: deny by default
+service orders: deny by default
+[exit 0]
+
+# step 2: the orders resource and routes
+$ pso make:crud order --service orders --orchestrator
+created    services/orders/src/main/java/com/pso/orders/application/dto/request/CreateOrderRequest.java
+created    services/orders/src/main/java/com/pso/orders/application/dto/request/UpdateOrderRequest.java
+created    services/orders/src/main/java/com/pso/orders/application/dto/response/OrderResponse.java
+created    services/orders/src/main/java/com/pso/orders/application/mapper/OrderMapper.java
+created    services/orders/src/main/java/com/pso/orders/application/rest/OrderController.java
+created    services/orders/src/main/java/com/pso/orders/application/service/OrderService.java
+created    services/orders/src/main/java/com/pso/orders/infrastructure/entity/OrderEntity.java
+created    services/orders/src/main/java/com/pso/orders/infrastructure/persistence/OrderRepository.java
+created    services/orders/src/main/java/com/pso/orders/infrastructure/persistence/OrderSpecifications.java
+created    services/orders/src/main/resources/db/migration/V1__create_orders.sql
+created    services/orders/src/test/java/com/pso/orders/application/mapper/OrderMapperTests.java
+created    services/orders/src/test/java/com/pso/orders/application/rest/OrderControllerTests.java
+created    orchestrators/gateway/docs/api/orders.collection.json
+created    orchestrators/gateway/src/modules/orders/MODULE.pso.ts
+created    orchestrators/gateway/src/modules/orders/contracts/order.contract.ts
+created    orchestrators/gateway/src/modules/orders/controllers/order.controller.ts
+created    orchestrators/gateway/src/modules/orders/dto/request/create-order.dto.ts
+created    orchestrators/gateway/src/modules/orders/dto/request/update-order.dto.ts
+created    orchestrators/gateway/src/modules/orders/dto/response/order-page.dto.ts
+created    orchestrators/gateway/src/modules/orders/dto/response/order.dto.ts
+created    orchestrators/gateway/src/modules/orders/mappers/order.mapper.ts
+created    orchestrators/gateway/src/modules/orders/providers/order.provider.ts
+created    orchestrators/gateway/src/modules/orders/routes/ROUTES.pso.ts
+created    orchestrators/gateway/src/modules/orders/services/order.service.ts
+created    orchestrators/gateway/tests/orders/order.mapper.test.ts
+created    orchestrators/gateway/tests/orders/order.provider.test.ts
+
+Order CRUD: scopes orders:read / orders:write, public route GET /orders/options. Development users with every scope get them on the next identity reconciliation.
+[exit 0]
+
+$ pso validate
+catalog: 12 resource(s), digest f4307ea2aac8
+orders: 13 resource(s), digest 134846cb81ef
+gateway: 24 resource(s), digest 768a0d500c25
+OK
+[exit 0]
+
+$ pso routes:list
+GET     /orders                  orders.list           -> orders         guard:jwt
+POST    /orders                  orders.create         -> orders         guard:jwt
+DELETE  /orders/:id              orders.remove         -> orders         guard:jwt
+GET     /orders/:id              orders.find           -> orders         guard:jwt
+PUT     /orders/:id              orders.update         -> orders         guard:jwt
+GET     /orders/options          orders.options                          public
+GET     /products                products.list           -> catalog        guard:jwt
+POST    /products                products.create         -> catalog        guard:jwt
+DELETE  /products/:id            products.remove         -> catalog        guard:jwt
+GET     /products/:id            products.find           -> catalog        guard:jwt
+PUT     /products/:id            products.update         -> catalog        guard:jwt
+GET     /products/options        products.options                          public
+[exit 0]
+
+$ pso routes:inspect /orders
+GET /orders  ->  orders:8082
+access:   guard jwt, scopes orders:read
+defined:  orchestrators/gateway/src/modules/orders/routes/ROUTES.pso.ts
+contract: typed (orchestrators/gateway/src/modules/orders/contracts/order.contract.ts)
+handlers: services/orders/src/main/java/com/pso/orders/application/rest/OrderController.java
+[exit 0]
+
+$ pso graph
+startup order: catalog -> gateway -> orders
+gateway routes GET /orders -> orders
+gateway routes POST /orders -> orders
+gateway routes DELETE /orders/:id -> orders
+gateway routes GET /orders/:id -> orders
+gateway routes PUT /orders/:id -> orders
+gateway routes GET /orders/options -> (answered by the orchestrator)
+gateway routes GET /products -> catalog
+gateway routes POST /products -> catalog
+gateway routes DELETE /products/:id -> catalog
+gateway routes GET /products/:id -> catalog
+gateway routes PUT /products/:id -> catalog
+gateway routes GET /products/options -> (answered by the orchestrator)
+[exit 0]
+

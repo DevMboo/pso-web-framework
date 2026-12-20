@@ -1,0 +1,58 @@
+# multiple-services, containers: FastAPI workspace after pso infra:init --identity keycloak --runtime docker --users "ana,bob:products:read", services.orders.calls ["catalog"] and pso infra:apply; nothing was started
+$ pso docker:inspect orders   (environment lines only; the build context path is left out)
+      "PSO_SERVICE_NAME": "orders",
+      "PSO_SERVICE_PREFIX": "/orders",
+      "PSO_UPSTREAM_CATALOG": "catalog:8081",
+      "PSO_UPSTREAM_CATALOG_PREFIX": "/catalog",
+      "PSO_UPSTREAM_CATALOG_TLS": "true",
+      "PSO_UPSTREAM_CATALOG_TLS_CA_FILE": "/run/pso/tls/ca.crt"
+
+$ pso docker:plan
+environment local: 7 container(s), compose project shop-local (.infra/docker/local/compose.yml)
+   1. catalog-db       database           postgres:17-alpine  secrets db-catalog  volume catalog-db-data (persistent)
+   2. idp              identity provider  quay.io/keycloak/keycloak:26.0  secrets idp-admin,user-ana,user-bob
+   3. catalog          service            shop-local-catalog:local (built from ./services/catalog)  secrets db-catalog
+   4. orders-db        database           postgres:17-alpine  secrets db-orders  volume orders-db-data (persistent)
+   5. orders           service            shop-local-orders:local (built from ./services/orders)  secrets db-orders
+   6. gateway          orchestrator       shop-local-gateway:local (built from ./orchestrators/gateway)
+   7. edge             edge gateway       pso-edge:d63c95d7e6549956 (the framework's edge image: built locally from the installed PSO, never pulled)  ports 127.0.0.1:8443 -> 8443
+  networks: internal (services, databases, identity provider; isolated from the host in staging/production), edge (gateway, shells, orchestrator)
+
+Nothing was changed.
+[exit 0]
+
+$ pso dev:env --service orders   (after writing services/orders/.env)
+orders   (infrastructure environment "local": .infra/env/local/orders.env)
+  HOST                               pso.workspace.json (set by pso dev)
+  PORT                               pso.workspace.json (set by pso dev)
+  PSO_DB_HOST                        .infra/env/local/orders.env
+  PSO_DB_NAME                        .infra/env/local/orders.env
+  PSO_DB_PASSWORD                    .infra/env/local/orders.env   [secret, resolved at start; value not shown]
+  PSO_DB_PORT                        .infra/env/local/orders.env
+  PSO_DB_USER                        .infra/env/local/orders.env
+  PSO_JWT_ALGORITHMS                 .infra/env/local/orders.env
+  PSO_JWT_AUDIENCE                   .infra/env/local/orders.env
+  PSO_JWT_ISSUER                     .infra/env/local/orders.env
+  PSO_JWT_JWKS_CA_FILE               .infra/env/local/orders.env
+  PSO_JWT_JWKS_PRIVATE_HOSTS         .infra/env/local/orders.env
+  PSO_JWT_JWKS_TRUSTED_HOSTS         .infra/env/local/orders.env
+  PSO_JWT_JWKS_URI                   .infra/env/local/orders.env
+  PSO_LOG_ERROR_DETAILS              pso dev default
+  PSO_SECURITY_JWT_CA_FILE           .infra/env/local/orders.env
+  PSO_SECURITY_JWT_PRIVATE_HOSTS     .infra/env/local/orders.env
+  PSO_SERVICE                        pso.workspace.json (set by pso dev)
+  PSO_SERVICE_NAME                   pso.workspace.json (set by pso dev)
+  PSO_SERVICE_PREFIX                 pso.workspace.json (set by pso dev)
+  PSO_UPSTREAM_CATALOG               services/orders/.env
+  PSO_UPSTREAM_CATALOG_PREFIX        services/orders/.env
+  PSO_UPSTREAM_CATALOG_TLS           services/orders/.env
+  PSO_WORKSPACE                      pso.workspace.json (set by pso dev)
+  not applied from .infra/env/local/orders.env: PSO_SERVICE_NAME, PSO_SERVICE_PREFIX
+    because the service's files or the environment of pso dev already set them (they take precedence)
+
+# the same with a Spring Boot orders (services.orders.environment.CATALOG_BASE_URL set): docker:inspect orders, environment lines
+      "CATALOG_BASE_URL": "https://catalog:8081/catalog",
+      "PSO_UPSTREAM_CATALOG": "catalog:8081",
+      "PSO_UPSTREAM_CATALOG_PREFIX": "/catalog",
+      "PSO_UPSTREAM_CATALOG_TLS": "true",
+      "PSO_UPSTREAM_CATALOG_TLS_CA_FILE": "/run/pso/tls/ca.crt",

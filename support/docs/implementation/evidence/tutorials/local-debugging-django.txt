@@ -1,0 +1,81 @@
+# local-debugging, django: real run on 2026-12-20 in the two-service workspace, nothing of it started (other workspaces were listening on 8081 and 3000)
+$ pso config:validate
+OK
+(exit 0)
+
+$ pso security:check
+environment: development (default; choose another with --env or PSO_ENV)
+  catalog: configuration from the process environment
+  orders: configuration from the process environment
+  gateway: configuration from the process environment
+INFO     SEC004 orchestrators/gateway/src/modules/products/routes/ROUTES.pso.ts
+         public route GET /products/options
+         fix: Confirm this route should be unauthenticated
+INFO     SEC005 orchestrators/gateway
+         jwt guard is used and security.authentication.issuer, security.authentication.audience, a key source (security.authentication.jwks.uri or security.authentication.publicKey.file) is not configured for "development": `pso dev` provides the development identity (level 0; tokens: pso dev:token); started outside `pso dev`, or in production, the orchestrator refuses to start without them
+         fix: Declare security.authentication.* in pso.config.json, or set the PSO_JWT_* variables (for development: in orchestrators/gateway/.env); the legacy security.jwt.* keys are still read
+OK
+This result is about "development". It says nothing about production: run `pso security:check --env production` where the production variables are set (a pipeline, the platform).
+(exit 0)
+
+$ pso routes:inspect /products/{id}
+error: No route "/products/{id}"
+hint: Use a route id or exact path; see `pso routes:list`
+(exit 1)
+
+$ pso services:health
+UP    catalog            http://127.0.0.1:8081/health/ready  17ms
+UP    gateway            http://127.0.0.1:3000/health/ready  11ms
+DOWN  orders             http://127.0.0.1:8082/health/ready
+(exit 1)
+
+$ pso test --service catalog
+PSO Testing 0.3.0
+
+Project:  catalog
+Runtime:  Django (pytest-django)
+Category: Unit
+Runner:   pytest
+
+PASS  products.tests.test_api      2/2
+PASS  tests.test_health            2/2
+PASS  products.tests.test_rules   10/10
+
+Results:
+  Total:        14
+  Passed:       14
+  Failed:        0
+  Skipped:       0
+  Incomplete:    0
+  Cancelled:     0
+
+Status:   PASSED
+Duration: 3.19 s
+Run id:   20261220204842-3ad67783
+Exit code: 0
+(exit 0)
+
+$ pso test --service orders
+PSO Testing 0.3.0
+
+Project:  orders
+Runtime:  Django (pytest-django)
+Category: Unit
+Runner:   pytest
+
+PASS  tests.test_health    2/2
+
+Results:
+  Total:         2
+  Passed:        2
+  Failed:        0
+  Skipped:       0
+  Incomplete:    0
+  Cancelled:     0
+
+Status:   PASSED
+Duration: 8.92 s
+Run id:   20261220204845-79b7f990
+Exit code: 0
+(exit 0)
+

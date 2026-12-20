@@ -10,20 +10,36 @@ import { names, type ResourceSpec } from "./crud-spec.ts";
  * allows the calls). It is resolved from the workspace declarations and the services' code, never assumed from a service name:
  *
  *   --crud-service <name>                   the developer says it
- *   exactly one service serves the resource  (its layered code has application/rest/<R>Controller.java) -> that one
+ *   exactly one service serves the resource  (its code has the resource's controller, router or app: servicesServing) -> that one
  *   none yet                                 the module is generated bound to "<plural>" and reported; the first service created with
  *                                            the reference CRUD later rebinds it (pso create service ...), or `pso crud:bind` does
  *
  * An unbound module never stops the orchestrator: its routes answer a 502 "upstream not configured" problem and the rest runs.
  */
 
-/** Spring services of the workspace whose layered code serves the resource. */
+/**
+ * Services of the workspace whose code serves the resource: the layered Spring controller, or the reference CRUD of a native runtime
+ * (ASP.NET Core controller, Laravel controller, FastAPI router, Django app).
+ */
 export function servicesServing(root: string, config: WorkspaceConfig, r: ResourceSpec): string[] {
-  const R = names(r).Resource;
-  return config.services.filter((s) => s.runtime === "spring-boot").filter((s) => {
-    const java = join(root, ...s.path.split("/"), "src", "main", "java");
-    const base = existsSync(java) ? springBasePackageDir(java) : undefined;
-    return !!base && detectSpringStructure(base).structure === "layered" && existsSync(join(base, "application", "rest", `${R}Controller.java`));
+  const R = names(r).Resource, plural = r.plural, Plural = plural.split(/[-_]/).map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join("");
+  return config.services.filter((s) => s.role !== "orchestrator").filter((s) => {
+    const dir = join(root, ...s.path.split("/"));
+    switch (s.runtime) {
+      case "spring-boot": {
+        const java = join(dir, "src", "main", "java");
+        const base = existsSync(java) ? springBasePackageDir(java) : undefined;
+        return !!base && detectSpringStructure(base).structure === "layered" && existsSync(join(base, "application", "rest", `${R}Controller.java`));
+      }
+      case "dotnet": {
+        const src = join(dir, "src");
+        return existsSync(src) && readdirSync(src).some((p) => existsSync(join(src, p, "Controllers", `${Plural}Controller.cs`)));
+      }
+      case "laravel": return existsSync(join(dir, "app", "Http", "Controllers", `${R}Controller.php`));
+      case "fastapi": return existsSync(join(dir, "app", "routers", `${plural.replace(/-/g, "_")}.py`));
+      case "django": return existsSync(join(dir, plural.replace(/-/g, "_"), "views.py"));
+      default: return false;
+    }
   }).map((s) => s.name);
 }
 

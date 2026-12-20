@@ -234,6 +234,12 @@ export function securityCheck(root: string, ws: WorkspaceConfig, environment: st
     }
   }
 
+  // ASP.NET Core, Laravel, FastAPI and Django services: deny by default comes from the PSO kit, when the application is wired to it
+  for (const s of ws.services.filter((x) => ["dotnet", "laravel", "fastapi", "django"].includes(x.runtime))) {
+    const miss = nativeDenyByDefault(join(root, ...s.path.split("/")), s.runtime);
+    if (miss) add({ id: "SEC006", severity: "high", resource: s.path, message: `${miss}: the service does not deny by default`, remediation: "Wire the PSO kit as the generated service does (pso create service <name> --runtime " + s.runtime + " --template empty shows it)" });
+  }
+
   // Spring services: deny by default
   for (const s of ws.services.filter((x) => x.runtime === "spring-boot")) {
     const base = join(root, ...s.path.split("/"));
@@ -358,7 +364,7 @@ export const SECURITY_COMMANDS: Record<string, Command> = {
       const orch = config.services.find((s) => s.role === "orchestrator");
       const routes = orch ? routeRows(join(root, ...orch.path.split("/"))).map((r) => ({ method: r.method, path: r.path, module: r.module, service: r.service || r.services.join(","), access: r.public ? "public" : r.guards.length ? "guarded" : "DENIED (misconfigured)", guard: r.guard, guards: r.guards, scopes: r.scopes })) : [];
       const f = securityCheck(root, config).filter((x) => x.id === "SEC006");
-      const services = config.services.filter((s) => s.runtime === "spring-boot").map((s) => ({ service: s.name, default: f.some((x) => x.resource.startsWith(s.path) && RANK[x.severity] >= 3) ? "NOT deny-by-default" : "deny by default" }));
+      const services = config.services.filter((s) => s.role !== "orchestrator" && ["spring-boot", "dotnet", "laravel", "fastapi", "django"].includes(s.runtime)).map((s) => ({ service: s.name, default: f.some((x) => x.resource.startsWith(s.path) && RANK[x.severity] >= 3) ? "NOT deny-by-default" : "deny by default" }));
       emit(ctx, { defaultPolicy: "deny", routes, services }, ["default: deny", ...routes.map((r) => `${r.method.padEnd(7)} ${r.path.padEnd(24)} ${r.access}${r.guard ? `:${r.guard}` : ""}${r.scopes.length ? ` scopes=[${r.scopes.join(",")}]` : ""}  -> ${r.service || "(orchestrator)"}`), ...services.map((s) => `service ${s.service}: ${s.default}`)].join("\n"));
       return 0;
     },
@@ -451,3 +457,25 @@ export function mavenCveRow(service: string, dir: string, o: { exec?: ScanExec; 
 }
 
 export type { Diagnostic };
+
+/**
+ * Whether a native service is wired to its PSO kit's deny-by-default security; undefined when it is, otherwise what is missing.
+ *   ASP.NET Core  builder.AddPso() and app.UsePso(): a fallback policy that requires an authenticated user for every endpoint
+ *   Laravel       Pso::middleware() in bootstrap/app.php: pso.auth on every api route
+ *   FastAPI       pso.install(app): every route must declare its access rule, or the application does not start
+ *   Django        PsoMiddleware and the pso_django.drf.Authenticated default permission
+ */
+export function nativeDenyByDefault(dir: string, runtime: string): string | undefined {
+  const read = (...p: string[]): string => { try { return readFileSync(join(dir, ...p), "utf8"); } catch { return ""; } };
+  const anyFile = (sub: string, ext: string, re: RegExp): boolean => existsSync(join(dir, sub)) && walkFiles(join(dir, sub)).files.some((f) => f.endsWith(ext) && !/[\\/](bin|obj|vendor|\.venv|tests?)[\\/]/.test(f) && re.test(readFileSync(f, "utf8")));
+  switch (runtime) {
+    case "dotnet": return anyFile("src", ".cs", /\.AddPso\(/) && anyFile("src", ".cs", /\.UsePso\(/) ? undefined : "Program.cs does not call builder.AddPso() and app.UsePso()";
+    case "laravel": return /Pso::middleware\(/.test(read("bootstrap", "app.php")) ? undefined : "bootstrap/app.php does not apply Pso::middleware()";
+    case "fastapi": return anyFile("app", ".py", /\.install\(\s*app\s*\)/) ? undefined : "the application never calls pso.install(app)";
+    case "django": {
+      const st = read("config", "settings.py");
+      return /pso_django\.middleware\.PsoMiddleware/.test(st) && /DEFAULT_PERMISSION_CLASSES[^\]]*pso_django\.drf\.Authenticated/.test(st) ? undefined : "settings.py lacks PsoMiddleware or the pso_django.drf.Authenticated default permission";
+    }
+    default: return undefined;
+  }
+}

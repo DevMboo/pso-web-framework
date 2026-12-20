@@ -1,0 +1,50 @@
+=== spring-boot
+$ pso security:policy
+default: deny
+GET     /products                guarded:jwt scopes=[products:read]  -> catalog
+POST    /products                guarded:jwt scopes=[products:write]  -> catalog
+DELETE  /products/:id            guarded:jwt scopes=[products:write]  -> catalog
+GET     /products/:id            guarded:jwt scopes=[products:read]  -> catalog
+PUT     /products/:id            guarded:jwt scopes=[products:write]  -> catalog
+GET     /products/options        public  -> (orchestrator)
+service catalog: deny by default
+=== dotnet
+$ pso security:policy
+default: deny
+GET     /products                guarded:jwt scopes=[products:read]  -> catalog
+POST    /products                guarded:jwt scopes=[products:write]  -> catalog
+DELETE  /products/:id            guarded:jwt scopes=[products:write]  -> catalog
+GET     /products/:id            guarded:jwt scopes=[products:read]  -> catalog
+PUT     /products/:id            guarded:jwt scopes=[products:write]  -> catalog
+GET     /products/options        public  -> (orchestrator)
+service catalog: deny by default
+=== laravel
+$ pso security:policy
+default: deny
+GET     /products                guarded:jwt scopes=[products:read]  -> catalog
+POST    /products                guarded:jwt scopes=[products:write]  -> catalog
+DELETE  /products/:id            guarded:jwt scopes=[products:write]  -> catalog
+GET     /products/:id            guarded:jwt scopes=[products:read]  -> catalog
+PUT     /products/:id            guarded:jwt scopes=[products:write]  -> catalog
+GET     /products/options        public  -> (orchestrator)
+service catalog: deny by default
+=== fastapi
+$ pso security:policy
+default: deny
+GET     /products                guarded:jwt scopes=[products:read]  -> catalog
+POST    /products                guarded:jwt scopes=[products:write]  -> catalog
+DELETE  /products/:id            guarded:jwt scopes=[products:write]  -> catalog
+GET     /products/:id            guarded:jwt scopes=[products:read]  -> catalog
+PUT     /products/:id            guarded:jwt scopes=[products:write]  -> catalog
+GET     /products/options        public  -> (orchestrator)
+service catalog: deny by default
+=== django
+$ pso security:policy
+default: deny
+GET     /products                guarded:jwt scopes=[products:read]  -> catalog
+POST    /products                guarded:jwt scopes=[products:write]  -> catalog
+DELETE  /products/:id            guarded:jwt scopes=[products:write]  -> catalog
+GET     /products/:id            guarded:jwt scopes=[products:read]  -> catalog
+PUT     /products/:id            guarded:jwt scopes=[products:write]  -> catalog
+GET     /products/options        public  -> (orchestrator)
+service catalog: deny by default

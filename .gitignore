@@ -76,6 +76,7 @@ AGENTS.md
 !/support/docs/implementation/evidence/diagnostics-lab.txt
 !/support/docs/implementation/evidence/dispatch-lab.txt
 !/support/docs/implementation/evidence/event-driven-transcript.txt
+!/support/docs/implementation/evidence/tutorials/
 !/support/docs/implementation/evidence/v020/
 /support/docs/implementation/evidence/v020/*
 !/support/docs/implementation/evidence/v020/crud-http-examples.json

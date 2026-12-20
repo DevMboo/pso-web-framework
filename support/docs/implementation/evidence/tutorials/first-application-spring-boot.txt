@@ -1,0 +1,427 @@
+
+$ pso create workspace shop
+created    .gitignore
+created    .infra/.gitignore
+created    .infra/custom/README.md
+created    README.md
+created    docs/README.md
+created    frontends/modules/.gitkeep
+created    orchestrators/.gitkeep
+created    pso.workspace.json
+created    services/.gitkeep
+created    shared/README.md
+created    tests/README.md
+[exit 0]
+
+$ pso create service catalog
+created    .gitignore
+created    .mvn/wrapper/maven-wrapper.properties
+created    README.md
+created    docs/README.md
+created    docs/reference-crud.md
+created    lombok.config
+created    mvnw
+created    mvnw.cmd
+created    pom.xml
+created    src/dev/java/com/pso/catalog/DevDatabaseConfig.java
+created    src/main/java/com/pso/catalog/Application.java
+created    src/main/java/com/pso/catalog/application/dto/request/.gitkeep
+created    src/main/java/com/pso/catalog/application/dto/request/CreateProductRequest.java
+created    src/main/java/com/pso/catalog/application/dto/request/UpdateProductRequest.java
+created    src/main/java/com/pso/catalog/application/dto/response/.gitkeep
+created    src/main/java/com/pso/catalog/application/dto/response/PageResponse.java
+created    src/main/java/com/pso/catalog/application/dto/response/ProductResponse.java
+created    src/main/java/com/pso/catalog/application/mapper/.gitkeep
+created    src/main/java/com/pso/catalog/application/mapper/ProductMapper.java
+created    src/main/java/com/pso/catalog/application/rest/.gitkeep
+created    src/main/java/com/pso/catalog/application/rest/ProductController.java
+created    src/main/java/com/pso/catalog/application/service/.gitkeep
+created    src/main/java/com/pso/catalog/application/service/ProductService.java
+created    src/main/java/com/pso/catalog/infrastructure/config/.gitkeep
+created    src/main/java/com/pso/catalog/infrastructure/entity/.gitkeep
+created    src/main/java/com/pso/catalog/infrastructure/entity/ProductEntity.java
+created    src/main/java/com/pso/catalog/infrastructure/filter/.gitkeep
+created    src/main/java/com/pso/catalog/infrastructure/persistence/.gitkeep
+created    src/main/java/com/pso/catalog/infrastructure/persistence/ProductRepository.java
+created    src/main/java/com/pso/catalog/infrastructure/persistence/ProductSpecifications.java
+created    src/main/java/com/pso/catalog/infrastructure/security/.gitkeep
+created    src/main/java/com/pso/catalog/shared/constant/.gitkeep
+created    src/main/java/com/pso/catalog/shared/exception/.gitkeep
+created    src/main/java/com/pso/catalog/shared/exception/ConflictException.java
+created    src/main/java/com/pso/catalog/shared/exception/InvalidRequestException.java
+created    src/main/java/com/pso/catalog/shared/exception/ResourceNotFoundException.java
+created    src/main/java/com/pso/catalog/shared/validation/.gitkeep
+created    src/main/java/com/pso/catalog/shared/validation/PageRequests.java
+created    src/main/resources/application-dev.yml
+created    src/main/resources/application-h2.yml
+created    src/main/resources/application-local.yml
+created    src/main/resources/application-prod.yml
+created    src/main/resources/application-staging.yml
+created    src/main/resources/application-test.yml
+created    src/main/resources/application.yml
+created    src/main/resources/db/migration/V1__create_products.sql
+created    src/test/java/com/pso/catalog/ApplicationTests.java
+created    src/test/java/com/pso/catalog/DatabaseMigrationTests.java
+created    src/test/java/com/pso/catalog/TestDatabaseConfig.java
+created    src/test/java/com/pso/catalog/application/mapper/ProductMapperTests.java
+created    src/test/java/com/pso/catalog/application/rest/ProductControllerTests.java
+registered "catalog" in pso.workspace.json (port 8081)
+[exit 0]
+
+$ pso create orchestrator gateway
+created    .gitignore
+created    README.md
+created    docs/README.md
+created    docs/api/products.collection.json
+created    docs/reference-crud.md
+created    package.json
+created    src/.app/configs/.gitkeep
+created    src/.app/contracts/.gitkeep
+created    src/.app/decorators/.gitkeep
+created    src/.app/filters/.gitkeep
+created    src/.app/guards/jwt.guard.ts
+created    src/.app/interceptors/.gitkeep
+created    src/.app/middlewares/.gitkeep
+created    src/main.ts
+created    src/modules/.gitkeep
+created    src/modules/products/MODULE.pso.ts
+created    src/modules/products/contracts/product.contract.ts
+created    src/modules/products/controllers/product.controller.ts
+created    src/modules/products/dto/request/create-product.dto.ts
+created    src/modules/products/dto/request/update-product.dto.ts
+created    src/modules/products/dto/response/product-page.dto.ts
+created    src/modules/products/dto/response/product.dto.ts
+created    src/modules/products/mappers/product.mapper.ts
+created    src/modules/products/providers/product.provider.ts
+created    src/modules/products/routes/ROUTES.pso.ts
+created    src/modules/products/services/product.service.ts
+created    src/shared/.gitkeep
+created    tests/app.test.ts
+created    tests/products/product.mapper.test.ts
+created    tests/products/product.provider.test.ts
+created    tests/security.test.ts
+created    tests/tsconfig.json
+created    tsconfig.json
+registered "gateway" in pso.workspace.json (port 3000)
+reference CRUD: module "products" bound to service "catalog" (the service of this workspace that serves /products)
+[exit 0]
+
+$ pso validate
+catalog: 12 resource(s), digest f4307ea2aac8
+gateway: 12 resource(s), digest e010c0bcf740
+OK
+[exit 0]
+
+$ pso routes:list
+GET     /products                products.list           -> catalog        guard:jwt
+POST    /products                products.create         -> catalog        guard:jwt
+DELETE  /products/:id            products.remove         -> catalog        guard:jwt
+GET     /products/:id            products.find           -> catalog        guard:jwt
+PUT     /products/:id            products.update         -> catalog        guard:jwt
+GET     /products/options        products.options                          public
+[exit 0]
+
+$ pso routes:inspect /products
+GET /products  ->  catalog:8081
+access:   guard jwt, scopes products:read
+defined:  orchestrators/gateway/src/modules/products/routes/ROUTES.pso.ts
+contract: typed (orchestrators/gateway/src/modules/products/contracts/product.contract.ts)
+handlers: services/catalog/src/main/java/com/pso/catalog/application/rest/ProductController.java
+[exit 0]
+
+$ pso infra:init --identity keycloak --runtime docker --users ana,bob:products:read
+wrote pso.infra.json: environment "local" (development, pso.localhost, runtime docker), identity keycloak
+next: pso infra:plan   then   pso infra:apply
+[exit 0]
+
+$ pso docker:up --vendor
+provisioned 17 infrastructure resource(s) of "local" first (pso infra:apply)
+note: the image shop-local-catalog:local exists but was not built by this workspace (another workspace with the same name?): building it again
+note: the image shop-local-gateway:local exists but was not built by this workspace (another workspace with the same name?): building it again
+vendored com.pso 0.3.0-SNAPSHOT into services/catalog/vendor/maven
+created services/catalog/Dockerfile
+created services/catalog/.dockerignore
+vendored 4 framework package(s) 0.3.0-rc.1 into orchestrators/gateway/vendor/pso
+created orchestrators/gateway/Dockerfile
+created orchestrators/gateway/.dockerignore
+building catalog, gateway ...
+   Image shop-local-catalog:local Building 
+   Image shop-local-gateway:local Building 
+  #1 [internal] load local bake definitions
+  #1 reading from stdin 1.35kB 0.0s done
+  #1 DONE 0.0s
+  #2 [catalog internal] load build definition from Dockerfile
+  #2 transferring dockerfile: 1.50kB done
+  #2 DONE 0.0s
+  #3 [gateway internal] load build definition from Dockerfile
+  #3 transferring dockerfile: 1.08kB done
+  #3 DONE 0.0s
+  #4 [gateway] resolve image config for docker-image://docker.io/docker/dockerfile:1
+  #4 DONE 0.8s
+  #5 [catalog] docker-image://docker.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+  #5 resolve docker.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 0.0s done
+  #5 CACHED
+  #6 [catalog internal] load metadata for docker.io/library/eclipse-temurin:21-jre
+  #6 ...
+  #7 [gateway internal] load metadata for docker.io/library/node:24-alpine
+  #7 DONE 0.7s
+  #6 [catalog internal] load metadata for docker.io/library/eclipse-temurin:21-jre
+  #6 DONE 0.7s
+  #8 [gateway internal] load .dockerignore
+  #8 transferring context: 104B done
+  #8 DONE 0.0s
+  #9 [gateway build 1/8] FROM docker.io/library/node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+  #9 resolve docker.io/library/node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f 0.0s done
+  #9 DONE 0.0s
+  #10 [gateway internal] load build context
+  #10 transferring context: 272.95kB 0.0s done
+  #10 DONE 0.0s
+  #11 [catalog internal] load metadata for docker.io/library/eclipse-temurin:21-jdk
+  #11 DONE 0.9s
+  #12 [gateway build 6/8] COPY tsconfig.json ./
+  #12 CACHED
+  #13 [gateway build 7/8] COPY src ./src
+  #13 CACHED
+  #14 [gateway stage-1 4/5] COPY --from=build --chown=node:node /app/dist ./dist
+  #14 CACHED
+  #15 [gateway build 2/8] WORKDIR /app
+  #15 CACHED
+  #16 [gateway build 4/8] COPY vendor ./vendor
+  #16 CACHED
+  #17 [gateway build 5/8] RUN npm install
+  #17 CACHED
+  #18 [gateway build 3/8] COPY package*.json ./
+  #18 CACHED
+  #19 [gateway build 8/8] RUN npm run build && npm prune --omit=dev
+  #19 CACHED
+  #20 [gateway stage-1 3/5] COPY --from=build --chown=node:node /app/node_modules ./node_modules
+  #20 CACHED
+  #21 [gateway stage-1 5/5] COPY --chown=node:node package.json pso.config*.json ./
+  #21 CACHED
+  #22 [gateway] exporting to image
+  #22 exporting layers done
+  #22 exporting manifest sha256:fa1351668fd04ea8cab6d5455af8d0c25feebd696c257cce6d85f4bdd69ebd0e done
+  #22 exporting config sha256:6061833d7e086de4eb1c67b7b38065817ed469fb58c1d87dc648c77d67f01249 done
+  #22 exporting attestation manifest sha256:4a3e47b4df6bc12edf7c89ad29f86f65143b3536b305af8d417bd658fd4d1896 0.0s done
+  #22 exporting manifest list sha256:aa237ec32ebce93f322847ed5966c50cbdac5307d6da1bc888dfb4e2cee6c164 0.0s done
+  #22 naming to docker.io/library/shop-local-gateway:local done
+  #22 unpacking to docker.io/library/shop-local-gateway:local done
+  #22 DONE 0.1s
+  #23 [catalog internal] load .dockerignore
+  #23 transferring context: 104B done
+  #23 DONE 0.0s
+  #24 [catalog internal] load build context
+  #24 DONE 0.0s
+  #25 [catalog build 1/9] FROM docker.io/library/eclipse-temurin:21-jdk@sha256:a23dfdaf46f0fed2a5332565fe504fc02cfe0149ca68f6a58722ab96020cf68d
+  #25 resolve docker.io/library/eclipse-temurin:21-jdk@sha256:a23dfdaf46f0fed2a5332565fe504fc02cfe0149ca68f6a58722ab96020cf68d 0.0s done
+  #25 DONE 0.0s
+  #26 [catalog stage-1 1/4] FROM docker.io/library/eclipse-temurin:21-jre@sha256:29a28010cbba870b62ada5c495c258393aef8476c9ba886059de4901024bbd6b
+  #26 resolve docker.io/library/eclipse-temurin:21-jre@sha256:29a28010cbba870b62ada5c495c258393aef8476c9ba886059de4901024bbd6b 0.0s done
+  #26 DONE 0.1s
+  #27 [gateway] resolving provenance for metadata file
+  #27 DONE 0.0s
+  #24 [catalog internal] load build context
+  #24 transferring context: 750.03kB 0.3s done
+  #24 DONE 0.3s
+  #28 [catalog build 5/9] COPY mvnw pom.xml ./
+  #28 CACHED
+  #29 [catalog build 6/9] COPY vendor/maven /root/.m2/repository
+  #29 CACHED
+  #30 [catalog build 8/9] COPY src src
+  #30 CACHED
+  #31 [catalog stage-1 2/4] RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*  && groupadd --system --gid 10001 app && useradd --system --uid 10001 --gid app --no-create-home app
+  #31 CACHED
+  #32 [catalog build 4/9] COPY .mvn .mvn
+  #32 CACHED
+  #33 [catalog build 3/9] WORKDIR /build
+  #33 CACHED
+  #34 [catalog build 7/9] RUN chmod +x mvnw && ./mvnw -B -ntp dependency:go-offline
+  #34 CACHED
+  #35 [catalog build 9/9] RUN ./mvnw -B -ntp -DskipTests package
+  #35 CACHED
+  #36 [catalog stage-1 3/4] WORKDIR /app
+  #36 CACHED
+  #37 [catalog build 2/9] RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf /var/lib/apt/lists/*
+  #37 CACHED
+  #38 [catalog stage-1 4/4] COPY --from=build /build/target/*.jar app.jar
+  #38 CACHED
+  #39 [catalog] exporting to image
+  #39 exporting layers done
+  #39 exporting manifest sha256:f836fff026ab40704df2d365cf27c6433553c684e2e45fbbd3162522644dca4b done
+  #39 exporting config sha256:690e8928a4ac62e3b1d59e2167a8797d548c0ddda094cfefc6a20dabe68595ce done
+  #39 exporting attestation manifest sha256:d52b8983ac5544fd746164baf51477b9fddf963691211dcee671272b154fc9ef 0.0s done
+  #39 exporting manifest list sha256:5662d4bb9d8bb00e75f3a89f03fe0bd51c1ff291668f2cbe8e92f0a40ad9ffee
+  #39 exporting manifest list sha256:5662d4bb9d8bb00e75f3a89f03fe0bd51c1ff291668f2cbe8e92f0a40ad9ffee 0.0s done
+  #39 naming to docker.io/library/shop-local-catalog:local done
+  #39 unpacking to docker.io/library/shop-local-catalog:local
+  #39 unpacking to docker.io/library/shop-local-catalog:local 0.4s done
+  #39 DONE 0.6s
+  #40 [catalog] resolving provenance for metadata file
+  #40 DONE 0.0s
+   Image shop-local-gateway:local Built 
+   Image shop-local-catalog:local Built 
+starting 5 container(s) of "local" in dependency order: catalog-db -> idp -> catalog -> gateway -> edge
+  edge configuration accepted by nginx -t
+   Container shop-local-catalog-db-1 Creating 
+   Container shop-local-idp-1 Creating 
+   Container shop-local-catalog-db-1 Created 
+   Container shop-local-idp-1 Created 
+   Container shop-local-catalog-1 Creating 
+   Container shop-local-catalog-1 Created 
+   Container shop-local-gateway-1 Creating 
+   Container shop-local-gateway-1 Created 
+   Container shop-local-edge-1 Creating 
+   Container shop-local-edge-1 Created 
+   Container shop-local-idp-1 Starting 
+   Container shop-local-catalog-db-1 Starting 
+   Container shop-local-catalog-db-1 Started 
+   Container shop-local-idp-1 Started 
+   Container shop-local-catalog-db-1 Waiting 
+   Container shop-local-idp-1 Waiting 
+   Container shop-local-catalog-db-1 Healthy 
+   Container shop-local-idp-1 Healthy 
+   Container shop-local-catalog-1 Starting 
+   Container shop-local-catalog-1 Started 
+   Container shop-local-catalog-1 Waiting 
+   Container shop-local-idp-1 Waiting 
+   Container shop-local-idp-1 Healthy 
+   Container shop-local-catalog-1 Healthy 
+   Container shop-local-gateway-1 Starting 
+   Container shop-local-gateway-1 Started 
+   Container shop-local-gateway-1 Waiting 
+   Container shop-local-idp-1 Waiting 
+   Container shop-local-idp-1 Healthy 
+   Container shop-local-gateway-1 Healthy 
+   Container shop-local-edge-1 Starting 
+   Container shop-local-edge-1 Started 
+   Container shop-local-gateway-1 Waiting 
+   Container shop-local-edge-1 Waiting 
+   Container shop-local-catalog-db-1 Waiting 
+   Container shop-local-idp-1 Waiting 
+   Container shop-local-catalog-1 Waiting 
+   Container shop-local-catalog-1 Healthy 
+   Container shop-local-idp-1 Healthy 
+   Container shop-local-gateway-1 Healthy 
+   Container shop-local-catalog-db-1 Healthy 
+   Container shop-local-edge-1 Healthy 
+catalog          running   healthy    Up 27 seconds (healthy)  8081/tcp
+catalog-db       running   healthy    Up About a minute (healthy) 5432/tcp
+edge             running   healthy    Up 5 seconds (healthy)   127.0.0.1:8443->8443/tcp
+gateway          running   healthy    Up 11 seconds (healthy)  3000/tcp
+idp              running   healthy    Up About a minute (healthy) 8080/tcp, 8443/tcp, 9000/tcp
+
+ready:   api https://api.pso.localhost:8443
+[exit 0]
+
+### GET /products/options (no token)
+status 200
+{"sort":["sku","name","price","createdAt","updatedAt"],"directions":["asc","desc"],"filters":["sku","name","active"],"maxPageSize":100,"defaultPageSize":20}
+
+### GET /products (no token)
+status 401
+{"type":"urn:pso:problem:auth-unauthorized","title":"Authentication required","status":401,"detail":"Valid credentials are required to access this resource.","code":"PSO_AUTH_UNAUTHORIZED","error":"unauthorized","instance":"/products","correlationId":"b60ed15d-3c5e-4b67-97a8-02bd29aded1d"}
+
+### POST /products (bob: products:read)
+status 403
+{"type":"urn:pso:problem:auth-forbidden","title":"Access denied","status":403,"detail":"The authenticated caller is not allowed to perform this operation.","code":"PSO_AUTH_FORBIDDEN","error":"forbidden","instance":"/products","correlationId":"b7db228a-fbfc-48d1-9a3e-ea015f07802c"}
+
+### POST /products (ana)
+status 201
+location: /products/2da9adb4-571d-488e-8dfb-d8c399b6851d
+{"id":"2da9adb4-571d-488e-8dfb-d8c399b6851d","sku":"KB-100","name":"Keyboard KB-100","description":"Mechanical, 87 keys","price":"49.90","active":true,"createdAt":"2026-12-20T20:14:11.246846Z","updatedAt":"2026-12-20T20:14:11.246872Z"}
+
+### POST /products (ana)
+status 201
+location: /products/7d9c3f88-7fff-4b8c-9736-fedbb068a1ec
+{"id":"7d9c3f88-7fff-4b8c-9736-fedbb068a1ec","sku":"MS-200","name":"Mouse MS-200","description":null,"price":"19.90","active":true,"createdAt":"2026-12-20T20:14:11.650357Z","updatedAt":"2026-12-20T20:14:11.650370Z"}
+
+### POST /products (ana)
+status 201
+location: /products/f40c84b7-c5d8-4253-befd-d93ec713949e
+{"id":"f40c84b7-c5d8-4253-befd-d93ec713949e","sku":"MN-300","name":"Monitor MN-300","description":null,"price":"189.00","active":false,"createdAt":"2026-12-20T20:14:12.023602Z","updatedAt":"2026-12-20T20:14:12.023619Z"}
+
+### POST /products (ana, same sku)
+status 409
+{"type":"urn:pso:problem:http-conflict","title":"Conflict","status":409,"detail":"a product with this sku already exists","code":"PSO_HTTP_CONFLICT","error":"conflict","instance":"/products","correlationId":"f8a1df71-00a1-44c6-b7d0-f14b2672deb5"}
+
+### POST /products (ana, invalid)
+status 400
+{"type":"urn:pso:problem:validation-failed","title":"Validation failed","status":400,"detail":"The request is not valid; see the errors member.","code":"PSO_VALIDATION_FAILED","error":"validation_failed","instance":"/products","correlationId":"613cf7c7-1db2-4607-8c3c-610b9f708e87","errors":[{"field":"sku","message":"must contain only upper-case letters, digits and inner hyphens (for example KB-100)"},{"field":"name","message":"must have at least 1 character"},{"field":"price","message":"must be a decimal number with at most 10 integer and 2 fraction digits, as a string (for example \"12.50\")"}]}
+
+### GET /products?page=0&size=2&sort=sku,asc (bob)
+status 200
+{"items":[{"id":"2da9adb4-571d-488e-8dfb-d8c399b6851d","sku":"KB-100","name":"Keyboard KB-100","description":"Mechanical, 87 keys","price":"49.90","active":true,"createdAt":"2026-12-20T20:14:11.246846Z","updatedAt":"2026-12-20T20:14:11.246872Z"},{"id":"f40c84b7-c5d8-4253-befd-d93ec713949e","sku":"MN-300","name":"Monitor MN-300","description":null,"price":"189.00","active":false,"createdAt":"2026-12-20T20:14:12.023602Z","updatedAt":"2026-12-20T20:14:12.023619Z"}],"page":0,"size":2,"totalItems":3,"totalPages":2}
+
+### GET /products?name=keyboard (bob)
+status 200
+{"items":[{"id":"2da9adb4-571d-488e-8dfb-d8c399b6851d","sku":"KB-100","name":"Keyboard KB-100","description":"Mechanical, 87 keys","price":"49.90","active":true,"createdAt":"2026-12-20T20:14:11.246846Z","updatedAt":"2026-12-20T20:14:11.246872Z"}],"page":0,"size":20,"totalItems":1,"totalPages":1}
+
+### GET /products/2da9adb4-571d-488e-8dfb-d8c399b6851d (bob)
+status 200
+{"id":"2da9adb4-571d-488e-8dfb-d8c399b6851d","sku":"KB-100","name":"Keyboard KB-100","description":"Mechanical, 87 keys","price":"49.90","active":true,"createdAt":"2026-12-20T20:14:11.246846Z","updatedAt":"2026-12-20T20:14:11.246872Z"}
+
+### PUT /products/2da9adb4-571d-488e-8dfb-d8c399b6851d (ana)
+status 200
+{"id":"2da9adb4-571d-488e-8dfb-d8c399b6851d","sku":"KB-100","name":"Keyboard KB-100 TKL","description":"Mechanical, 87 keys","price":"44.90","active":true,"createdAt":"2026-12-20T20:14:11.246846Z","updatedAt":"2026-12-20T20:14:14.164022Z"}
+
+### DELETE /products/2da9adb4-571d-488e-8dfb-d8c399b6851d (bob)
+status 403
+{"type":"urn:pso:problem:auth-forbidden","title":"Access denied","status":403,"detail":"The authenticated caller is not allowed to perform this operation.","code":"PSO_AUTH_FORBIDDEN","error":"forbidden","instance":"/products/2da9adb4-571d-488e-8dfb-d8c399b6851d","correlationId":"e5a56088-d9f5-4ee1-8a5f-13993b1758a9"}
+
+### DELETE /products/2da9adb4-571d-488e-8dfb-d8c399b6851d (ana)
+status 204
+
+
+### GET /products/2da9adb4-571d-488e-8dfb-d8c399b6851d (bob)
+status 404
+{"type":"urn:pso:problem:http-not-found","title":"Resource not found","status":404,"detail":"product 2da9adb4-571d-488e-8dfb-d8c399b6851d does not exist","code":"PSO_HTTP_NOT_FOUND","error":"not_found","instance":"/products/2da9adb4-571d-488e-8dfb-d8c399b6851d","correlationId":"b20bbf08-d75e-422d-af52-23cb5c0141c2"}
+
+### gateway log (security lines)
+gateway-1  | {"ts":"2026-12-20T20:14:09.808Z","level":"warn","msg":"authentication failed","component":"security","reason":"missing_header","route":"GET /products"}
+gateway-1  | {"ts":"2026-12-20T20:14:10.223Z","level":"warn","msg":"authorization denied","component":"security","missing":"scope:products:write","route":"POST /products","correlationId":"b7db228a-fbfc-48d1-9a3e-ea015f07802c"}
+gateway-1  | {"ts":"2026-12-20T20:14:14.499Z","level":"warn","msg":"authorization denied","component":"security","missing":"scope:products:write","route":"DELETE /products/:id","correlationId":"e5a56088-d9f5-4ee1-8a5f-13993b1758a9"}
+
+### catalog log (tail)
+catalog-1  | 	Minimum pool size: undefined/unknown
+catalog-1  | 	Maximum pool size: undefined/unknown
+catalog-1  | 2026-12-20T20:13:48.691Z  INFO [catalog,,] 1 --- [catalog] [           main] o.h.e.t.j.p.i.JtaPlatformInitiator       : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+catalog-1  | 2026-12-20T20:13:48.747Z  INFO [catalog,,] 1 --- [catalog] [           main] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+catalog-1  | 2026-12-20T20:13:49.272Z  INFO [catalog,,] 1 --- [catalog] [           main] c.p.s.a.PsoAutoConfiguration             : PSO service "catalog" endpoint prefix: /catalog
+catalog-1  | 2026-12-20T20:13:50.768Z  INFO [catalog,,] 1 --- [catalog] [           main] o.s.b.a.e.web.EndpointLinksResolver      : Exposing 1 endpoint beneath base path '/actuator'
+catalog-1  | 2026-12-20T20:13:51.377Z  INFO [catalog,,] 1 --- [catalog] [           main] o.a.t.util.net.NioEndpoint.certificate   : Connector [https-jsse-nio-0.0.0.0-8081], TLS virtual host [_default_], certificate type [UNDEFINED] configured from keystore [Set directly - location unknown] using alias [tomcat] with trust store [null]
+catalog-1  | 2026-12-20T20:13:51.444Z  INFO [catalog,,] 1 --- [catalog] [           main] o.s.b.w.embedded.tomcat.TomcatWebServer  : Tomcat started on port 8081 (https) with context path '/'
+catalog-1  | 2026-12-20T20:13:51.455Z  INFO [catalog,,] 1 --- [catalog] [           main] com.pso.catalog.Application              : Started Application in 10.973 seconds (process running for 12.233)
+catalog-1  | 2026-12-20T20:13:54.646Z  INFO [catalog,,] 1 --- [catalog] [0.0-8081-exec-5] o.a.c.c.C.[Tomcat].[localhost].[/]       : Initializing Spring DispatcherServlet 'dispatcherServlet'
+catalog-1  | 2026-12-20T20:13:54.647Z  INFO [catalog,,] 1 --- [catalog] [0.0-8081-exec-5] o.s.web.servlet.DispatcherServlet        : Initializing Servlet 'dispatcherServlet'
+catalog-1  | 2026-12-20T20:13:54.648Z  INFO [catalog,,] 1 --- [catalog] [0.0-8081-exec-5] o.s.web.servlet.DispatcherServlet        : Completed initialization in 1 ms
+
+$ pso docker:down --volumes --yes
+   Container shop-local-edge-1 Stopping 
+   Container shop-local-edge-1 Stopped 
+   Container shop-local-edge-1 Removing 
+   Container shop-local-edge-1 Removed 
+   Container shop-local-gateway-1 Stopping 
+   Container shop-local-gateway-1 Stopped 
+   Container shop-local-gateway-1 Removing 
+   Container shop-local-gateway-1 Removed 
+   Container shop-local-catalog-1 Stopping 
+   Container shop-local-catalog-1 Stopped 
+   Container shop-local-catalog-1 Removing 
+   Container shop-local-catalog-1 Removed 
+   Container shop-local-idp-1 Stopping 
+   Container shop-local-catalog-db-1 Stopping 
+   Container shop-local-catalog-db-1 Stopped 
+   Container shop-local-catalog-db-1 Removing 
+   Container shop-local-catalog-db-1 Removed 
+   Container shop-local-idp-1 Stopped 
+   Container shop-local-idp-1 Removing 
+   Container shop-local-idp-1 Removed 
+   Volume shop-local_catalog-db-data Removing 
+   Network shop-local_edge Removing 
+   Network shop-local_internal Removing 
+   Volume shop-local_catalog-db-data Removed 
+   Network shop-local_edge Removed 
+   Network shop-local_internal Removed 
+stopped "local" and deleted its volumes
+[exit 0]
+=== done

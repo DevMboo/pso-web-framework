@@ -112,7 +112,7 @@ Press Ctrl+C to stop.`);
         const src = readFileSync(join(root, ...svc.path.split("/"), ...f.split("/")), "utf8");
         const first = r.path.split("/").filter(Boolean)[0];
         return src.includes(`"${r.path}"`) || (first !== undefined && !first.startsWith(":") && new RegExp(`@RequestMapping\\(\\s*(?:value\\s*=\\s*|path\\s*=\\s*)?"/${first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`).test(src));
-      }) : [];
+      }) : svc ? nativeHandlers(join(root, ...svc.path.split("/")), svc.runtime, r.path.split("/").filter(Boolean)[0]) : [];
       const data = { ...r, serviceDeclared: !!svc, servicePort: svc?.port ?? null, contract, handlers: handlers.map((h) => `${svc!.path}/${h}`) };
       emit(ctx, data, [`${r.method} ${r.path}  ->  ${r.service}${svc ? `:${svc.port}` : " (UNDECLARED)"}${r.upstream !== r.path ? ` ${r.upstream}` : ""}`, `access:   ${r.public ? "public" : `guard ${r.guard ?? "(none: denied)"}`}${r.scopes.length ? `, scopes ${r.scopes.join(", ")}` : ""}`, `defined:  ${r.file}`, `contract: ${contract ? ((contract as { typed?: string[] }).typed ? `typed (${(contract as { typed: string[] }).typed.join(", ")})` : "present") : "none"}`, `handlers: ${data.handlers.join(", ") || "none found"}`].join("\n"));
       return 0;
@@ -148,3 +148,41 @@ Press Ctrl+C to stop.`);
 };
 
 export { kebabName, loadWorkspace };
+
+/**
+ * The files of an ASP.NET Core, Laravel, FastAPI or Django service that serve the first path segment, by each framework's own
+ * convention: a controller's [Route], the routes file and its controllers, a router's prefix, a DRF router registration and its view set.
+ */
+export function nativeHandlers(dir: string, runtime: string, first: string | undefined): string[] {
+  if (!first || first.startsWith(":")) return [];
+  const seg = first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const read = (p: string): string => { try { return readFileSync(p, "utf8"); } catch { return ""; } };
+  const rel = (p: string): string => relative(dir, p).split(sep).join("/");
+  const files = (d: string, ext: string, depth = 1): string[] => {
+    if (!existsSync(d)) return [];
+    return readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? (depth > 0 && !["bin", "obj", "vendor", ".venv", "node_modules", ".pso", "migrations", "tests"].includes(e.name) ? files(join(d, e.name), ext, depth - 1) : []) : e.name.endsWith(ext) ? [join(d, e.name)] : []);
+  };
+  switch (runtime) {
+    case "dotnet":
+      return files(join(dir, "src"), ".cs", 2).filter((p) => new RegExp(`\\[Route\\(\\s*"/?${seg}(/|")`).test(read(p))).map(rel);
+    case "laravel": {
+      const routes = join(dir, "routes", "api.php"), src = read(routes);
+      const lines = src.split("\n").filter((l) => new RegExp(`['"]/?${seg}(/|['"])`).test(l));
+      const ctrls = [...new Set(lines.flatMap((l) => [...l.matchAll(/([A-Za-z0-9_]+)::class/g)].map((m) => m[1]!)))];
+      return lines.length ? [rel(routes), ...ctrls.map((c) => join(dir, "app", "Http", "Controllers", `${c}.php`)).filter(existsSync).map(rel)] : [];
+    }
+    case "fastapi":
+      return files(join(dir, "app"), ".py", 2).filter((p) => new RegExp(`prefix\\s*=\\s*["']/${seg}["']`).test(read(p))).map(rel);
+    case "django": {
+      const out: string[] = [];
+      for (const urls of files(dir, "urls.py", 1)) {
+        const m = new RegExp(`register\\(\\s*r?["']${seg}["']\\s*,\\s*([A-Za-z0-9_]+)`).exec(read(urls));
+        if (!m) continue;
+        out.push(rel(urls));
+        for (const v of files(join(urls, ".."), ".py", 0)) if (new RegExp(`class ${m[1]}\\b`).test(read(v))) out.push(rel(v));
+      }
+      return out;
+    }
+    default: return [];
+  }
+}

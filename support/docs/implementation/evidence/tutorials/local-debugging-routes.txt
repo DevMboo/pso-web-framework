@@ -1,0 +1,30 @@
+# local-debugging, routes:inspect forms: Laravel workspace, 2026-12-20
+$ pso routes:inspect /products/{id}
+error: No route "/products/{id}"
+hint: Use a route id or exact path; see `pso routes:list`
+[exit 1]
+
+$ pso routes:inspect /products/:id
+GET /products/:id  ->  catalog:8081
+access:   guard jwt, scopes products:read
+defined:  orchestrators/gateway/src/modules/products/routes/ROUTES.pso.ts
+contract: typed (orchestrators/gateway/src/modules/products/contracts/product.contract.ts)
+handlers: services/catalog/routes/api.php, services/catalog/app/Http/Controllers/ProductController.php
+[exit 0]
+
+$ pso routes:inspect products.find
+GET /products/:id  ->  catalog:8081
+access:   guard jwt, scopes products:read
+defined:  orchestrators/gateway/src/modules/products/routes/ROUTES.pso.ts
+contract: typed (orchestrators/gateway/src/modules/products/contracts/product.contract.ts)
+handlers: services/catalog/routes/api.php, services/catalog/app/Http/Controllers/ProductController.php
+[exit 0]
+
+$ pso routes:inspect products
+GET /products  ->  catalog:8081
+access:   guard jwt, scopes products:read
+defined:  orchestrators/gateway/src/modules/products/routes/ROUTES.pso.ts
+contract: typed (orchestrators/gateway/src/modules/products/contracts/product.contract.ts)
+handlers: services/catalog/routes/api.php, services/catalog/app/Http/Controllers/ProductController.php
+[exit 0]
+

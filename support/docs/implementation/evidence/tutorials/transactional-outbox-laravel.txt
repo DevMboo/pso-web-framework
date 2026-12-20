@@ -1,0 +1,94 @@
+# Make an event follow a database commit, backend: laravel (tutorials/transactional-outbox.md)
+# Run on 2026-12-20 with the CLI of this repository (node packages/cli/bin/pso.js) in a new workspace 'shop'.
+# Then the edits shown in the tutorial (the product service publishes products.created through the outbox; the tests enable Dispatch with the memory provider and assert the pso_outbox row).
+# Laravel: dispatch:install pinned predis/predis 3.8.0, which Composer refuses (security advisory PKSA-2579-w4mt-p2q2), so composer.lock was not updated and the first pso test stopped with PSO_TEST_DEPENDENCY_MISSING. The run below changed the pin to 3.8.2 and ran: composer update predis/predis --no-install (in the pso-toolchain-php image).
+
+$ pso create service catalog --runtime laravel
+created    .dockerignore
+created    .gitignore
+created    Dockerfile
+created    app/Http/Controllers/ProductController.php
+created    app/Http/Requests/ProductRequest.php
+created    app/Http/Resources/ProductResource.php
+created    app/Models/Product.php
+created    app/Providers/AppServiceProvider.php
+created    app/Services/ProductService.php
+created    artisan
+created    bootstrap/app.php
+created    bootstrap/cache/.gitignore
+created    bootstrap/providers.php
+created    composer.json
+created    config/app.php
+created    config/database.php
+created    database/migrations/0001_01_01_000001_create_cache_table.php
+created    database/migrations/2026_01_01_000001_create_products_table.php
+created    dispatch/catalog.events.json
+created    phpunit.xml
+created    public/index.php
+created    routes/api.php
+created    routes/console.php
+created    storage/app/.gitignore
+created    storage/framework/cache/.gitignore
+created    storage/framework/views/.gitignore
+created    storage/logs/.gitignore
+created    tests/Feature/HealthTest.php
+created    tests/Feature/ProductApiTest.php
+created    tests/TestCase.php
+created    tests/Unit/.gitkeep
+created    tests/Unit/ProductRulesTest.php
+registered "catalog" in pso.workspace.json (port 8081)
+PSO development kit 2 package(s) -> services/catalog/.pso/vendor/composer
+locked the dependencies (toolchain image pso-toolchain-php:c47ad8ca9f28e5bc)
+[exit 0]
+
+$ pso dispatch:install redis --service catalog
+composer.json: + predis/predis 3.8.0
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+warning: the lock file could not be updated now (locking the dependencies of Laravel 13 (PHP 8.4): `composer update --no-install --no-interaction --no-progress --no-scripts` failed (in pso-toolchain-php:c47ad8ca9f28e5bc)); `pso build --service catalog` updates it
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso dispatch:outbox --service catalog
+error: catalog (laravel) has its transactional outbox in the PSO SDK already
+hint: The pso_outbox migration ships with pso/laravel (php artisan migrate creates it). Publish with Pso\Laravel\Outbox::publish() inside DB::transaction(); php artisan pso:work relays it
+[exit 1]
+
+$ pso make:dispatch-event products.created --service catalog --fields productId:string,sku:string --key productId
+overwritten dispatch/catalog.events.json
+
+next: publish it with the service's Dispatch (or its transactional outbox); consumers declare it with --consume-only, then pso dispatch:validate
+[exit 0]
+
+$ pso dispatch:validate --service catalog
+error: Unknown option "--service" for `pso dispatch:validate`. Accepted: --json
+usage: pso dispatch:validate [--json]
+hint: nothing was changed. Run `pso dispatch:validate --help` for the options of this command
+[exit 2]
+=== done
+
+$ pso test --service catalog
+PSO Testing 0.3.0
+
+Project:  catalog
+Runtime:  Laravel (PHPUnit)
+Category: Unit
+Runner:   PHPUnit in pso-toolchain-php:c47ad8ca9f28e5bc
+
+PASS  Tests.Unit.ProductRulesTest     6/6
+PASS  Tests.Feature.HealthTest        2/2
+PASS  Tests.Feature.ProductApiTest    3/3
+
+Results:
+  Total:        11
+  Passed:       11
+  Failed:        0
+  Skipped:       0
+  Incomplete:    0
+  Cancelled:     0
+
+Status:   PASSED
+Duration: 3 min 26 s
+Run id:   20261220204853-1cb45d1b
+Exit code: 0
+exit 0

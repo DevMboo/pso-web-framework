@@ -1,0 +1,171 @@
+# production-deployment: real runs on 2026-12-20 in the two-service workspaces (one per backend)
+
+## pso build --service catalog (fastapi)
+[catalog] FastAPI (Python 3.13): uv sync --locked && uv sync --locked && uv run python -m compileall -q app
+catalog          uv.lock  103272 bytes  sha256:73ad1e21bf40
+
+## pso build --service catalog (django, laravel, dotnet; with the manifest each time)
+=== django
+[catalog] Django 5.2 LTS (Python 3.13): uv sync --locked && uv sync --locked && uv run python manage.py check --deploy --fail-level ERROR --settings config.test_settings
+catalog          uv.lock  77546 bytes  sha256:6f6d44a7637b
+exit 0
+[
+  {
+    "service": "catalog",
+    "runtime": "django",
+    "file": "uv.lock",
+    "sha256": "6f6d44a7637b048e27c199fd25654831234ebd94b7cf0b728b6119900baec92f",
+    "bytes": 77546
+  }
+]
+=== laravel
+[catalog] Laravel 13 (PHP 8.4): composer install --no-interaction --no-progress && composer install --no-dev --dry-run --no-interaction && php artisan route:list --json (in pso-toolchain-php:c47ad8ca9f28e5bc)
+catalog          composer.lock  338323 bytes  sha256:6676e28efc0c
+exit 0
+[
+  {
+    "service": "catalog",
+    "runtime": "laravel",
+    "file": "composer.lock",
+    "sha256": "6676e28efc0c30c2418dec712043622934be6e0735c715d380b9de4d86df44ed",
+    "bytes": 338323
+  }
+]
+=== dotnet
+[catalog] ASP.NET Core (.NET 10 LTS): dotnet tool restore && dotnet restore && dotnet build -c Release --no-restore -nologo -v q (in mcr.microsoft.com/dotnet/sdk:10.0.404-noble)
+catalog          src/Catalog/packages.lock.json  15714 bytes  sha256:aacc3d105d6b
+exit 0
+[
+  {
+    "service": "catalog",
+    "runtime": "dotnet",
+    "file": "src/Catalog/packages.lock.json",
+    "sha256": "aacc3d105d6bd45a50770a21f1f601f4be3d29ec82fcac2ade6a063b6e5ec523",
+    "bytes": 15714
+  }
+]
+
+[exited with code 0]
+
+## pso build --service catalog (spring-boot), manifest, native plans
+[catalog] mvnw package
+catalog          catalog-0.1.0.jar  63023773 bytes  sha256:dfaffa1c5603
+exit 0
+[
+  {
+    "service": "catalog",
+    "runtime": "spring-boot",
+    "file": "catalog-0.1.0.jar",
+    "sha256": "dfaffa1c560394a1ede8188e420ac92f7a3000a39690ac07cea073050c3d10b8",
+    "bytes": 63023773
+  }
+]
+error: Refusing to deploy a SNAPSHOT build:
+ - catalog: the PSO artifacts are 0.3.0-SNAPSHOT (<pso.version>): a local development build of com.pso:*
+hint: A release uses fixed versions: build the PSO artifacts with a release version (node support/scripts/release-maven.mjs) and set <pso.version> and the service <version> to fixed versions. For a development deployment pass --allow-snapshot
+exit 1
+DEVELOPMENT DEPLOYMENT (--allow-snapshot): not a release, it contains SNAPSHOT versions
+  - catalog: the PSO artifacts are 0.3.0-SNAPSHOT (<pso.version>): a local development build of com.pso:*
+target:   native
+release:  1.0.0+db82ab0f
+previous: (none: first release, rollback unavailable)
+into:     D:\apps\shop
+steps:
+  1. copy 1 artifact(s) to D:\apps\shop\releases\1.0.0+db82ab0f
+  2. verify checksums
+  3. switch current.json atomically
+  artifact catalog/catalog-0.1.0.jar sha256:dfaffa1c5603
+
+Nothing has been changed. Run `pso deploy` with the same options and --yes to apply.
+exit 0
+
+[exited with code 0]
+
+## native deploy / rollback (spring-boot); the release directory, a scratch folder, is shown as <dir>
+$ pso deploy --target native --dir <dir> --release 1.0.0 --allow-snapshot
+Deployment requires explicit authorization. Review `pso deploy:plan`, then re-run with --yes.
+(exit 3)
+$ pso deploy --target native --dir <dir> --release 1.0.0 --allow-snapshot --yes
+activated 1.0.0+db82ab0f
+(exit 0)
+$ pso deploy --target native --dir <dir> --release 1.0.1 --allow-snapshot --yes
+activated 1.0.1+db82ab0f (previous: 1.0.0+db82ab0f)
+(exit 0)
+$ pso deploy --target native --dir <dir> --release 1.0.2 --allow-snapshot --yes --health-url https://127.0.0.1:9/health --health-timeout 3
+error: Health verification failed; rolled back to 1.0.1+db82ab0f
+hint: The new release remains in releases/ for inspection
+(exit 1)
+$ pso rollback --dir <dir> --yes
+rolled back: 1.0.1+db82ab0f -> 1.0.0+db82ab0f
+(exit 0)
+<dir>
+<dir>/current.json
+<dir>/releases
+<dir>/releases/1.0.0+db82ab0f
+<dir>/releases/1.0.0+db82ab0f/catalog
+<dir>/releases/1.0.0+db82ab0f/catalog/catalog-0.1.0.jar
+<dir>/releases/1.0.0+db82ab0f/release.json
+<dir>/releases/1.0.1+db82ab0f
+<dir>/releases/1.0.1+db82ab0f/catalog
+<dir>/releases/1.0.1+db82ab0f/catalog/catalog-0.1.0.jar
+<dir>/releases/1.0.1+db82ab0f/release.json
+<dir>/releases/1.0.2+db82ab0f
+<dir>/releases/1.0.2+db82ab0f/catalog
+<dir>/releases/1.0.2+db82ab0f/catalog/catalog-0.1.0.jar
+<dir>/releases/1.0.2+db82ab0f/release.json
+{
+  "release": "1.0.0+db82ab0f",
+  "previous": null,
+  "rolledBackFrom": "1.0.1+db82ab0f"
+}
+
+## fastapi workspace with environments.production (bundle target)
+$ pso security:check --env production
+environment: production
+  catalog: configuration from the process environment only (environment files are not read for production)
+  orders: configuration from the process environment only (environment files are not read for production)
+  gateway: configuration from the process environment only (environment files are not read for production)
+HIGH     SEC005 orchestrators/gateway
+         jwt guard is used but security.authentication.issuer, security.authentication.audience, a key source (security.authentication.jwks.uri or security.authentication.publicKey.file) is not configured for "production"; the orchestrator will refuse to start
+         fix: Declare security.authentication.* in pso.config.json, or set the PSO_JWT_* variables in the production environment (environment files are not read for production); the legacy security.jwt.* keys are still read
+INFO     SEC004 orchestrators/gateway/src/modules/orders/routes/ROUTES.pso.ts
+         public route GET /orders/options
+         fix: Confirm this route should be unauthenticated
+INFO     SEC004 orchestrators/gateway/src/modules/products/routes/ROUTES.pso.ts
+         public route GET /products/options
+         fix: Confirm this route should be unauthenticated
+FAILED
+(exit 1)
+$ pso deploy:plan --env production
+deployment of "production" (production) to bundle
+  1. apply 3 infrastructure change(s) (configuration only)
+  2. build 3 service image(s): shop-production-catalog:production, shop-production-orders:production, shop-production-gateway:production
+  3. record the release: image ids and checksums of the generated configuration
+  4. write a deployment bundle into .infra/deploy/production/bundles/<release>/ for the operator
+  prerequisite: ca: the operator's certificate authority (./ops/production/tls/ca.crt) — ./ops/production/tls/ca.crt is not on this machine: it is supplied on the deployment host
+  prerequisite: cert:edge: edge gateway: api.shop.example.com, auth.shop.example.com — ./ops/production/tls/edge/tls.crt is not on this machine: it is supplied on the deployment host
+  prerequisite: cert:catalog: catalog: TLS — ./ops/production/tls/catalog/tls.crt is not on this machine: it is supplied on the deployment host
+  prerequisite: cert:orders: orders: TLS — ./ops/production/tls/orders/tls.crt is not on this machine: it is supplied on the deployment host
+  prerequisite: cert:gateway: gateway: inbound TLS from the edge — ./ops/production/tls/gateway/tls.crt is not on this machine: it is supplied on the deployment host
+  prerequisite: cert:idp: identity provider (auth.shop.example.com) — ./ops/production/tls/idp/tls.crt is not on this machine: it is supplied on the deployment host
+  prerequisite: secret:db-catalog: password of catalog's database — /run/pso-production-secrets is not on this machine: the secret is supplied on the deployment host
+  prerequisite: secret:db-orders: password of orders's database — /run/pso-production-secrets is not on this machine: the secret is supplied on the deployment host
+  prerequisite: secret:idp-admin: identity provider bootstrap administrator password — /run/pso-production-secrets is not on this machine: the secret is supplied on the deployment host
+  prerequisite: DNS: api.shop.example.com must resolve to the deployment host (PSO does not create DNS records)
+  prerequisite: DNS: auth.shop.example.com must resolve to the deployment host (PSO does not create DNS records)
+  prerequisite: edge image pso-edge:d63c95d7e6549956: built by this PSO release (pso docker:up on a machine with Docker builds it), then copied to the target (docker save pso-edge:d63c95d7e6549956 | docker load); it is never pulled from a registry
+
+Nothing has been changed.
+(exit 0)
+$ pso deploy:plan --target native --dir D:/apps/shop --release 1.0.0
+error: Artifact catalog/uv.lock is missing or does not match its recorded checksum
+hint: Run `pso build` again
+(exit 1)
+$ pso deploy:plan --target compose
+target:   compose
+steps:
+  1. docker compose build
+  2. docker compose up -d --wait
+
+Nothing has been changed. Run `pso deploy` with the same options and --yes to apply.
+(exit 0)

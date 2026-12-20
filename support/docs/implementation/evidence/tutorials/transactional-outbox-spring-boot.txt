@@ -1,0 +1,116 @@
+# Make an event follow a database commit, backend: spring-boot (tutorials/transactional-outbox.md)
+# Run on 2026-12-20 with the CLI of this repository (node packages/cli/bin/pso.js) in a new workspace 'shop'.
+# Then the edits shown in the tutorial (the product service publishes products.created through the outbox; the tests enable Dispatch with the memory provider and assert the pso_outbox row).
+
+$ pso create service catalog
+created    .gitignore
+created    .mvn/wrapper/maven-wrapper.properties
+created    README.md
+created    docs/README.md
+created    docs/reference-crud.md
+created    lombok.config
+created    mvnw
+created    mvnw.cmd
+created    pom.xml
+created    src/dev/java/com/pso/catalog/DevDatabaseConfig.java
+created    src/main/java/com/pso/catalog/Application.java
+created    src/main/java/com/pso/catalog/application/dto/request/.gitkeep
+created    src/main/java/com/pso/catalog/application/dto/request/CreateProductRequest.java
+created    src/main/java/com/pso/catalog/application/dto/request/UpdateProductRequest.java
+created    src/main/java/com/pso/catalog/application/dto/response/.gitkeep
+created    src/main/java/com/pso/catalog/application/dto/response/PageResponse.java
+created    src/main/java/com/pso/catalog/application/dto/response/ProductResponse.java
+created    src/main/java/com/pso/catalog/application/mapper/.gitkeep
+created    src/main/java/com/pso/catalog/application/mapper/ProductMapper.java
+created    src/main/java/com/pso/catalog/application/rest/.gitkeep
+created    src/main/java/com/pso/catalog/application/rest/ProductController.java
+created    src/main/java/com/pso/catalog/application/service/.gitkeep
+created    src/main/java/com/pso/catalog/application/service/ProductService.java
+created    src/main/java/com/pso/catalog/infrastructure/config/.gitkeep
+created    src/main/java/com/pso/catalog/infrastructure/entity/.gitkeep
+created    src/main/java/com/pso/catalog/infrastructure/entity/ProductEntity.java
+created    src/main/java/com/pso/catalog/infrastructure/filter/.gitkeep
+created    src/main/java/com/pso/catalog/infrastructure/persistence/.gitkeep
+created    src/main/java/com/pso/catalog/infrastructure/persistence/ProductRepository.java
+created    src/main/java/com/pso/catalog/infrastructure/persistence/ProductSpecifications.java
+created    src/main/java/com/pso/catalog/infrastructure/security/.gitkeep
+created    src/main/java/com/pso/catalog/shared/constant/.gitkeep
+created    src/main/java/com/pso/catalog/shared/exception/.gitkeep
+created    src/main/java/com/pso/catalog/shared/exception/ConflictException.java
+created    src/main/java/com/pso/catalog/shared/exception/InvalidRequestException.java
+created    src/main/java/com/pso/catalog/shared/exception/ResourceNotFoundException.java
+created    src/main/java/com/pso/catalog/shared/validation/.gitkeep
+created    src/main/java/com/pso/catalog/shared/validation/PageRequests.java
+created    src/main/resources/application-dev.yml
+created    src/main/resources/application-h2.yml
+created    src/main/resources/application-local.yml
+created    src/main/resources/application-prod.yml
+created    src/main/resources/application-staging.yml
+created    src/main/resources/application-test.yml
+created    src/main/resources/application.yml
+created    src/main/resources/db/migration/V1__create_products.sql
+created    src/test/java/com/pso/catalog/ApplicationTests.java
+created    src/test/java/com/pso/catalog/DatabaseMigrationTests.java
+created    src/test/java/com/pso/catalog/TestDatabaseConfig.java
+created    src/test/java/com/pso/catalog/application/mapper/ProductMapperTests.java
+created    src/test/java/com/pso/catalog/application/rest/ProductControllerTests.java
+registered "catalog" in pso.workspace.json (port 8081)
+[exit 0]
+
+$ pso dispatch:install redis --service catalog
+pom.xml: + pso-dispatch-redis-starter
+application.yml: pso.dispatch.provider = redis (enabled stays false)
+application.yml: + pso.dispatch.redis (values come from environment variables)
+pom.xml: + pso-dispatch-test (test scope: the in-process adapter for this service's tests)
+application-test.yml: pso.dispatch.provider = memory (the tests of this service run without a broker)
+src/main/resources/dispatch/catalog.events.json: the (empty) event declarations
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+Next: declare your events, then set pso.dispatch.enabled=true (and the broker URL) to activate. See /docs/dispatch/overview.
+[exit 0]
+
+$ pso dispatch:outbox --service catalog
+src/main/resources/db/migration/V2__pso_outbox.sql: the pso_outbox table
+application.yml: pso.dispatch.outbox.enabled = true
+Use com.pso.spring.autoconfigure.dispatch.Outbox#publish inside your @Transactional method; the relay publishes after commit. Delivery stays at-least-once: consumers deduplicate on the event id.
+[exit 0]
+
+$ pso make:dispatch-event products.created --service catalog --fields productId:string,sku:string --key productId
+updated    src/main/resources/dispatch/catalog.events.json
+created    src/main/java/com/pso/catalog/application/event/ProductsCreatedEvent.java
+
+next: `pso dispatch:validate` checks the declaration, `pso dispatch:lock` records the contract; the services that receive it declare it too: `pso make:dispatch-event products.created --consume-only`, then `pso make:dispatch-handler products.created`
+[exit 0]
+
+$ pso dispatch:validate --service catalog
+error: Unknown option "--service" for `pso dispatch:validate`. Accepted: --json
+usage: pso dispatch:validate [--json]
+hint: nothing was changed. Run `pso dispatch:validate --help` for the options of this command
+[exit 2]
+=== done
+
+$ pso test --service catalog
+PSO Testing 0.3.0
+
+Project:  catalog
+Runtime:  Spring Boot (JUnit 5)
+Category: Unit
+Runner:   maven-surefire (JUnit 5)
+
+PASS  com.pso.catalog.ApplicationTests                           6/6
+PASS  com.pso.catalog.DatabaseMigrationTests                     2/2
+PASS  com.pso.catalog.application.mapper.ProductMapperTests      1/1
+PASS  com.pso.catalog.application.rest.ProductControllerTests   10/10
+
+Results:
+  Total:        19
+  Passed:       19
+  Failed:        0
+  Skipped:       0
+  Incomplete:    0
+  Cancelled:     0
+
+Status:   PASSED
+Duration: 1 min 43 s
+Run id:   20261220204612-420b6b88
+Exit code: 0
+exit 0

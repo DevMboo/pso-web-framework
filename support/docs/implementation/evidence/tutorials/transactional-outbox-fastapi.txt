@@ -1,0 +1,88 @@
+# Make an event follow a database commit, backend: fastapi (tutorials/transactional-outbox.md)
+# Run on 2026-12-20 with the CLI of this repository (node packages/cli/bin/pso.js) in a new workspace 'shop'.
+# Then the edits shown in the tutorial (the product service publishes products.created through the outbox; the tests enable Dispatch with the memory provider and assert the pso_outbox row).
+
+$ pso create service catalog --runtime fastapi
+created    .dockerignore
+created    .gitignore
+created    .python-version
+created    Dockerfile
+created    alembic.ini
+created    app/__init__.py
+created    app/db.py
+created    app/dispatch/__init__.py
+created    app/main.py
+created    app/models/__init__.py
+created    app/models/product.py
+created    app/routers/__init__.py
+created    app/routers/products.py
+created    app/schemas/__init__.py
+created    app/schemas/product.py
+created    app/services/__init__.py
+created    app/services/product_service.py
+created    dispatch/catalog.events.json
+created    migrations/env.py
+created    migrations/script.py.mako
+created    migrations/versions/0001_create_pso_outbox.py
+created    migrations/versions/0002_create_products.py
+created    pyproject.toml
+created    tests/conftest.py
+created    tests/test_health.py
+created    tests/test_product_schema.py
+created    tests/test_products.py
+registered "catalog" in pso.workspace.json (port 8081)
+PSO development kit 4 package(s) -> services/catalog/.pso/vendor/python
+locked the dependencies (installed tools)
+[exit 0]
+
+$ pso dispatch:install redis --service catalog
+pyproject.toml: pso-sdk[redis] (the redis client, locked in uv.lock)
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+uv.lock: re-locked (installed tools)
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso dispatch:outbox --service catalog
+error: catalog (fastapi) has its transactional outbox in the PSO SDK already
+hint: Use pso_fastapi.database.Outbox with your SQLAlchemy session (it writes to pso_outbox in the same transaction) and add the table to an Alembic revision (pso.outbox.OUTBOX_TABLE_SQL)
+[exit 1]
+
+$ pso make:dispatch-event products.created --service catalog --fields productId:string,sku:string --key productId
+overwritten dispatch/catalog.events.json
+
+next: publish it with the service's Dispatch (or its transactional outbox); consumers declare it with --consume-only, then pso dispatch:validate
+[exit 0]
+
+$ pso dispatch:validate --service catalog
+error: Unknown option "--service" for `pso dispatch:validate`. Accepted: --json
+usage: pso dispatch:validate [--json]
+hint: nothing was changed. Run `pso dispatch:validate --help` for the options of this command
+[exit 2]
+=== done
+
+$ pso test --service catalog
+PSO Testing 0.3.0
+
+Project:  catalog
+Runtime:  FastAPI (pytest)
+Category: Unit
+Runner:   pytest
+
+PASS  tests.test_health            2/2
+PASS  tests.test_product_schema    6/6
+PASS  tests.test_products          3/3
+
+Results:
+  Total:        11
+  Passed:       11
+  Failed:        0
+  Skipped:       0
+  Incomplete:    0
+  Cancelled:     0
+
+Status:   PASSED
+Duration: 5.96 s
+Run id:   20261220205217-4ec14f55
+Exit code: 0
+exit 0

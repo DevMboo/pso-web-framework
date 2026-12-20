@@ -82,3 +82,56 @@ test(".NET dev runs the web project under src/", async () => {
   assert.equal((await pso(join(root, "shop"), "create", "service", "billing", "--runtime", "dotnet", "--no-lock")).code, 0);
   assert.deepEqual(integrationOf("dotnet").dev(5000, join(root, "shop", "services", "billing")), ["dotnet", "watch", "run", "--project", "src/Billing", "--non-interactive"]);
 });
+
+test("the orchestrator's reference module binds to a native service that serves /products", async () => {
+  const { servicesServing } = await import("../src/crud-binding.ts");
+  const { loadWorkspace } = await import("@pso/core");
+  const { PRODUCT } = await import("../src/crud-spec.ts");
+  const root = tmp("pso-native-bind-"); dirs.push(root);
+  assert.equal((await pso(root, "create", "workspace", "shop")).code, 0);
+  const ws = join(root, "shop");
+  for (const rt of RUNTIMES) assert.equal((await pso(ws, "create", "service", `c-${rt}`, "--runtime", rt, "--no-lock")).code, 0);
+  assert.equal((await pso(ws, "create", "service", "plain", "--runtime", "fastapi", "--template", "empty", "--no-lock")).code, 0);
+  assert.deepEqual(servicesServing(ws, loadWorkspace(ws).config!, PRODUCT).sort(), RUNTIMES.map((rt) => `c-${rt}`).sort());
+});
+
+test("routes:inspect finds the handlers of a native service by its framework's convention", async () => {
+  const { nativeHandlers } = await import("../src/commands-studio.ts");
+  const root = tmp("pso-native-handlers-"); dirs.push(root);
+  assert.equal((await pso(root, "create", "workspace", "shop")).code, 0);
+  const ws = join(root, "shop");
+  const expected: Record<(typeof RUNTIMES)[number], string[]> = {
+    dotnet: ["src/HDotnet/Controllers/ProductsController.cs"],
+    laravel: ["routes/api.php", "app/Http/Controllers/ProductController.php"],
+    fastapi: ["app/routers/products.py"],
+    django: ["products/urls.py", "products/views.py"],
+  };
+  for (const rt of RUNTIMES) {
+    assert.equal((await pso(ws, "create", "service", `h-${rt}`, "--runtime", rt, "--no-lock")).code, 0);
+    const dir = join(ws, "services", `h-${rt}`);
+    assert.deepEqual(nativeHandlers(dir, rt, "products"), expected[rt], rt);
+    assert.deepEqual(nativeHandlers(dir, rt, "orders"), [], `${rt}: nothing serves /orders`);
+  }
+});
+
+test("security checks see whether a native service is wired to its kit's deny-by-default security", async () => {
+  const { nativeDenyByDefault } = await import("../src/commands-security.ts");
+  const { writeFileSync } = await import("node:fs");
+  const root = tmp("pso-native-deny-"); dirs.push(root);
+  assert.equal((await pso(root, "create", "workspace", "shop")).code, 0);
+  const ws = join(root, "shop");
+  const unwire: Record<(typeof RUNTIMES)[number], [string, RegExp]> = {
+    dotnet: ["src/DDotnet/Program.cs", /app\.UsePso\(\);/], laravel: ["bootstrap/app.php", /Pso::middleware\(\$m\)/],
+    fastapi: ["app/main.py", /pso\.install\(app\)/], django: ["config/settings.py", /"pso_django\.drf\.Authenticated"/],
+  };
+  for (const rt of RUNTIMES) {
+    assert.equal((await pso(ws, "create", "service", `d-${rt}`, "--runtime", rt, "--no-lock")).code, 0);
+    const dir = join(ws, "services", `d-${rt}`);
+    assert.equal(nativeDenyByDefault(dir, rt), undefined, `${rt}: generated service denies by default`);
+    const [file, re] = unwire[rt];
+    const text = readFileSync(join(dir, file), "utf8");
+    assert.match(text, re, `${rt}: wiring present`);
+    writeFileSync(join(dir, file), text.replace(re, rt === "django" ? '"rest_framework.permissions.AllowAny"' : rt === "laravel" ? "null" : "pass  # removed"));
+    assert.ok(nativeDenyByDefault(dir, rt), `${rt}: unwired service is reported`);
+  }
+});

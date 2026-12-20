@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { integrationOf, isNativeRuntime } from "./runtimes/integrations.ts";
 import { ensurePrepared } from "./runtimes/lifecycle.ts";
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   apply, compose, composeSync, composeTarget, dependenciesOf, dockerReady, edgeImage, paths, plan, portConflicts, ps, redact, secretsOf, startupOrder, loadContract, type ComposeTarget, type Plan, type Topology,
@@ -100,7 +100,30 @@ function prepareBuildContexts(ctx: Ctx, root: string, t: Topology, only: string[
   return notes;
 }
 
-const imageExists = (image: string): boolean => spawnSync("docker", ["image", "inspect", image], { stdio: "ignore", windowsHide: true }).status === 0;
+const imageId = (image: string): string | undefined => {
+  const r = spawnSync("docker", ["image", "inspect", "--format", "{{.Id}}", image], { encoding: "utf8", windowsHide: true });
+  return r.status === 0 ? r.stdout.trim() : undefined;
+};
+/**
+ * The images this workspace built itself (.infra/work/images.json: image -> id). The image name is <project>-<service>:<env>, so two
+ * workspaces with the same name share it: without this record one would start the other's image, even of another runtime.
+ */
+const builtFile = (root: string): string => join(root, ".infra", "work", "images.json");
+function builtImages(root: string): Record<string, string> {
+  try { return JSON.parse(readFileSync(builtFile(root), "utf8")) as Record<string, string>; } catch { return {}; }
+}
+function recordBuilt(root: string, images: string[]): void {
+  const rec = builtImages(root);
+  for (const i of images) { const id = imageId(i); if (id) rec[i] = id; }
+  mkdirSync(join(root, ".infra", "work"), { recursive: true });
+  writeFileSync(builtFile(root), JSON.stringify(rec, null, 2) + "\n");
+}
+/** why the image must be built before it starts: missing, or not the one this workspace built */
+function buildReason(root: string, image: string): string | undefined {
+  const id = imageId(image);
+  if (!id) return "missing";
+  return builtImages(root)[image] === id ? undefined : "not built by this workspace";
+}
 const sitePublished = (root: string, t: Topology, fei: string): boolean => existsSync(join(root, ...paths.site(t.env, fei).split("/"), "fei", "current.json"));
 
 function psLines(rows: ReturnType<typeof ps>): string[] {
@@ -152,12 +175,16 @@ async function up(ctx: Ctx, root: string, p: Plan, services: string[], o: { buil
   const t = p.topology;
   const c = composeTarget(root, t);
   const targets = services.length ? (o.noDeps ? services : dependenciesOf(t, services)) : startupOrder(t);
-  const toBuild = t.services.filter((s) => targets.includes(s.name) && (o.build || !imageExists(`${t.project}-${s.name}:${t.env}`))).map((s) => s.name);
+  const image = (n: string): string => `${t.project}-${n}:${t.env}`;
+  const reasons = new Map(t.services.filter((s) => targets.includes(s.name)).map((s) => [s.name, o.build ? "--build" : buildReason(root, image(s.name))] as const));
+  const toBuild = [...reasons].filter(([, r]) => r !== undefined).map(([n]) => n);
+  for (const [n, r] of reasons) if (r === "not built by this workspace") ctx.print(`note: the image ${image(n)} exists but was not built by this workspace (another workspace with the same name?): building it again`);
   if (toBuild.length) {
     for (const n of prepareBuildContexts(ctx, root, t, toBuild)) ctx.print(n);
     ctx.print(`building ${toBuild.join(", ")} ...`);
     const b = await compose(c, ["build", ...toBuild], { onLine: (l) => ctx.print(`  ${redact(l)}`) });
     if (b !== 0) throw new CliError(`the image build failed (exit ${b})`, "The build output is above; nothing was started");
+    recordBuilt(root, toBuild.map(image));
   }
   for (const f of t.frontends) if (targets.includes(f.name) && !sitePublished(root, t, f.name)) ctx.print(`note: ${f.name} has no published release in ${paths.site(t.env, f.name)} yet: it answers 404 until \`pso frontend:build ${f.name}\` and \`pso frontend:publish ${f.name} --env ${t.env}\``);
   const conflicts = await portConflicts(c, t, "stack", targets);
@@ -222,6 +249,7 @@ export const DOCKER_COMMANDS: Record<string, Command> = {
       for (const n of prepareBuildContexts(ctx, root, t, only)) ctx.print(n);
       // --pull: the base images are fetched again, so a rebuild picks up their security updates (pentest J07); --no-pull for offline work
       const code = await compose(composeTarget(root, t), ["build", ...(ctx.flags["no-pull"] === true ? [] : ["--pull"]), ...(only ?? t.services.map((s) => s.name))], { onLine: (l) => ctx.print(redact(l)) });
+      if (code === 0) recordBuilt(root, (only ?? t.services.map((s) => s.name)).map((n) => `${t.project}-${n}:${t.env}`));
       emit(ctx, { environment: t.env, built: code === 0, services: only ?? t.services.map((s) => s.name) }, code === 0 ? `built ${(only ?? t.services.map((s) => s.name)).map((n) => `${t.project}-${n}:${t.env}`).join(", ")}` : `build failed (exit ${code})`);
       return code === 0 ? 0 : 1;
     },

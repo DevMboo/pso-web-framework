@@ -1,0 +1,87 @@
+# Make an event follow a database commit, backend: dotnet (tutorials/transactional-outbox.md)
+# Run on 2026-12-20 with the CLI of this repository (node packages/cli/bin/pso.js) in a new workspace 'shop'.
+# Then the edits shown in the tutorial (the product service publishes products.created through the outbox; the tests enable Dispatch with the memory provider and assert the pso_outbox row).
+
+$ pso create service catalog --runtime dotnet
+created    .config/dotnet-tools.json
+created    .dockerignore
+created    .gitignore
+created    Catalog.slnx
+created    Directory.Build.props
+created    Directory.Packages.props
+created    Dockerfile
+created    global.json
+created    nuget.config
+created    src/Catalog/Catalog.csproj
+created    src/Catalog/Contracts/ProductContracts.cs
+created    src/Catalog/Controllers/ProductsController.cs
+created    src/Catalog/Data/CatalogDbContext.cs
+created    src/Catalog/Data/Migrations/20260101000000_InitialCreate.Designer.cs
+created    src/Catalog/Data/Migrations/20260101000000_InitialCreate.cs
+created    src/Catalog/Data/Migrations/CatalogDbContextModelSnapshot.cs
+created    src/Catalog/Domain/Product.cs
+created    src/Catalog/Program.cs
+created    src/Catalog/Services/ProductService.cs
+created    src/Catalog/appsettings.json
+created    src/Catalog/dispatch/catalog.events.json
+created    tests/Catalog.Tests/Catalog.Tests.csproj
+created    tests/Catalog.Tests/HealthTests.cs
+created    tests/Catalog.Tests/ProductContractTests.cs
+created    tests/Catalog.Tests/ProductsApiTests.cs
+registered "catalog" in pso.workspace.json (port 8081)
+PSO development kit 6 package(s) -> services/catalog/.pso/vendor/nuget
+locked the dependencies (toolchain image mcr.microsoft.com/dotnet/sdk:10.0.404-noble)
+[exit 0]
+
+$ pso dispatch:install redis --service catalog
+src/Catalog/Catalog.csproj: + Pso.Dispatch.Redis (version from Directory.Packages.props)
+src/Catalog/Program.cs: pso.AddRedisDispatch()
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+packages.lock.json: re-locked (toolchain image mcr.microsoft.com/dotnet/sdk:10.0.404-noble)
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso dispatch:outbox --service catalog
+error: catalog (dotnet) has its transactional outbox in the PSO SDK already
+hint: The generated service already has it: modelBuilder.AddPsoOutbox() in the DbContext and its migration, and pso.AddPsoDatabase<YourDbContext>() registers IPsoOutbox (plus the relay when PSO_DISPATCH_OUTBOX_ENABLED=true). Add IPsoOutbox.Add(...) before SaveChangesAsync; for a DbContext of your own, add modelBuilder.AddPsoOutbox() and an EF Core migration
+[exit 1]
+
+$ pso make:dispatch-event products.created --service catalog --fields productId:string,sku:string --key productId
+overwritten src/Catalog/dispatch/catalog.events.json
+
+next: publish it with the service's Dispatch (or its transactional outbox); consumers declare it with --consume-only, then pso dispatch:validate
+[exit 0]
+
+$ pso dispatch:validate --service catalog
+error: Unknown option "--service" for `pso dispatch:validate`. Accepted: --json
+usage: pso dispatch:validate [--json]
+hint: nothing was changed. Run `pso dispatch:validate --help` for the options of this command
+[exit 2]
+=== done
+
+$ pso test --service catalog
+PSO Testing 0.3.0
+
+Project:  catalog
+Runtime:  ASP.NET Core (xUnit v3)
+Category: Unit
+Runner:   xunit.v3 (Microsoft.Testing.Platform) in mcr.microsoft.com/dotnet/sdk:10.0.404-noble
+
+PASS  Catalog.Tests.ProductContractTests    2/2
+PASS  Catalog.Tests.HealthTests             2/2
+PASS  Catalog.Tests.ProductsApiTests        3/3
+
+Results:
+  Total:         7
+  Passed:        7
+  Failed:        0
+  Skipped:       0
+  Incomplete:    0
+  Cancelled:     0
+
+Status:   PASSED
+Duration: 21.98 s
+Run id:   20261220204640-8e27fa9b
+Exit code: 0
+exit 0

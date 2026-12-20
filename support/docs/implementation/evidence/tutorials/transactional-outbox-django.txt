@@ -1,0 +1,88 @@
+# Make an event follow a database commit, backend: django (tutorials/transactional-outbox.md)
+# Run on 2026-12-20 with the CLI of this repository (node packages/cli/bin/pso.js) in a new workspace 'shop'.
+# Then the edits shown in the tutorial (the product service publishes products.created through the outbox; the tests enable Dispatch with the memory provider and assert the pso_outbox row).
+
+$ pso create service catalog --runtime django
+created    .dockerignore
+created    .gitignore
+created    .python-version
+created    Dockerfile
+created    config/__init__.py
+created    config/settings.py
+created    config/test_settings.py
+created    config/urls.py
+created    config/wsgi.py
+created    dispatch/catalog.events.json
+created    manage.py
+created    products/__init__.py
+created    products/apps.py
+created    products/migrations/0001_initial.py
+created    products/migrations/__init__.py
+created    products/models.py
+created    products/serializers.py
+created    products/services.py
+created    products/tests/__init__.py
+created    products/tests/test_api.py
+created    products/tests/test_rules.py
+created    products/urls.py
+created    products/views.py
+created    pyproject.toml
+created    tests/__init__.py
+created    tests/test_health.py
+registered "catalog" in pso.workspace.json (port 8081)
+PSO development kit 4 package(s) -> services/catalog/.pso/vendor/python
+locked the dependencies (installed tools)
+[exit 0]
+
+$ pso dispatch:install redis --service catalog
+pyproject.toml: pso-sdk[redis] (the redis client, locked in uv.lock)
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+uv.lock: re-locked (installed tools)
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso dispatch:outbox --service catalog
+error: catalog (django) has its transactional outbox in the PSO SDK already
+hint: Add "pso_django" to INSTALLED_APPS (its migration creates pso_outbox) and publish with pso_django.dispatch.outbox() inside transaction.atomic(); python manage.py pso_worker relays it
+[exit 1]
+
+$ pso make:dispatch-event products.created --service catalog --fields productId:string,sku:string --key productId
+overwritten dispatch/catalog.events.json
+
+next: publish it with the service's Dispatch (or its transactional outbox); consumers declare it with --consume-only, then pso dispatch:validate
+[exit 0]
+
+$ pso dispatch:validate --service catalog
+error: Unknown option "--service" for `pso dispatch:validate`. Accepted: --json
+usage: pso dispatch:validate [--json]
+hint: nothing was changed. Run `pso dispatch:validate --help` for the options of this command
+[exit 2]
+=== done
+
+$ pso test --service catalog
+PSO Testing 0.3.0
+
+Project:  catalog
+Runtime:  Django (pytest-django)
+Category: Unit
+Runner:   pytest
+
+PASS  products.tests.test_api       2/2
+PASS  products.tests.test_events    2/2
+PASS  tests.test_health             2/2
+PASS  products.tests.test_rules    10/10
+
+Results:
+  Total:        16
+  Passed:       16
+  Failed:        0
+  Skipped:       0
+  Incomplete:    0
+  Cancelled:     0
+
+Status:   PASSED
+Duration: 11.45 s
+Run id:   20261220205236-11360e1b
+Exit code: 0
+exit 0

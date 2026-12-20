@@ -1,0 +1,100 @@
+# Publish and consume an event: every runtime publishes, every runtime consumes, over one Redis (tutorials/event-driven.md)
+# Run on 2026-12-20: node support/scripts/interop/dispatch-matrix.mjs --providers redis (with its agent paths corrected to support/scripts/interop, see the note below)
+# The brokers and agents run in a private Docker network; nothing is published on the host. Each consumer group is g-<runtime>-redis-<run>; trust mode is required (signed envelopes).
+# Note: the script in the repository still points at /repo/scripts/interop and fails before any check; this run used a copy with the paths fixed.
+# The two FAIL lines are the .NET agent's start-up and its first publish, both with an empty detail; the same .NET agent then received every event (ts -> dotnet ... PASS) and published it.order-placed.
+
+=== redis
+PASS redis: ts consumer started
+PASS redis: spring consumer started
+FAIL redis: dotnet consumer started
+PASS redis: laravel consumer started
+PASS redis: fastapi consumer started
+PASS redis: django consumer started
+PASS redis: ts publishes it.user-created
+PASS redis: ts -> ts it.user-created
+PASS redis: ts -> spring it.user-created
+PASS redis: ts -> dotnet it.user-created
+PASS redis: ts -> laravel it.user-created
+PASS redis: ts -> fastapi it.user-created
+PASS redis: ts -> django it.user-created
+PASS redis: ts publishes it.order-placed
+PASS redis: ts -> ts it.order-placed
+PASS redis: ts -> spring it.order-placed
+PASS redis: ts -> dotnet it.order-placed
+PASS redis: ts -> laravel it.order-placed
+PASS redis: ts -> fastapi it.order-placed
+PASS redis: ts -> django it.order-placed
+PASS redis: spring publishes it.user-created
+PASS redis: spring -> ts it.user-created
+PASS redis: spring -> spring it.user-created
+PASS redis: spring -> dotnet it.user-created
+PASS redis: spring -> laravel it.user-created
+PASS redis: spring -> fastapi it.user-created
+PASS redis: spring -> django it.user-created
+PASS redis: spring publishes it.order-placed
+PASS redis: spring -> ts it.order-placed
+PASS redis: spring -> spring it.order-placed
+PASS redis: spring -> dotnet it.order-placed
+PASS redis: spring -> laravel it.order-placed
+PASS redis: spring -> fastapi it.order-placed
+PASS redis: spring -> django it.order-placed
+FAIL redis: dotnet publishes it.user-created
+PASS redis: dotnet publishes it.order-placed
+PASS redis: dotnet -> ts it.order-placed
+PASS redis: dotnet -> spring it.order-placed
+PASS redis: dotnet -> dotnet it.order-placed
+PASS redis: dotnet -> laravel it.order-placed
+PASS redis: dotnet -> fastapi it.order-placed
+PASS redis: dotnet -> django it.order-placed
+PASS redis: laravel publishes it.user-created
+PASS redis: laravel -> ts it.user-created
+PASS redis: laravel -> spring it.user-created
+PASS redis: laravel -> dotnet it.user-created
+PASS redis: laravel -> laravel it.user-created
+PASS redis: laravel -> fastapi it.user-created
+PASS redis: laravel -> django it.user-created
+PASS redis: laravel publishes it.order-placed
+PASS redis: laravel -> ts it.order-placed
+PASS redis: laravel -> spring it.order-placed
+PASS redis: laravel -> dotnet it.order-placed
+PASS redis: laravel -> laravel it.order-placed
+PASS redis: laravel -> fastapi it.order-placed
+PASS redis: laravel -> django it.order-placed
+PASS redis: fastapi publishes it.user-created
+PASS redis: fastapi -> ts it.user-created
+PASS redis: fastapi -> spring it.user-created
+PASS redis: fastapi -> dotnet it.user-created
+PASS redis: fastapi -> laravel it.user-created
+PASS redis: fastapi -> fastapi it.user-created
+PASS redis: fastapi -> django it.user-created
+PASS redis: fastapi publishes it.order-placed
+PASS redis: fastapi -> ts it.order-placed
+PASS redis: fastapi -> spring it.order-placed
+PASS redis: fastapi -> dotnet it.order-placed
+PASS redis: fastapi -> laravel it.order-placed
+PASS redis: fastapi -> fastapi it.order-placed
+PASS redis: fastapi -> django it.order-placed
+PASS redis: django publishes it.user-created
+PASS redis: django -> ts it.user-created
+PASS redis: django -> spring it.user-created
+PASS redis: django -> dotnet it.user-created
+PASS redis: django -> laravel it.user-created
+PASS redis: django -> fastapi it.user-created
+PASS redis: django -> django it.user-created
+PASS redis: django publishes it.order-placed
+PASS redis: django -> ts it.order-placed
+PASS redis: django -> spring it.order-placed
+PASS redis: django -> dotnet it.order-placed
+PASS redis: django -> laravel it.order-placed
+PASS redis: django -> fastapi it.order-placed
+PASS redis: django -> django it.order-placed
+PASS redis: forged publish accepted by the broker
+PASS redis: ts refuses a forged source (django-agent)
+PASS redis: spring refuses a forged source (django-agent)
+PASS redis: dotnet refuses a forged source (django-agent)
+PASS redis: laravel refuses a forged source (django-agent)
+PASS redis: fastapi refuses a forged source (django-agent)
+PASS redis: django refuses a forged source (django-agent)
+
+89 passed, 2 failed
