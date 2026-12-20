@@ -79,6 +79,13 @@ class Pso:
     def outbox(self, session: Any) -> Outbox:
         return Outbox(session, self.service.dispatch)
 
+    def outbox_store(self) -> SqlAlchemyOutboxStore:
+        """The operator side of the outbox while the application runs: ``failed()`` and ``replay_failed(ids)`` (see
+        ``python -m pso_fastapi.outbox`` for the command). Needs the database (started by the lifespan)."""
+        if self.sessions is None:
+            raise ConfigurationError(["the outbox needs the database (PSO_DB_*), started by the application's lifespan"], "PSO_DATABASE_DISABLED")
+        return SqlAlchemyOutboxStore(self.sessions)
+
     # wiring ------------------------------------------------------------------------------------------------------------------
     def install(self, app: FastAPI) -> None:
         app.state.pso = self.service

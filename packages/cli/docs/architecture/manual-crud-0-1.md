@@ -2,7 +2,7 @@
 title: "A CRUD by hand in the 0.1 layout (compatibility)"
 description: For projects that keep the 0.1 layout - a products API built piece by piece (Spring service, PostgreSQL, Flyway, validation, transactions, forwarding routes, tokens), with the real responses. New projects get the CRUD generated in the official structure.
 order: 9
-status: stable
+status: implemented
 keywords: [tutorial, crud, postgresql, flyway, jpa, validation, transactions, orchestrator, routes, jwt, curl]
 prerequisites: [Node 24 or newer, JDK 21, Docker, the pso CLI]
 related: [architecture/reference-crud, architecture/structure-migration, tutorials/crud-api, spring/postgresql-crud, orchestrator/routes, orchestrator/dto-validation, decisions/gateway-or-service-validation, decisions/jpa-or-jdbc, reference/error-standard]

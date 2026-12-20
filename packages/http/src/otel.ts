@@ -10,7 +10,10 @@ import { DURATION_BOUNDS_S, type OtlpConfig, type RequestRecord, type Telemetry,
  * time, and every span is created with the trace and span ids the orchestrator already handed to its callers and upstreams, so the exported tree
  * matches the headers that crossed the wire. Buffering is bounded (BatchSpanProcessor, 1000 spans) and shutdown flushes with a deadline.
  */
-export interface OtelRuntime { sink: TelemetrySink; shutdown(): Promise<void> }
+/** A finished dispatch span (structurally the DispatchSpan of @pso/dispatch, which this package does not import: dispatch is optional). */
+export interface DispatchSpanRecord { name: string; kind: "producer" | "consumer"; traceId: string; spanId: string; parentSpanId?: string; remoteParent: boolean; startMs: number; endMs: number; attributes: Record<string, string | number>; error: boolean }
+/** `dispatchSpan` exists only when traces are exported: the dispatch runtime gets no tracer otherwise (zero cost). */
+export interface OtelRuntime { sink: TelemetrySink; dispatchSpan?: (s: DispatchSpanRecord) => void; shutdown(): Promise<void> }
 
 const hex = (n: number): string => randomBytes(n).toString("hex");
 const PROTO_PKGS = { "http/protobuf": ["@opentelemetry/exporter-metrics-otlp-proto", "@opentelemetry/exporter-trace-otlp-proto"], "http/json": ["@opentelemetry/exporter-metrics-otlp-http", "@opentelemetry/exporter-trace-otlp-http"] } as const;
@@ -103,6 +106,7 @@ export async function startOtel(cfg: OtlpConfig, t: Telemetry): Promise<OtelRunt
 
   return {
     sink,
+    ...(tracer ? { dispatchSpan: (s: DispatchSpanRecord): void => emit({ name: s.name, kind: s.kind === "producer" ? api.SpanKind.PRODUCER : api.SpanKind.CONSUMER, traceId: s.traceId, spanId: s.spanId, ...(s.parentSpanId ? { parentSpanId: s.parentSpanId, remoteParent: s.remoteParent } : {}), startMs: s.startMs, endMs: s.endMs, attrs: s.attributes, error: s.error }) } : {}),
     async shutdown(): Promise<void> {
       const bounded = (p: Promise<unknown>): Promise<unknown> => Promise.race([p.catch(() => undefined), new Promise((r) => setTimeout(r, 5000).unref())]);
       await bounded(meterProvider.forceFlush()); await bounded(meterProvider.shutdown());

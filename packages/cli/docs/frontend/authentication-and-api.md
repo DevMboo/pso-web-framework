@@ -2,12 +2,16 @@
 title: Authentication, the API client, typed contracts and Channels
 description: How the shell signs users in and keeps the session, how every request reaches only the orchestrator through a native-fetch client, how typed contracts are generated from the orchestrator, and how real-time events reach microfrontends.
 order: 5
-status: partial
+status: implemented
 keywords: [authentication, pkce, oidc, jwt, session, api client, fetch, problem details, contracts, channels, websocket, csrf, token]
 related: [frontend/security, frontend/routing-and-middleware, security/authentication, concepts/contracts]
 ---
 > [!STATUS]
-> **Implemented and verified.** The API client, session handling, PKCE flow, contract generation and the Channels manager are verified by unit tests. In a real browser: the client, a pasted development token, orchestrator requests, a real `order.updated` Channels event, and **Authorization Code with PKCE against a real Keycloak** (22 of 22 checks: sign-in, the token accepted by the orchestrator, authorization enforced independently of the interface, sign-out). The infrastructure engine provisions that Keycloak for local environments (`pso infra:init`). **Not implemented:** orchestrator-backed cookie sessions (the orchestrator has no session endpoint).
+> **Implemented and verified.** The API client, session handling, PKCE flow, contract generation and the Channels manager are verified by unit tests. In a real browser: the client, a pasted development token, orchestrator requests, a real `order.updated` Channels event, and **Authorization Code with PKCE against a real Keycloak** (22 of 22 checks: sign-in, the token accepted by the orchestrator, authorization enforced independently of the interface, sign-out). The infrastructure engine provisions that Keycloak for local environments (`pso infra:init`).
+>
+> Channels event payloads declared on the orchestrator (`@Channel(pattern, { events })`) are typed in the generated contract: a MEI subscribes through `createChannels(context.channels)`.
+>
+> **By design:** orchestrator-backed cookie sessions (the orchestrator has no session endpoint; the shell keeps the access token in memory, see below).
 
 ## Sign-in and session
 
@@ -113,11 +117,55 @@ const one = await ops.call("GET /customers/:id", { params: { id } });           
 const created = await ops.call("POST /customers", { body: { name, email } });    // body checked against the DTO
 ```
 
-The compiler rejects an operation that is not in the contract, a missing body, a body of the wrong type and a wrong use of the response. Path parameters are URL-encoded and can never add a segment or a query. When the orchestrator changes, `pso frontend:contracts` compares the new contract with the previous one and lists **breaking** changes (an operation, a response status or a field removed or retyped, a response field made optional, a request field made required, more scopes needed) apart from **additive** ones; `--fail-on-breaking` makes the command exit 1. Event payloads are not part of this contract yet.
+The compiler rejects an operation that is not in the contract, a missing body, a body of the wrong type and a wrong use of the response. Path parameters are URL-encoded and can never add a segment or a query. When the orchestrator changes, `pso frontend:contracts` compares the new contract with the previous one and lists **breaking** changes (an operation, a response status or a field removed or retyped, a response field made optional, a request field made required, more scopes needed) apart from **additive** ones; `--fail-on-breaking` makes the command exit 1. Channel event contracts are part of the same comparison (see below).
 
 ## Channels
 
 The shell owns one WebSocket connection. `channels.subscribe("order.<id>", handler)` shares one server-side subscription per channel across all listeners, closes it when the last listener leaves (so navigation leaves nothing behind), re-authenticates after a session change and reconnects within bounded attempts. A MEI never opens a socket, and Dispatch brokers are never exposed to the browser. Event delivery is at least once: handlers should re-read state (the Orders page treats an event as "it changed" and asks the orchestrator what it is).
+
+### Typed event payloads
+
+The event payloads come from the same place as the HTTP types: what the orchestrator declares. A channel whose `@Channel` lists its server events with a `@Dto` class each (`events: { "order.updated": OrderEventDto }`, written by `pso make:channel ... --event <type> --fields ...`, see [Channels](/orchestrator/channels)) is part of the contract; the server already validates every payload against that DTO before it delivers it. `pso frontend:contracts` reads those declarations statically (nothing is executed) and adds to `contract.generated.ts` the event DTOs, a `ChannelEvents` table (channel pattern, event type, payload) and `createChannels(channels)`:
+
+```typescript evidence="illustrative" title="src/models/contract.generated.ts (excerpt)"
+export interface OrderEventDto {
+  orderId: string;
+  status: "PLACED" | "PAID" | "SHIPPED";
+  note?: string;              // @Optional() in the DTO
+}
+export interface ChannelEvents {
+  "order.{orderId}": { "order.cancelled": OrderCancelledDto; "order.updated": OrderEventDto };
+}
+export const createChannels = (channels: PsoChannelsFacade) => typedChannels<ChannelEvents>(channels, channelContracts);
+```
+
+`createChannels` wraps the `channels` of the PSO context: the same single connection and shared subscriptions, with typed `subscribe` overloads. The event is a union discriminated by `type`, so checking the type narrows the payload:
+
+```typescript tech="react" evidence="illustrative"
+const channels = createChannels(usePsoContext().channels);       // @pso/frontend-react
+useEffect(() => channels.subscribe("order.{orderId}", { orderId: id }, (e) => {
+  if (e.type === "order.updated") setStatus(e.payload.status);   // OrderEventDto
+}), [id]);
+```
+
+```typescript tech="angular" evidence="illustrative"
+const channels = createChannels(injectPsoContext()().channels);  // @pso/frontend-angular, in an injection context
+const stop = channels.subscribe("order.{orderId}", { orderId: id }, (e) => {
+  if (e.type === "order.updated") this.status.set(e.payload.status);  // OrderEventDto
+});
+```
+
+```typescript tech="vue" evidence="illustrative"
+const channels = createChannels(usePsoContext().value.channels); // @pso/frontend-vue, in setup()
+const stop = channels.subscribe("order.{orderId}", { orderId: id }, (e) => {
+  if (e.type === "order.updated") status.value = e.payload.status;    // OrderEventDto
+});
+onBeforeUnmount(stop);
+```
+
+`subscribe(pattern, params, handler)` takes a declared pattern and its parameters: the compiler rejects an unknown pattern, a missing parameter, an event type the channel does not declare and a wrong use of the payload. Each parameter value must be one segment (letters, digits, `_`, `-`); anything else throws before a subscription exists. `subscribe("order.o1", handler)` with a literal name is typed too when it matches a declared pattern. Any other channel (one without an `events` contract, or a name only known at run time) still works and its payload is `unknown`; `context.channels.subscribe<T>(...)` is unchanged. A typed handler only receives the event types the contract declares. These types are a typing aid, not access control: the server still authorizes every subscription.
+
+An orchestrator without channel event contracts produces the same file and the same `ORCHESTRATOR_CONTRACT_VERSION` as before. When the declarations change, the compatibility report lists a removed channel, a removed event and a changed payload DTO (or a payload field removed, retyped or made optional) as **breaking**, and a new channel or event as **additive**.
 
 ## Keycloak as the provider, and moving a running workload to it
 

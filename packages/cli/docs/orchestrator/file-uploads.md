@@ -2,7 +2,7 @@
 title: File uploads and downloads
 description: Receive multipart uploads in the orchestrator, bind them to a DTO with @FileField, validate them while they stream, forward them to a Spring service and stream downloads back.
 order: 9
-status: stable
+status: implemented
 keywords: [upload, download, multipart, FileField, FilesField, PsoUploadedFile, forwardUpload, forwardDownload, file, mime, signature, MAX_UPLOAD_BYTES, make:dto, storage]
 related: [orchestrator/dto-validation, orchestrator/upstream-clients, spring/storage, security/attack-prevention, reference/error-standard]
 ---

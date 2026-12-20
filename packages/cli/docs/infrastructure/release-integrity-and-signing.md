@@ -2,12 +2,14 @@
 title: Release integrity, signing and Windows installation
 description: The three different guarantees a PSO distribution can carry (package integrity, cryptographic release signing, Windows code signing), what 0.2.0 has, how to install and upgrade on Windows, and what is required before an official release.
 order: 13
-status: partial
+status: implemented
 keywords: [release, integrity, checksums, sbom, signing, authenticode, windows installer, upgrade, repair, rollback, uninstall]
 related: [devops/distribution-and-installation, downloads/index, infrastructure/migration]
 ---
 > [!STATUS]
-> **Partial by necessity.** Package integrity (checksums, per-file hashes, SBOM, reproducible tarballs) is implemented and verified. Cryptographic release signing works with any Ed25519 key, but no official release identity exists yet. Windows code signing (Authenticode) is prepared but not done: no trusted code-signing certificate is available.
+> Package integrity (checksums, per-file hashes, SBOM, reproducible tarballs) and Ed25519 release signing are implemented and verified; the Authenticode signing pipeline and its release gate are implemented and tested without a certificate.
+>
+> **Distribution:** no trusted code-signing certificate is available, so Windows files are not Authenticode-signed.
 
 ## Three different guarantees
 

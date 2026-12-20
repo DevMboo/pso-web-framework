@@ -14,6 +14,7 @@ import { integrationOf, isNativeRuntime, type NativeRuntime } from "./runtimes/i
 import { resolveToolchain } from "./runtimes/toolchain.ts";
 import { runSteps, toolchainMode } from "./runtimes/lifecycle.ts";
 import { parseYaml, get } from "./yaml-lite.ts";
+import { dispatchHealthOf, formatDispatchHealth } from "./dispatch-health.ts";
 
 const CAPS: Record<Provider, { publishAck: string; ordering: string; redelivery: string; deadLetter: string; lag: boolean; notes: string }> = {
   redis: { publishAck: "XADD acknowledged by Redis: in memory, durable only if the server persists (AOF) or replicates", ordering: "per stream (single consumer per group member); not partitioned", redelivery: "pending entries are reclaimed (XAUTOCLAIM) after pso.dispatch.redis.min-idle", deadLetter: "<channel>.dlq stream", lag: true, notes: "Redis Streams, never Pub/Sub. Retention is approximate MAXLEN trimming: size it above your slowest consumer." },
@@ -401,6 +402,20 @@ export const DISPATCH_COMMANDS: Record<string, Command> = {
       const text = [printFindings(found) || "static validation: no findings", "", ...probes.map((p) => `${p.status.toUpperCase().padEnd(14)} ${p.service} (${p.provider}): ${p.detail}${p.ms !== undefined ? ` [${p.ms} ms]` : ""}`)].join("\n");
       emit(ctx, { validation: found, connections: probes }, text);
       return errors.length || probes.some((p) => p.status === "down") ? 1 : 0;
+    },
+  },
+
+  "dispatch:health": {
+    usage: "pso dispatch:health [--service <name>] [--json]",
+    summary: "Ask the running services for their Dispatch health: whether each adapter reaches its broker, and the counters the runtime reports (dispatch:doctor checks the configuration and the broker from this machine)",
+    async run(ctx) {
+      const { root, config } = requireWorkspace(ctx);
+      const only = str(ctx.flags["service"]);
+      const found = discoverDispatch(root, config).filter((x) => !only || x.service === only);
+      if (only && found.length === 0) throw new CliError(`no service "${only}" with Dispatch in this workspace`);
+      const rows = await Promise.all(found.map((d) => dispatchHealthOf(d, config.services.find((s) => s.name === d.service)!)));
+      emit(ctx, rows, formatDispatchHealth(rows));
+      return rows.some((r) => r.state === "down" || r.state === "unreachable") ? 1 : 0;
     },
   },
 

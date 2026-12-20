@@ -424,6 +424,49 @@
           "artifact": "support/scripts/reference/validate-testing.mjs"
         }
       ]
+    },
+    "security/security-configuration": {
+      "verified": 3,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/security-tools-transcript.txt"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/cli/test/security-tools.test.ts"
+        }
+      ]
+    },
+    "security/auditing": {
+      "verified": 1,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/security-tools-transcript.txt"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/cli/test/security-tools.test.ts"
+        }
+      ]
+    },
+    "security/authentication": {
+      "verified": 2,
+      "evidence": [
+        {
+          "kind": "demo-script",
+          "artifact": "support/docs/implementation/evidence/token-checks-capture.ts"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/token-checks-transcript.txt"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/security/test/token-checks.test.ts"
+        }
+      ]
     }
   }
 }

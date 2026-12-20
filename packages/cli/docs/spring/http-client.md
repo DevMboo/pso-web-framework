@@ -2,10 +2,13 @@
 title: PsoHttpClient
 description: Secure outbound HTTP to named services: destination policy, timeouts, size limits, TLS and mTLS, retries, bearer forwarding and error mapping.
 order: 7
-status: partial
+status: implemented
 keywords: [PsoHttpClient, http client, outbound, retry, tls, mtls, timeout, RestClient, pso-http-spring-boot-starter]
 related: [spring/configuration, microservices/service-to-service, spring/security-and-cors]
 ---
+> [!STATUS]
+> **By design:** destinations are the services you declare (an environment-specific `base-url`), not a discovery registry. A circuit breaker is listed on [Service-to-service communication](/microservices/service-to-service), client credentials on [Service identity](/security/service-identity).
+
 ```java
 @Service
 @RequiredArgsConstructor
@@ -82,7 +85,7 @@ Certificate and host name validation are never disabled. A `trust-store` adds pr
 
 ## Not implemented
 
-Service discovery beyond the declared services (an environment-specific `base-url` is the supported way), circuit breakers and client-credentials token acquisition.
+Circuit breakers ([service-to-service communication](/microservices/service-to-service)) and client-credentials token acquisition ([service identity](/security/service-identity)). Service discovery beyond the declared services is not offered by design: an environment-specific `base-url` is the supported way.
 
 ## What the failures look like
 

@@ -2,14 +2,19 @@
 title: Attack prevention
 description: Which attacks each mechanism addresses, the honest limits, and where to see each defence working.
 order: 8
-status: partial
+status: implemented
 keywords: [injection, ssrf, path traversal, smuggling, owasp, jwt, cors, validation, rate limit]
 related: [security/secure-routing, security/auditing, orchestrator/dto-validation, security/rate-limiting]
 ---
+> [!STATUS]
+> Every row below is verified by a test or a captured run.
+>
+> **By design:** rate limiting is not DDoS protection, file uploads have a scanning hook (`ContentScanner`) rather than a malware engine, and the orchestrator has no CORS handling because every shell reaches it on the same origin ([hosts and environments](/infrastructure/hosts-and-environments)). Token revocation and introspection are on [Authentication](/security/authentication).
+
 | Threat | What PSO does | Limit |
 |---|---|---|
 | Authentication bypass | guards fail closed; deny-by-default routes; services validate tokens themselves | the identity provider is trusted |
-| JWT attacks (`alg: none`, HS256 key confusion, wrong issuer/audience, expired, unsigned) | asymmetric allow-list, strict claims, generic `401` | no revocation list |
+| JWT attacks (`alg: none`, HS256 key confusion, wrong issuer/audience, expired, unsigned) | asymmetric allow-list, strict claims, generic `401`; optional [revocation list and RFC 7662 introspection](/security/authentication#revocation-list-and-token-introspection) refuse a stolen or logged-out token before it expires | without those opt-in checks a token stays valid until `exp`: keep access tokens short-lived |
 | Authorization bypass / privilege escalation | scopes enforced in orchestrator and service | ownership checks are the service's job |
 | SSRF | upstream hosts come only from the workspace file or `PSO_UPSTREAM_*`, never from request data; `host:port` is validated; Spring `PsoHttpClient` only calls declared services and never follows redirects | operators control the environment |
 | Header spoofing / identity forgery | client `x-pso-*`, `x-forwarded-for`, `x-correlation-id` dropped; `Authorization` forwarded only on guarded routes (and only per the upstream's policy) | |

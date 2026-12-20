@@ -12,6 +12,7 @@ import { npmInvocation } from "./proc.ts";
 import { describeSources, effectiveProjectEnv, type EffectiveEnv } from "./project-env.ts";
 import { IDP_DIR, readIdpConfig } from "./commands-idp.ts";
 import { emit, requireWorkspace, type Command, type Ctx } from "./commands.ts";
+import { scanJava, JAVA_SCAN_SEVERITY_RANK, type ScanExec } from "@pso/deploy";
 
 type Sev = "critical" | "high" | "medium" | "low" | "info";
 export interface Finding { id: string; severity: Sev; resource: string; message: string; remediation: string }
@@ -274,7 +275,8 @@ export function securityCheck(root: string, ws: WorkspaceConfig, environment: st
 import { readJsonSafe } from "./util-json.ts";
 import { orchestratorComponentDir } from "./project-structure.ts";
 const ENVIRONMENT_NAMES = ["development", "test", "staging", "production"] as const;
-function layersFor(root: string, ws: WorkspaceConfig, service: string | undefined, env: string, variables: NodeJS.ProcessEnv = process.env) {
+/** The configuration layers of a service for one environment (workspace, pso.config.json, pso.config.<env>.json, PSO_CFG_*). */
+export function layersFor(root: string, ws: WorkspaceConfig, service: string | undefined, env: string, variables: NodeJS.ProcessEnv = process.env) {
   const layers: Parameters<typeof resolveConfig>[0] = {};
   if (ws.config) layers.workspace = { source: "pso.workspace.json", values: ws.config };
   const s = ws.services.find((x) => x.name === service);
@@ -382,11 +384,11 @@ export const SECURITY_COMMANDS: Record<string, Command> = {
     },
   },
   "security:audit": {
-    usage: "pso security:audit [--json]",
-    summary: "Audit dependencies: npm audit for Node projects, SNAPSHOT/unpinned scan for Maven projects",
+    usage: "pso security:audit [--strict] [--json]",
+    summary: "Audit dependencies: npm audit for Node projects; for Maven projects a SNAPSHOT/version-range scan and a CVE scan with OSV-Scanner when it is installed (exit 1 on findings; --strict also when a scan could not run)",
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
-      const report: Array<{ service: string; tool: string; status: "ok" | "findings" | "skipped"; detail: string; counts?: Record<string, number> }> = [];
+      const report: AuditRow[] = [];
       for (const s of config.services) {
         const dir = join(root, ...s.path.split("/"));
         if (s.runtime === "node") {
@@ -406,14 +408,46 @@ export const SECURITY_COMMANDS: Record<string, Command> = {
           const t = readFileSync(pom, "utf8");
           const snaps = [...t.matchAll(/<version>([^<]*SNAPSHOT)<\/version>/g)].length;
           const ranges = [...t.matchAll(/<version>([\[(][^<]*)<\/version>/g)].length;
-          report.push({ service: s.name, tool: "pom scan", status: snaps + ranges ? "findings" : "ok", detail: snaps + ranges ? `${snaps} SNAPSHOT and ${ranges} version-range dependencies (not reproducible for production)` : "no SNAPSHOT or ranged versions; CVE scanning of Maven dependencies is NOT performed by this command" });
+          report.push({ service: s.name, tool: "pom scan", status: snaps + ranges ? "findings" : "ok", detail: snaps + ranges ? `${snaps} SNAPSHOT and ${ranges} version-range dependencies (not reproducible for production)` : "no SNAPSHOT or ranged versions" });
+          report.push(mavenCveRow(s.name, dir));
         }
       }
       const bad = report.some((r) => r.status === "findings");
-      emit(ctx, { ok: !bad, report }, report.map((r) => `${r.status.toUpperCase().padEnd(8)} ${r.service.padEnd(16)} ${r.tool}: ${r.detail}`).join("\n"));
-      return bad ? 1 : 0;
+      const incomplete = report.filter((r) => r.status === "skipped" || r.status === "unavailable");
+      const strict = ctx.flags["strict"] === true;
+      const lines = report.flatMap((r) => [`${r.status.toUpperCase().padEnd(11)} ${r.service.padEnd(16)} ${r.tool}: ${r.detail}`, ...(r.findings ?? []).slice(0, 10).map((f) => `            ${f.severity.toUpperCase().padEnd(8)} ${f.id}  ${f.package}@${f.version}${f.summary ? `  ${f.summary}` : ""}`), ...((r.findings?.length ?? 0) > 10 ? [`            ... ${r.findings!.length - 10} more (--json lists them)`] : [])]);
+      if (incomplete.length) lines.push(`${incomplete.length} scan(s) did not run: their dependencies were NOT checked${strict ? " (--strict: this fails the audit)" : " (use --strict to fail the audit when a scan cannot run)"}`);
+      emit(ctx, { ok: !bad, complete: incomplete.length === 0, report }, lines.join("\n"));
+      return bad || (strict && incomplete.length > 0) ? 1 : 0;
     },
   },
 };
+
+export interface AuditRow {
+  service: string; tool: string;
+  /** ok: ran, nothing found. findings: ran, found. skipped: there was nothing it could run on. unavailable: it could not run (tool or network missing). */
+  status: "ok" | "findings" | "skipped" | "unavailable";
+  detail: string; counts?: Record<string, number>;
+  findings?: Array<{ id: string; package: string; version: string; severity: string; summary: string }>;
+}
+
+/**
+ * The CVE scan of a Maven project: OSV-Scanner reads its pom.xml (and any jar under it) and asks the OSV database. This is the adapter the
+ * deployment agent uses before a release (packages/deploy/src/agent/javascan.ts): a scan that could not run is `unavailable` with the
+ * reason, never a pass. Every advisory is a finding here, whatever its severity (as with npm audit). `exec` is for tests.
+ */
+export function mavenCveRow(service: string, dir: string, o: { exec?: ScanExec; timeoutMs?: number } = {}): AuditRow {
+  const rep = scanJava(dir, { blockSeverity: "none", ...(o.exec ? { exec: o.exec } : {}), timeoutMs: o.timeoutMs ?? 300_000 });
+  const tool = `maven cve scan (osv-scanner${rep.version ? ` ${rep.version}` : ""})`;
+  // the adapter is shared with the deployment agent, whose messages speak of "this server": here it runs on the developer's machine or in CI
+  if (rep.status === "unavailable") return { service, tool, status: "unavailable", detail: rep.note.replace(/this server/g, "this machine").replace(/on the server or in the build environment/, "on this machine or in the CI environment") };
+  const counts = rep.counts as Record<string, number>;
+  const n = rep.findings.length;
+  const findings = [...rep.findings].sort((a, b) => JAVA_SCAN_SEVERITY_RANK[b.severity] - JAVA_SCAN_SEVERITY_RANK[a.severity] || cmp(a.id, b.id)).slice(0, 100);
+  const source = rep.database ? `; ${rep.database.source}, queried ${rep.database.queriedAt}` : "";
+  if (!n) return { service, tool, status: "ok", detail: `no known vulnerabilities in ${rep.packages ?? 0} package(s)${source}`, counts };
+  const bySeverity = (Object.entries(counts) as Array<[string, number]>).filter(([, c]) => c > 0).map(([k, c]) => `${c} ${k}`).join(", ");
+  return { service, tool, status: "findings", detail: `${n} advisory(ies) in ${rep.packages ?? 0} package(s): ${bySeverity}${source}`, counts, findings };
+}
 
 export type { Diagnostic };

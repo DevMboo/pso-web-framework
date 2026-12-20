@@ -20,5 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
 - rate limiting with PSO's token buckets in a shared cache store; calls to other services by name (`ServiceClient`);
 - PSO Dispatch: the transactional outbox (`Outbox::publish()` inside `DB::transaction()`), consumers registered with `Handlers`, and
   `php artisan pso:work` (Redis Streams with predis, RabbitMQ with php-amqplib, Kafka with ext-rdkafka).
+- `php artisan pso:outbox-failed` lists the outbox rows the relay gave up on; `php artisan pso:outbox-replay <id>...` (or `--all`) makes
+  them pending again once the cause is fixed (`app(Outbox::class)->replayFailed($ids)` in code).
 
 License: Apache-2.0.

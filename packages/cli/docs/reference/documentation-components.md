@@ -2,7 +2,7 @@
 title: Documentation components
 description: The one component for each kind of representation in this documentation (file tree, architecture, flow, terminal command, output, source, callout, table), its canonical syntax, and the rules that keep hand-drawn diagrams out.
 order: 9
-status: stable
+status: implemented
 keywords: [documentation, components, tree, architecture, flow, diagram, code block, callout, table, contributing]
 related: [reference/extending, getting-started/introduction, frontend/overview, tutorials/first-application]
 ---

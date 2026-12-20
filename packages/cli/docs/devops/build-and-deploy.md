@@ -2,10 +2,15 @@
 title: Native builds and deployment
 description: Package artifacts with checksums, plan a release, deploy it with health verification and roll back - the native target, the Compose target, and how the cloud descriptors relate.
 order: 2
-status: partial
+status: implemented
 keywords: [build, deploy, rollback, release, native, artifacts, checksum, deploy:plan]
 related: [devops/docker, devops/cloud-descriptors, devops/ci-cd, devops/distribution-and-installation]
 ---
+> [!STATUS]
+> **By design:** the native target places artifacts and switches the active release; starting the processes is your service manager's job (the [cloud engine](/cloud/overview) does start and supervise them). Cloud and cluster descriptors are generated and validated, never applied ([cloud descriptors](/devops/cloud-descriptors)).
+>
+> **Distribution:** image builds need the PSO artifacts vendored or in a repository the build can reach, because they are not published ([Docker](/devops/docker)).
+
 ## Build
 
 ```bash

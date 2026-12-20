@@ -339,7 +339,7 @@ export const FRONTEND_RELEASE_COMMANDS: Record<string, Command> = {
   },
   "frontend:contracts": {
     usage: "pso frontend:contracts [--check] [--fail-on-breaking] [--json]",
-    summary: "Generate typed frontend contracts from the orchestrator's real route metadata and DTO classes into every frontend project (src/models/contract.generated.ts); --check fails when a project's copy is stale",
+    summary: "Generate typed frontend contracts from the orchestrator's real route metadata, DTO classes and channel event contracts into every frontend project (src/models/contract.generated.ts); --check fails when a project's copy is stale",
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
       const projects = frontends(config);
@@ -361,7 +361,7 @@ export const FRONTEND_RELEASE_COMMANDS: Record<string, Command> = {
       if (ctx.flags["check"] !== true) { const f = join(root, ...frontendContractPath(config, root).split("/")); mkdirSync(join(f, ".."), { recursive: true }); write(f, JSON.stringify(c, null, 2) + "\n"); }
       const lim = (a: string[], mark: string): string => a.slice(0, 15).map((x) => `  ${mark} ${x}`).join("\n") + (a.length > 15 ? `\n  ${mark} ... and ${a.length - 15} more (--json lists all)` : "");
       const report = `${diff.breaking.length ? `\nBREAKING since the previous contract:\n${lim(diff.breaking, "-")}` : ""}${diff.additive.length ? `\nadditive:\n${lim(diff.additive, "+")}` : ""}`;
-      emit(ctx, { version: c.version, operations: c.operations.length, dtos: Object.keys(c.dtos), breaking: diff.breaking, additive: diff.additive, stale: ctx.flags["check"] === true ? stale : [], updated: ctx.flags["check"] === true ? [] : stale }, `orchestrator contract ${c.version}: ${c.operations.length} operation(s), ${Object.keys(c.dtos).length} DTO(s), ${c.operations.filter((o) => o.responses).length} with declared responses${report}\n${ctx.flags["check"] === true ? (stale.length ? `STALE in: ${stale.join(", ")} (run pso frontend:contracts)` : "all projects are current") : `updated ${stale.length ? stale.join(", ") : "nothing (already current)"}`}`);
+      emit(ctx, { version: c.version, operations: c.operations.length, dtos: Object.keys(c.dtos), channels: (c.channels ?? []).map((x) => ({ pattern: x.pattern, events: Object.keys(x.events) })), breaking: diff.breaking, additive: diff.additive, stale: ctx.flags["check"] === true ? stale : [], updated: ctx.flags["check"] === true ? [] : stale }, `orchestrator contract ${c.version}: ${c.operations.length} operation(s), ${Object.keys(c.dtos).length} DTO(s), ${c.operations.filter((o) => o.responses).length} with declared responses, ${c.channels?.length ?? 0} channel(s) with typed events${report}\n${ctx.flags["check"] === true ? (stale.length ? `STALE in: ${stale.join(", ")} (run pso frontend:contracts)` : "all projects are current") : `updated ${stale.length ? stale.join(", ") : "nothing (already current)"}`}`);
       return (ctx.flags["check"] === true && stale.length) || (ctx.flags["fail-on-breaking"] === true && diff.breaking.length) ? 1 : 0;
     },
   },

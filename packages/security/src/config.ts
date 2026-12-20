@@ -4,6 +4,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { envLayer, resolveConfig, type Layers } from "@pso/core";
 import { SecurityConfigError, type ConfigIssue } from "./errors.ts";
 import { isBlockedAddress, isLoopbackHost } from "./net.ts";
+import { parseRevocationList, type IntrospectionSettings, type RevocationSettings, type TokenChecksSettings } from "./token-checks.ts";
 
 export const ASYMMETRIC_ALGORITHMS = ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA"] as const;
 export type Algorithm = (typeof ASYMMETRIC_ALGORITHMS)[number];
@@ -45,6 +46,8 @@ export interface SecurityConfig {
     rolesClaim: string;
     permissionsClaim: string;
     key: JwksSource | PemSource;
+    /** revocation list and RFC 7662 introspection, consulted after local validation (both opt-in; {} when neither is configured) */
+    checks: TokenChecksSettings;
   };
   authorization: { defaultPolicy: "authenticated" };
   propagation: { forward: "bearer" | "none" };
@@ -70,8 +73,26 @@ const ENV_ALIASES: Record<string, string> = {
   PSO_JWT_JWKS_TIMEOUT_MS: "security.authentication.jwks.timeoutMs",
   PSO_JWT_JWKS_CONNECT_TIMEOUT_MS: "security.authentication.jwks.connectTimeoutMs",
   PSO_JWT_JWKS_INIT_DEADLINE_MS: "security.authentication.jwks.initDeadlineMs",
+  // RFC 7662 token introspection (opt-in). The client secret comes from the environment or a secret file, never from a configuration file.
+  PSO_JWT_INTROSPECTION_URI: "security.authentication.introspection.uri",
+  PSO_JWT_INTROSPECTION_CLIENT_ID: "security.authentication.introspection.clientId",
+  PSO_JWT_INTROSPECTION_CLIENT_SECRET: "security.authentication.introspection.clientSecret",
+  PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE: "security.authentication.introspection.clientSecretFile",
+  PSO_JWT_INTROSPECTION_TIMEOUT_MS: "security.authentication.introspection.timeoutMs",
+  PSO_JWT_INTROSPECTION_CACHE_TTL_SECONDS: "security.authentication.introspection.cacheTtlSeconds",
+  PSO_JWT_INTROSPECTION_NEGATIVE_CACHE_TTL_SECONDS: "security.authentication.introspection.negativeCacheTtlSeconds",
+  PSO_JWT_INTROSPECTION_CACHE_MAX_ENTRIES: "security.authentication.introspection.cacheMaxEntries",
+  PSO_JWT_INTROSPECTION_ON_FAILURE: "security.authentication.introspection.onFailure",
+  PSO_JWT_INTROSPECTION_CA_FILE: "security.authentication.introspection.caFile",
+  PSO_JWT_INTROSPECTION_PRIVATE_HOSTS: "security.authentication.introspection.privateHosts",
+  // revocation list (opt-in): a file the operator controls and/or a shared Redis set of revoked jti values
+  PSO_JWT_REVOCATION_FILE: "security.authentication.revocation.file",
+  PSO_JWT_REVOCATION_RELOAD_SECONDS: "security.authentication.revocation.reloadSeconds",
+  PSO_JWT_REVOCATION_REDIS_URL: "security.authentication.revocation.redisUrl",
+  PSO_JWT_REVOCATION_REDIS_KEY: "security.authentication.revocation.redisKey",
+  PSO_JWT_REVOCATION_ON_FAILURE: "security.authentication.revocation.onFailure",
 };
-const NUMERIC_ALIASES = new Set(["PSO_JWT_JWKS_TIMEOUT_MS", "PSO_JWT_JWKS_CONNECT_TIMEOUT_MS", "PSO_JWT_JWKS_INIT_DEADLINE_MS"]);
+const NUMERIC_ALIASES = new Set(["PSO_JWT_JWKS_TIMEOUT_MS", "PSO_JWT_JWKS_CONNECT_TIMEOUT_MS", "PSO_JWT_JWKS_INIT_DEADLINE_MS", "PSO_JWT_INTROSPECTION_TIMEOUT_MS", "PSO_JWT_INTROSPECTION_CACHE_TTL_SECONDS", "PSO_JWT_INTROSPECTION_NEGATIVE_CACHE_TTL_SECONDS", "PSO_JWT_INTROSPECTION_CACHE_MAX_ENTRIES", "PSO_JWT_REVOCATION_RELOAD_SECONDS"]);
 const LEGACY: Record<string, string> = {
   "security.jwt.issuer": "security.authentication.issuer",
   "security.jwt.audience": "security.authentication.audience",
@@ -136,7 +157,7 @@ export function loadSecurityConfig(opts: LoadOptions): SecurityConfig {
   for (const [v, key] of Object.entries(ENV_ALIASES)) {
     if (env[v] === undefined || env[v] === "") continue;
     if (!NUMERIC_ALIASES.has(v)) { flat[key] = env[v]; continue; }
-    if (/^\d+$/.test(env[v]!.trim())) flat[key] = Number(env[v]); else issues.push({ code: "PSO_SEC_NUMBER", key, message: `${v} must be a whole number of milliseconds` });
+    if (/^\d+$/.test(env[v]!.trim())) flat[key] = Number(env[v]); else issues.push({ code: "PSO_SEC_NUMBER", key, message: `${v} must be a whole number${v.endsWith("_MS") ? " of milliseconds" : v.endsWith("_SECONDS") ? " of seconds" : ""}` });
   }
   if (Object.keys(fromEnv).length || Object.keys(flat).length) layers["environment-variables"] = { source: "environment", values: nest({ ...flatten(fromEnv), ...flat }) };
 
@@ -186,6 +207,7 @@ export function loadSecurityConfig(opts: LoadOptions): SecurityConfig {
     }
   }
 
+  const checks = tokenChecks(environment, get, issues);
   if (issues.length || !key) throw new SecurityConfigError(issues);
   const num = (k: string, d: number) => { const v = resolved.values.get(k)?.value; return typeof v === "number" ? v : d; };
   const tokenType = get("security.authentication.tokenType");
@@ -196,11 +218,90 @@ export function loadSecurityConfig(opts: LoadOptions): SecurityConfig {
       clockToleranceSeconds: num("security.authentication.clockToleranceSeconds", 5), maxTokenBytes: num("security.authentication.maxTokenBytes", 8192),
       ...(typeof tokenType === "string" && tokenType ? { tokenType } : {}),
       rolesClaim: String(get("security.authentication.rolesClaim") ?? "roles"), permissionsClaim: String(get("security.authentication.permissionsClaim") ?? "permissions"),
-      key,
+      key, checks,
     },
     authorization: { defaultPolicy: "authenticated" },
     propagation: { forward: get("security.propagation.forward") === "none" ? "none" : "bearer" },
   };
+
+  /** Revocation list and introspection settings. Every problem is collected; no message ever contains the client secret. */
+  function tokenChecks(envName: string, g: (k: string) => unknown, out: ConfigIssue[]): TokenChecksSettings {
+    const R = "security.authentication.revocation", I = "security.authentication.introspection";
+    const isSet = (prefix: string): string[] => [...resolved.values.keys()].filter((k) => k.startsWith(`${prefix}.`));
+    const n = (k: string, d: number): number => { const v = resolved.values.get(k)?.value; if (v === undefined) return d; if (typeof v !== "number" || !Number.isInteger(v)) { out.push({ code: "PSO_SEC_NUMBER", key: k, message: "must be a whole number" }); return d; } return v; };
+    const abs = (p: string): string => (isAbsolute(p) ? p : resolve(opts.projectDir, p));
+    const result: TokenChecksSettings = {};
+
+    // ---- revocation list
+    const revFile = g(`${R}.file`), redisUrl = g(`${R}.redisUrl`);
+    if (revFile === undefined && redisUrl === undefined) {
+      for (const k of isSet(R)) out.push({ code: "PSO_SEC_REVOCATION", key: k, message: `has no effect without ${R}.file (PSO_JWT_REVOCATION_FILE) or ${R}.redisUrl (PSO_JWT_REVOCATION_REDIS_URL)` });
+    } else {
+      const rev: RevocationSettings = { reloadMs: n(`${R}.reloadSeconds`, 5) * 1000, redisKey: String(g(`${R}.redisKey`) ?? "pso:revoked:jti"), onFailure: g(`${R}.onFailure`) === "open" ? "open" : "closed" };
+      if (typeof revFile === "string" && revFile !== "") {
+        const file = abs(revFile);
+        rev.file = file;
+        let text: string | undefined;
+        try { if (!statSync(file).isFile()) throw new Error(); text = readFileSync(file, "utf8"); } catch { out.push({ code: "PSO_SEC_REVOCATION_FILE", key: `${R}.file`, message: `the revocation file is missing, unreadable or not a regular file: ${revFile}` }); }
+        if (text !== undefined) { try { parseRevocationList(text); } catch (e) { out.push({ code: "PSO_SEC_REVOCATION_FILE", key: `${R}.file`, message: `the revocation file is invalid: ${(e as Error).message}` }); } }
+      }
+      if (typeof redisUrl === "string" && redisUrl !== "") {
+        // same transport rule as the shared rate limit: rediss:// (TLS) for a non-local Redis in production. The URL is never echoed (it may carry a password).
+        if (!/^rediss?:\/\//.test(redisUrl)) out.push({ code: "PSO_SEC_REVOCATION_REDIS", key: `${R}.redisUrl`, message: "must start with redis:// or rediss://" });
+        else if (envName === "production" && redisUrl.startsWith("redis://") && !/^redis:\/\/([^@/]*@)?(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/.test(redisUrl)) out.push({ code: "PSO_SEC_REVOCATION_REDIS", key: `${R}.redisUrl`, message: "in production a non-local Redis must use rediss:// (TLS)" });
+        else rev.redisUrl = redisUrl;
+        if (!/^[A-Za-z0-9:._{}-]{1,200}$/.test(rev.redisKey)) out.push({ code: "PSO_SEC_REVOCATION_REDIS", key: `${R}.redisKey`, message: "must be 1 to 200 characters: letters, digits and : . _ { } -" });
+      }
+      result.revocation = rev;
+    }
+
+    // ---- introspection
+    const uriRaw = g(`${I}.uri`);
+    if (uriRaw === undefined || uriRaw === "") {
+      for (const k of isSet(I)) if (k !== `${I}.uri`) out.push({ code: "PSO_SEC_INTROSPECTION", key: k, message: `has no effect without ${I}.uri (PSO_JWT_INTROSPECTION_URI)` });
+      return result;
+    }
+    const K = `${I}.uri`;
+    let uri: URL | undefined;
+    try { uri = new URL(String(uriRaw)); } catch { out.push({ code: "PSO_SEC_INTROSPECTION_URI", key: K, message: "not a valid URL" }); }
+    let loopbackAllowed = false, privateAllowed = false;
+    if (uri) {
+      const host = uri.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+      const loopback = isLoopbackHost(uri.hostname);
+      loopbackAllowed = loopback && envName !== "production";
+      const approved = list(g(`${I}.privateHosts`)).map((h) => h.toLowerCase());
+      for (const a of approved) if (!/^(\[[0-9a-f:]+\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?):\d{1,5}$/.test(a)) out.push({ code: "PSO_SEC_INTROSPECTION_PRIVATE_HOST", key: `${I}.privateHosts`, message: `"${a.slice(0, 80)}" is not host:port (the port is required; wildcards, schemes and paths are not accepted)` });
+      privateAllowed = uri.protocol === "https:" && approved.includes(`${uri.hostname.toLowerCase()}:${uri.port || "443"}`);
+      if (uri.username || uri.password) { out.push({ code: "PSO_SEC_INTROSPECTION_URI", key: K, message: "credentials in the URL are not allowed (use clientId and the client secret)" }); uri = undefined; }
+      else if (uri.protocol !== "https:" && !(uri.protocol === "http:" && loopbackAllowed)) { out.push({ code: "PSO_SEC_INTROSPECTION_INSECURE", key: K, message: uri.protocol === "http:" && loopback ? "http to loopback is a development-only exception and is disabled in production" : "the introspection endpoint must use https" }); uri = undefined; }
+      else if (isIP(host) && isBlockedAddress(host, loopbackAllowed, privateAllowed)) { out.push({ code: "PSO_SEC_INTROSPECTION_HOST", key: K, message: `the introspection host is a private, link-local, metadata or otherwise blocked address (approve a private identity provider explicitly: ${I}.privateHosts / PSO_JWT_INTROSPECTION_PRIVATE_HOSTS = host:port)` }); uri = undefined; }
+    }
+    const clientId = g(`${I}.clientId`);
+    if (typeof clientId !== "string" || clientId === "" || clientId.length > 256) out.push({ code: "PSO_SEC_INTROSPECTION_CLIENT", key: `${I}.clientId`, message: "the client id is required (PSO_JWT_INTROSPECTION_CLIENT_ID), at most 256 characters" });
+    const secretInline = g(`${I}.clientSecret`), secretFile = g(`${I}.clientSecretFile`);
+    let secret: string | undefined;
+    if (secretInline !== undefined && secretFile !== undefined) out.push({ code: "PSO_SEC_INTROSPECTION_CLIENT", key: `${I}.clientSecret`, message: "configure the client secret once: PSO_JWT_INTROSPECTION_CLIENT_SECRET (environment) or PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE, not both" });
+    else if (typeof secretFile === "string" && secretFile !== "") {
+      let text = "";
+      try { const f = abs(secretFile); if (!statSync(f).isFile() || statSync(f).size > 4096) throw new Error(); text = readFileSync(f, "utf8").trim(); } catch { /* reported below */ }
+      if (text === "") out.push({ code: "PSO_SEC_INTROSPECTION_CLIENT", key: `${I}.clientSecretFile`, message: `the client secret file is missing, unreadable, empty or larger than 4 KiB: ${secretFile}` });
+      else secret = text;
+    } else if (typeof secretInline === "string" && secretInline !== "") secret = secretInline;
+    else if (!issues.some((i) => i.key === `${I}.clientSecret` || /introspection\.clientSecret/.test(i.message))) out.push({ code: "PSO_SEC_INTROSPECTION_CLIENT", key: `${I}.clientSecret`, message: "the client secret is required: PSO_JWT_INTROSPECTION_CLIENT_SECRET (environment) or PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE" });
+    let caFile: string | undefined;
+    const caRaw = g(`${I}.caFile`);
+    if (typeof caRaw === "string" && caRaw !== "") {
+      caFile = abs(caRaw);
+      let pem = "";
+      try { pem = readFileSync(caFile, "utf8"); } catch { /* reported below */ }
+      if (!/-----BEGIN CERTIFICATE-----/.test(pem) || /PRIVATE KEY/.test(pem)) out.push({ code: "PSO_SEC_INTROSPECTION_CA", key: `${I}.caFile`, message: `the certificate authority file is missing, unreadable, holds no PEM certificate or holds a private key: ${caRaw}` });
+    }
+    const timeoutMs = n(`${I}.timeoutMs`, 2000), ttl = n(`${I}.cacheTtlSeconds`, 60), negTtl = n(`${I}.negativeCacheTtlSeconds`, 300), max = n(`${I}.cacheMaxEntries`, 10_000);
+    if (!uri || typeof clientId !== "string" || !secret) return result;
+    const s: IntrospectionSettings = { uri, clientId, clientSecret: secret, timeoutMs, cacheTtlMs: ttl * 1000, negativeCacheTtlMs: negTtl * 1000, cacheMaxEntries: max, onFailure: g(`${I}.onFailure`) === "open" ? "open" : "closed", loopbackAllowed, privateAllowed, ...(caFile ? { caFile } : {}) };
+    result.introspection = s;
+    return result;
+  }
 
   function jwks(raw: string, iss: string, envName: string, g: (k: string) => unknown, out: ConfigIssue[]): JwksSource | undefined {
     const K = "security.authentication.jwks.uri";
@@ -251,6 +352,8 @@ export function describeConfig(c: SecurityConfig): Record<string, unknown> {
       provider: c.authentication.provider, issuer: c.authentication.issuer, audiences: c.authentication.audiences, algorithms: c.authentication.algorithms,
       clockToleranceSeconds: c.authentication.clockToleranceSeconds, maxTokenBytes: c.authentication.maxTokenBytes, tokenType: c.authentication.tokenType ?? null,
       rolesClaim: c.authentication.rolesClaim, permissionsClaim: c.authentication.permissionsClaim,
+      revocation: c.authentication.checks.revocation ? { file: c.authentication.checks.revocation.file ?? null, reloadSeconds: c.authentication.checks.revocation.reloadMs / 1000, redis: c.authentication.checks.revocation.redisUrl ? { key: c.authentication.checks.revocation.redisKey, onFailure: c.authentication.checks.revocation.onFailure } : null } : null,
+      introspection: c.authentication.checks.introspection ? (({ uri, clientId, timeoutMs, cacheTtlMs, negativeCacheTtlMs, cacheMaxEntries, onFailure }) => ({ host: uri.host, path: uri.pathname, https: uri.protocol === "https:", clientId, clientSecret: "(set)", timeoutMs, cacheTtlSeconds: cacheTtlMs / 1000, negativeCacheTtlSeconds: negativeCacheTtlMs / 1000, cacheMaxEntries, onFailure }))(c.authentication.checks.introspection) : null,
       key: k.kind === "jwks" ? { kind: "jwks", host: k.uri.host, path: k.uri.pathname, https: k.uri.protocol === "https:", cacheTtlSeconds: k.cacheTtlMs / 1000, timeoutMs: k.timeoutMs, loopbackException: k.loopbackAllowed && k.uri.protocol === "http:" } : { kind: "pem", file: k.file },
     },
     authorization: c.authorization, propagation: c.propagation,

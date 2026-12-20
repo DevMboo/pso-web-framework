@@ -2,7 +2,7 @@
 title: Why the orchestrator refuses to start
 description: Eight start-up failures of the orchestrator - TLS, JWT algorithm, key file, JWKS URL, rate limit, log level, port and a misspelled setting - each reproduced, with the exact log line, cause, fix and prevention.
 order: 7
-status: stable
+status: implemented
 keywords: [startup failed, PSO_SEC_ALGORITHM, PSO_SEC_PEM_PATH, PSO_SEC_JWKS_INSECURE, PSO_SEC_MISSING, PSO_CONFIG_INVALID_VALUE, PSO_CONFIG_UNKNOWN_KEY, allowPlaintext, config:validate, PSO_LOG_LEVEL]
 related: [reference/diagnostics-catalog, security/security-configuration, security/tls-and-mtls, concepts/configuration, devops/environment-configuration, security/authentication, security/keys-and-pem]
 ---

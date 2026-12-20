@@ -13,7 +13,8 @@ use Pso\Settings\JwtSettings;
  * Bearer-token validation with the rules of every PSO runtime: asymmetric algorithms from an allow-list, a key the JWKS publishes under the
  * token's kid (never "try every key"), exact issuer, audience (string or list), exp required, not-before, a non-empty sub, bounded clock
  * skew, tokens over 8 KiB refused unparsed. Scopes = scope ∪ scp; roles from the claim PSO_JWT_ROLES_CLAIM names (dotted path).
- * Cryptography is firebase/php-jwt; without configuration every token is refused.
+ * Cryptography is firebase/php-jwt; without configuration every token is refused. Then, when configured, the revocation list and RFC 7662
+ * introspection (TokenChecks).
  */
 final class JwtVerifier
 {
@@ -26,10 +27,16 @@ final class JwtVerifier
     /** @var callable(): array<string, mixed> */
     private $fetch;
 
-    /** @param (callable(): array<string, mixed>)|null $fetch the JWKS document (tests); default: JwksClient over HTTPS with the access policy */
-    public function __construct(private readonly JwtSettings $cfg, ?callable $fetch = null)
+    private readonly ?TokenChecks $checks;
+
+    /**
+     * @param (callable(): array<string, mixed>)|null $fetch the JWKS document (tests); default: JwksClient over HTTPS with the access policy
+     * @param TokenChecks|null $checks the revocation list and introspection; default: from the settings (none when not configured)
+     */
+    public function __construct(private readonly JwtSettings $cfg, ?callable $fetch = null, ?TokenChecks $checks = null)
     {
         $this->fetch = $fetch ?? fn (): array => (new JwksClient($cfg))->fetch();
+        $this->checks = $checks ?? TokenChecks::fromSettings($cfg);
     }
 
     public function verifyHeader(?string $authorization): Principal
@@ -117,6 +124,7 @@ final class JwtVerifier
         if (!is_string($sub) || trim($sub) === '') {
             throw new AuthenticationFailed('invalid');
         }
+        $this->checks?->check($token, $claims); // after the local validation: revocation list, then introspection
         $scopes = array_values(array_unique(array_merge(self::words($claims['scope'] ?? null), self::words($claims['scp'] ?? null))));
         return new Principal($sub, $claims['iss'], $auds, $scopes, self::roles($claims, $this->cfg->rolesClaim), (float) $claims['exp'], $claims);
     }

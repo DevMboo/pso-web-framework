@@ -2,6 +2,7 @@ import { decodeProtectedHeader, errors, jwtVerify, type JWTPayload } from "jose"
 import type { SecurityConfig } from "./config.ts";
 import { KeyUnavailableError, type AuthFailure } from "./errors.ts";
 import type { KeyProvider } from "./keys.ts";
+import type { TokenChecks } from "./token-checks.ts";
 import { Principal } from "./principal.ts";
 
 export type AuthResult = { ok: true; principal: Principal } | { ok: false; reason: AuthFailure };
@@ -24,7 +25,9 @@ function grants(v: unknown): string[] {
 export class JwtVerifier {
   private readonly cfg: SecurityConfig["authentication"];
   private readonly keys: KeyProvider;
-  constructor(cfg: SecurityConfig["authentication"], keys: KeyProvider) { this.cfg = cfg; this.keys = keys; }
+  private readonly checks: TokenChecks | undefined;
+  /** `checks`: the revocation list and introspection, consulted only after the token passed every local check */
+  constructor(cfg: SecurityConfig["authentication"], keys: KeyProvider, checks?: TokenChecks) { this.cfg = cfg; this.keys = keys; this.checks = checks?.enabled ? checks : undefined; }
 
   async verifyAuthorization(header: string | string[] | undefined): Promise<AuthResult> {
     if (header === undefined) return { ok: false, reason: "missing_header" };
@@ -48,6 +51,7 @@ export class JwtVerifier {
       }));
     } catch (e) { return { ok: false, reason: classify(e) }; }
     if (typeof payload.sub !== "string" || payload.sub.length === 0 || payload.sub.length > 512) return { ok: false, reason: "invalid_subject" };
+    if (this.checks) { const refused = await this.checks.check(token, payload); if (refused) return { ok: false, reason: refused }; }
     const aud = Array.isArray(payload.aud) ? payload.aud : payload.aud ? [payload.aud] : [];
     return {
       ok: true,

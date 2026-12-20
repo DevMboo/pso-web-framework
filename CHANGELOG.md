@@ -12,6 +12,65 @@
 - The error pages of the edge (`502`, `503`, ... shown in front of an application) use the same palette, in both color schemes;
   their style hash in the Content-Security-Policy follows automatically.
 
+### Documentation: one rule for "partial"
+- "Partial" has a definition ("Page status" in `support/docs/documentation-authoring.md`): a page is partial only when a capability of
+  its own subject is missing and that is not a recorded design decision. Each missing capability has exactly one home page; limits of
+  validation, distribution or design are stated in the status note with fixed lead-ins (`Not implemented`, `Not validated`,
+  `Distribution`, `By design`) and never make a page partial. 34 pages were partial; 13 were after the reclassification and 6 are after the capabilities below, each the home of a capability listed
+  in the new `MISSING_CAPABILITIES` (`packages/cli/src/unimplemented.ts`). `docs-status.test.ts` keeps the pages and that list in step.
+- An unknown `status` value now fails the portal build. `stable`, on 15 pages, was read as `implemented` without anyone seeing it.
+- Corrected claims that a capability was missing while it existed: TLS on the orchestrator's own listener (since 0.2.0; it now has a
+  test, `inbound-tls.test.ts`), Spring `hasRole` (the roles claim becomes `ROLE_*`), the rate-limit metric `pso.ratelimit.decisions`,
+  trace context inside the Dispatch envelope, the outbox of the native runtimes, mutual TLS into Spring services, the `custom`
+  authentication provider, and a frontend recovery test that was run. The list of unsupported capabilities given to AI assistants no
+  longer tells them that inbound TLS and envelope trace context do not exist, and the parity test now guards both (its old check that
+  "the orchestrator has no HTTPS listener" missed the listener that was there).
+- The installation page pointed to the 0.2.0-rc.7 download; it points to the current release.
+
+### Added: capabilities that kept pages partial
+- `pso dispatch:health`: the Dispatch state of each running service (up, down, unreachable, not exposed, disabled) with its
+  published, consumed, retried and dead-lettered counters, read from each runtime's health and metrics endpoints; exit 1 when a
+  service is down or unreachable. Spring Boot services get a `dispatch` health component (`/actuator/health/dispatch`).
+- `pso security:init` (writes the identity settings, checked by the same loader the orchestrator starts with),
+  `pso security:inspect` (the effective security configuration and the source of every value, offline, secrets never shown) and
+  `pso security:doctor` (live checks of the key source, clock, certificate dates and a development token; exit 1 on a failure).
+- `pso security:audit` scans every Maven project for known vulnerabilities with OSV-Scanner (`PSO_OSV_SCANNER` names another
+  binary). A scan that cannot run is reported as such; `--strict` fails on it.
+- Failed outbox rows can be listed and replayed in Spring Boot (actuator endpoint `psooutbox`, off by default), ASP.NET Core
+  (`pso:outbox` through `RunPsoOutboxCommandAsync`), Laravel (`pso:outbox-failed`, `pso:outbox-replay`), FastAPI
+  (`python -m pso_fastapi.outbox`) and Django (`manage.py pso_outbox`). A replay publishes the original event again with its id and
+  is written to the log; no schema change.
+- Channel events declared in a contract have typed payloads in the frontend (`createChannels`), and the frontend contract carries
+  them under `channels`.
+- The Node orchestrator creates Dispatch spans (`<channel> publish`, `<channel> process`) with the attributes of the Java and
+  .NET runtimes, so a trace continues across the broker; nothing runs when traces are off.
+
+- Token revocation and RFC 7662 introspection, opt-in, after local JWT validation, in the orchestrator, Spring Boot and the
+  .NET, Laravel, FastAPI and Django kits: a revocation list file (by `jti`, or by subject and issue time; reloaded when it changes)
+  and an introspection endpoint with a bounded cache and a `closed` (default) or `open` failure policy. The orchestrator can also
+  use a Redis set of revoked `jti`. A refused token gets the same `401` as an expired one; the reason goes to logs and metrics.
+  Spring finding `SPR016` flags a literal client secret, a plain-http introspection URI and an unknown failure policy.
+
+### Security
+- The .NET kit pins `Microsoft.Bcl.Cryptography` 10.0.16 (CVE-2026-128145, GHSA-jhxf-6qff-p2jg); it came as 10.0.2 through
+  `Microsoft.IdentityModel.Tokens`, and the advisory stopped every .NET build, which treats NuGet warnings as errors.
+
+### Fixed (found by the chat fixtures)
+- `pso frontend:dev` gave the shell no microfrontend in the standard layout: the development runtime configuration looked for MEIs
+  beside the FEI (`frontends/*`), while `pso create mei` puts them in `frontends/modules/`, so every MEI showed "is not registered
+  in the application". It now takes the MEIs of `pso.workspace.json`, wherever they are, plus both folder layouts.
+- The favicon of a FEI is anchored at the base path at build time: with base path `/` (no `<base>` element), a nested route such as
+  `/conversation/general` asked for `/conversation/favicon.svg` and got `404`.
+- PSO Testing (`@pso/testing/dom`) exposes `Document` and `HTMLDocument`, plus the form elements and `SubmitEvent`. Vue's
+  `v-model` checks `instanceof Document` whenever it updates a field, so a MEI test that typed into a field failed with
+  "Document is not defined" and the page stopped updating.
+- The sign-in page of a generated FEI pointed to `pso idp:dev token`; it now names `pso dev:token` (level 0) and
+  `pso infra:token`, and no longer says that a reload ends the session (development builds keep the pasted token in the tab).
+
+### Added
+- Fixtures `pso-chat-vue` and `pso-chat-angular`: the same chat (an orchestrator with a real-time channel, a FEI, a rooms MEI and a
+  conversation MEI) in each framework, with MEI tests and a two-person browser check.
+
 ### Fixed
 - A FEI on a dark system painted its first frame, and its start-up error page, in the light theme: until the runtime sets
   `data-theme`, the system preference now applies.

@@ -2,10 +2,15 @@
 title: Delivery guarantees, retries, dead letters and idempotency
 description: What at-least-once means in PSO Dispatch and exactly what the runtime does on success, failure and poison messages.
 order: 6
-status: implemented
+status: partial
 keywords: [at least once, retry, backoff, dead letter, dlq, poison, idempotency, acknowledgement]
 related: [dispatch/overview, dispatch/contracts, dispatch/outbox, dispatch/providers]
 ---
+> [!STATUS]
+> **Not implemented:** delayed redelivery. Retries run in-process with exponential backoff while the message stays unacknowledged; there is no broker-side delay queue.
+>
+> **By design:** exactly-once delivery. A broker and a database cannot be committed atomically, so delivery is at least once and handlers are idempotent.
+
 **Guarantee: at-least-once.** A published event is delivered one or more times; handlers must be idempotent. PSO does not claim exactly-once, because a broker and a database cannot be committed atomically.
 
 ## What the consumer runtime does

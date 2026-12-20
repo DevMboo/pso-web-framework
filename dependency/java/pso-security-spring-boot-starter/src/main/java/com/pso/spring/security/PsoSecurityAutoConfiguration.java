@@ -74,6 +74,10 @@ public class PsoSecurityAutoConfiguration {
     JwtDecoder psoJwtDecoder(PsoProperties props, Environment env) {
         PsoProperties.Jwt jwt = props.getSecurity().getJwt();
         if (jwt.isBlank()) {
+            if (jwt.getIntrospection().isEnabled() || jwt.getRevocation().isEnabled()) {
+                throw new IllegalStateException("pso.security.jwt.introspection / pso.security.jwt.revocation need JWT validation itself: set pso.security.jwt.jwks-uri, issuer and audience"
+                    + " (PSO_JWT_JWKS_URI, PSO_JWT_ISSUER, PSO_JWT_AUDIENCE)");
+            }
             for (String p : env.getActiveProfiles()) {
                 if (p.equals("prod") || p.equals("staging")) {
                     throw new IllegalStateException("pso.security.jwt.* (jwks-uri, issuer, audience) must be configured in the \"" + p
@@ -83,7 +87,8 @@ public class PsoSecurityAutoConfiguration {
             log.warn("JWT validation is not configured (pso.security.jwt.*): every bearer token is rejected. This is the safe default for local work.");
             return PsoJwtDecoderFactory.rejectAll();
         }
-        return PsoJwtDecoderFactory.create(jwt);
+        boolean production = java.util.Arrays.asList(env.getActiveProfiles()).contains("prod");
+        return PsoJwtDecoderFactory.create(jwt, production, java.time.Clock.systemUTC());
     }
 
     @Bean

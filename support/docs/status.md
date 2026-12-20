@@ -20,14 +20,14 @@ which `packages/cli/test/docs-parity.test.ts` checks against the sources.
 
 ## Not implemented
 
-Commands that exit with code 2: `pso dispatch:health` (use `pso dispatch:doctor`).
+Every command of the specification is implemented; `pso dispatch:health` (the Dispatch health of the running services) was the last one.
 
 Capabilities that do not exist in this version (from `UNSUPPORTED_CAPABILITIES`):
 
 - Exactly-once event delivery (dispatch is at-least-once), delayed redelivery, a TypeScript transactional outbox, trace context inside
   the dispatch envelope and consumer-lag display in Studio.
 - Inbound TLS termination in the orchestrator (put a TLS reverse proxy in front of it).
-- Retries and circuit breakers for orchestrator upstream calls, CORS handling in the orchestrator, token revocation lists.
+- Retries and circuit breakers for orchestrator upstream calls. (CORS in the orchestrator is by design absent; token revocation lists and introspection exist since 2026-12-20.)
 - Distributed transactions, sagas or a workflow engine.
 - Applying deployments to Kubernetes, ECS, Container Apps or Cloud Run (descriptors are generated and checked only).
 - Cloud providers other than SSH to a Linux server; PSO provisions no cloud resources.

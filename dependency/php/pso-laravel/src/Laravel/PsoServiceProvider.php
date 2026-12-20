@@ -20,6 +20,8 @@ use Pso\Dispatch\MemoryIdempotencyStore;
 use Pso\Dispatch\RabbitMqAdapter;
 use Pso\Dispatch\RedisIdempotencyStore;
 use Pso\Dispatch\RedisStreamsAdapter;
+use Pso\Laravel\Console\OutboxFailedCommand;
+use Pso\Laravel\Console\OutboxReplayCommand;
 use Pso\Laravel\Console\ServeCommand;
 use Pso\Laravel\Console\WorkCommand;
 use Pso\Laravel\Http\HealthController;
@@ -28,6 +30,7 @@ use Pso\Observability\PsoLogProcessor;
 use Pso\RateLimit\CacheBucketStore;
 use Pso\RateLimit\TokenBuckets;
 use Pso\Security\JwtVerifier;
+use Pso\Security\TokenChecks;
 use Pso\Settings\PsoSettings;
 
 /**
@@ -44,7 +47,10 @@ final class PsoServiceProvider extends ServiceProvider
             Tracing::configure(Tracing::settings(array_map('strval', array_filter(getenv(), 'is_string')), $s->service, $s->production()));
             return $s;
         });
-        $this->app->singleton(JwtVerifier::class, fn ($app) => new JwtVerifier($app->make(PsoSettings::class)->jwt));
+        $this->app->singleton(JwtVerifier::class, function ($app) {
+            $jwt = $app->make(PsoSettings::class)->jwt;
+            return new JwtVerifier($jwt, null, TokenChecks::shared($jwt, $app->make('log'))); // shared: a long-running worker keeps its cache
+        });
         $this->app->singleton(TokenBuckets::class, fn ($app) => new TokenBuckets(new CacheBucketStore($app->make(CacheFactory::class)->store(config('pso.rate_limit_store')))));
         $this->app->singleton(ServiceClient::class, fn ($app) => new ServiceClient($app->make(PsoSettings::class)));
         $this->app->singleton(Metrics::class, fn ($app) => new Metrics($app->make(CacheFactory::class)->store(config('pso.metrics_store')), $app->make(PsoSettings::class)->service));
@@ -68,7 +74,7 @@ final class PsoServiceProvider extends ServiceProvider
             }
             return new Dispatcher($s->service, $s->dispatch, $app->make(Adapter::class), EventRegistry::fromDirectory(base_path('dispatch')), $app->make(IdempotencyStore::class), $app->make('log'));
         });
-        $this->app->singleton(Outbox::class, fn ($app) => new Outbox(fn () => $app->make(Dispatcher::class)));
+        $this->app->singleton(Outbox::class, fn ($app) => new Outbox(fn () => $app->make(Dispatcher::class), fn () => $app->make(\Psr\Log\LoggerInterface::class)));
         $this->app->singleton(Handlers::class);
         $this->mergeConfigFrom(__DIR__ . '/../../config/pso.php', 'pso');
     }
@@ -84,7 +90,7 @@ final class PsoServiceProvider extends ServiceProvider
         Route::get('/health/ready', [HealthController::class, 'ready'])->name('pso.ready');
         Route::get('/metrics', [HealthController::class, 'metrics'])->name('pso.metrics');
         if ($this->app->runningInConsole()) {
-            $this->commands([WorkCommand::class, ServeCommand::class]);
+            $this->commands([WorkCommand::class, ServeCommand::class, OutboxFailedCommand::class, OutboxReplayCommand::class]);
             $this->publishes([__DIR__ . '/../../config/pso.php' => config_path('pso.php')], 'pso-config');
         }
     }

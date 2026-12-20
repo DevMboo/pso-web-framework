@@ -4,17 +4,24 @@ import { join } from "node:path";
 import ts from "typescript";
 import type { WorkspaceConfig } from "@pso/core";
 import { analyzeOrchestrator, routeRows } from "./http-static.ts";
+import { extractContracts } from "./integrations/contracts.ts";
 
 /**
  * Typed frontend contracts, derived from what the orchestrator really DECLARES: its routes (method, path, scopes, authentication), the DTO
  * classes its controllers validate request bodies against and, since contract schema 1.1, the OPTIONAL `responses` a route publishes.
  * Nothing is invented and nothing is sampled from a running service: a route without `responses` simply has an untyped response, and a
  * response type exists only because the orchestrator's authors wrote it down in ROUTES.pso.ts next to the route it describes.
+ * Channels: a registered, client-reachable `@Channel` that declares `events: { "type": SomeDto }` publishes those event types and their
+ * payload DTOs (the server validates every payload against that DTO before delivery). A channel without an `events` contract is not part
+ * of the frontend contract; its events stay untyped (`unknown`).
  */
 export interface DtoField { name: string; type: string; required: boolean; /** declared with `?` (a response field that may be absent) */ optional?: boolean }
 export interface ResponseSpec { kind: "dto" | "void" | "problem"; dto?: string; collection?: boolean; nullable?: boolean }
 export interface Operation { id: string; method: string; path: string; scopes: string[]; auth: "jwt" | "public" | string; pathParams: string[]; body: string | null; responses?: Record<string, ResponseSpec> }
-export interface OrchestratorContract { schema: 1; kind: "pso-orchestrator-contract"; orchestrator: string; version: string; operations: Operation[]; dtos: Record<string, DtoField[]> }
+/** A channel that declares its server events: the pattern, its parameters and event type -> payload @Dto class. */
+export interface ChannelSpec { pattern: string; params: string[]; events: Record<string, string> }
+/** `channels` is present only when at least one channel declares events, so an orchestrator without them keeps the same version. */
+export interface OrchestratorContract { schema: 1; kind: "pso-orchestrator-contract"; orchestrator: string; version: string; operations: Operation[]; dtos: Record<string, DtoField[]>; channels?: ChannelSpec[] }
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const n of readdirSync(dir)) { const p = join(dir, n); if (n === "node_modules" || n === "dist") continue; if (statSync(p).isDirectory()) walk(p, out); else if (n.endsWith(".ts") && !n.endsWith(".d.ts")) out.push(p); }
@@ -43,6 +50,7 @@ export function buildContract(root: string, config: WorkspaceConfig): Orchestrat
 
   const dtos: Record<string, DtoField[]> = {};
   const bodyOf = new Map<string, string>(); // "Controller.action" -> DTO class
+  const optionalDecorated = new Map<string, Set<string>>(); // DTO -> fields marked @Optional() (the validator accepts them absent)
   const src = join(dir, "src");
   for (const file of existsSync(src) ? walk(src) : []) {
     const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.ES2023, true, ts.ScriptKind.TS);
@@ -53,6 +61,7 @@ export function buildContract(root: string, config: WorkspaceConfig): Orchestrat
           for (const m of n.members) {
             if (!ts.isPropertyDeclaration(m) || !ts.isIdentifier(m.name) || !m.type) continue;
             fields.push({ name: m.name.text, type: m.type.getText(), required: decoratorNames(m).includes("Required"), ...(m.questionToken ? { optional: true } : {}) });
+            if (decoratorNames(m).includes("Optional")) { const set = optionalDecorated.get(n.name.text) ?? new Set<string>(); set.add(m.name.text); optionalDecorated.set(n.name.text, set); }
           }
           dtos[n.name.text] = fields;
         }
@@ -84,12 +93,31 @@ export function buildContract(root: string, config: WorkspaceConfig): Orchestrat
   }).sort((a, b) => (a.id < b.id ? -1 : 1));
   if (problems.length) throw new Error(`the orchestrator's response contracts are invalid:\n${problems.map((p) => `  ${p}`).join("\n")}`);
 
+  // channels that declare server events (registered and not internal: the same static reading as `pso channels:contracts`)
+  const channels: ChannelSpec[] = [];
+  for (const ch of extractContracts(dir).channels) {
+    if (Object.keys(ch.events).length === 0) continue;
+    const events: Record<string, string> = {};
+    for (const [type, dto] of Object.entries(ch.events).sort(([a], [b]) => (a < b ? -1 : 1))) {
+      if (!dtos[dto]) { problems.push(`channel "${ch.pattern}": event "${type}" names "${dto}", but no @Dto() class of that name exists in the orchestrator`); continue; }
+      events[type] = dto;
+    }
+    channels.push({ pattern: ch.pattern, params: [...ch.params], events });
+  }
+  channels.sort((a, b) => (a.pattern < b.pattern ? -1 : 1));
+  if (problems.length) throw new Error(`the orchestrator's channel contracts are invalid:\n${problems.map((p) => `  ${p}`).join("\n")}`);
+
   // a DTO is published when an operation's body or response uses it, and (transitively) when a published DTO's field type names it
   const used = new Set<string>();
   const add = (name: string): void => { if (used.has(name) || !dtos[name]) return; used.add(name); for (const f of dtos[name]!) for (const t of typeNames(f.type)) add(t); };
   for (const o of operations) { if (o.body) add(o.body); for (const s of Object.values(o.responses ?? {})) if (s.dto) add(s.dto); }
+  // event payloads are validated by the server before delivery, so a field may be absent only when declared with "?" or @Optional(). That
+  // reading applies to DTOs only events use; a DTO an operation also uses keeps the operation's reading (and the contract version it had).
+  const httpUsed = new Set(used);
+  for (const ch of channels) for (const dto of Object.values(ch.events)) add(dto);
+  for (const name of used) if (!httpUsed.has(name) && optionalDecorated.has(name)) dtos[name] = dtos[name]!.map((f) => (optionalDecorated.get(name)!.has(f.name) ? { ...f, optional: true } : f));
   const published = Object.fromEntries(Object.entries(dtos).filter(([k]) => used.has(k)).sort(([a], [b]) => (a < b ? -1 : 1)));
-  const body = { operations, dtos: published };
+  const body = { operations, dtos: published, ...(channels.length ? { channels } : {}) };
   const version = createHash("sha256").update(JSON.stringify(body)).digest("hex").slice(0, 12);
   return { schema: 1, kind: "pso-orchestrator-contract", orchestrator: orch.name, version, ...body };
 }
@@ -132,6 +160,20 @@ export function renderContractTs(c: OrchestratorContract): string {
   lines.push(`export type SuccessMap = { [K in OperationId]: SuccessOf<K> };`);
   lines.push("/** Typed calls over this contract through the host's api: createOperations(api).call(\"GET /customers\") resolves to the declared success type. */");
   lines.push(`export const createOperations = (api: PsoApi) => typedOperations<typeof operations, OperationBodies, SuccessMap>(api, operations);`, ``);
+  // channels: emitted only when the orchestrator declares event contracts, so the file of an orchestrator without them is unchanged
+  if (c.channels?.length) {
+    lines[lines.findIndex((l) => l.startsWith("import { typedOperations"))] = `import { typedOperations, typedChannels, type PsoApi, type PsoChannelsFacade } from "@pso/frontend";`;
+    lines.push(`// Channels: only channels whose @Channel declares \`events\` are here (the server validates each payload against its DTO before delivery).`);
+    lines.push(`// Any other channel still works through \`subscribe\` and its events stay untyped (\`unknown\`).`);
+    lines.push(`/** Server events by channel pattern: event type -> payload. */`, `export interface ChannelEvents {`);
+    for (const ch of c.channels) lines.push(`  ${JSON.stringify(ch.pattern)}: { ${Object.entries(ch.events).map(([t, d]) => `${JSON.stringify(t)}: ${d}`).join("; ")} };`);
+    lines.push(`}`, `export type ChannelPattern = keyof ChannelEvents;`, ``);
+    lines.push(`export interface ChannelInfo { readonly params: readonly string[]; readonly events: readonly string[] }`, `export const channelContracts = {`);
+    for (const ch of c.channels) lines.push(`  ${JSON.stringify(ch.pattern)}: { params: ${JSON.stringify(ch.params)}, events: ${JSON.stringify(Object.keys(ch.events))} },`);
+    lines.push(`} as const satisfies Record<string, ChannelInfo>;`, ``);
+    lines.push("/** Typed subscriptions through the host's channels: createChannels(channels).subscribe(\"order.{orderId}\", { orderId }, (e) => e.payload) gets the declared payload. */");
+    lines.push(`export const createChannels = (channels: PsoChannelsFacade) => typedChannels<ChannelEvents>(channels, channelContracts);`, ``);
+  }
   return lines.join("\n");
 }
 
@@ -180,5 +222,18 @@ export function diffContracts(prev: OrchestratorContract, next: OrchestratorCont
     for (const g of fb) if (!fa.some((x) => x.name === g.name)) ((asBody && g.required) ? breaking : additive).push(`DTO ${name}: field "${g.name}" was added${asBody && g.required ? " and is required in requests" : ""}`);
   }
   for (const name of Object.keys(next.dtos)) if (!prev.dtos[name]) additive.push(`DTO ${name} is now published`);
+  // channels: a frontend subscribed to a declared event breaks when the channel, the event or its payload type goes away or changes
+  const nextCh = new Map((next.channels ?? []).map((c) => [c.pattern, c]));
+  const prevCh = new Map((prev.channels ?? []).map((c) => [c.pattern, c]));
+  for (const [pattern, a] of prevCh) {
+    const b = nextCh.get(pattern);
+    if (!b) { breaking.push(`channel ${pattern} no longer declares events`); continue; }
+    for (const [type, dto] of Object.entries(a.events)) {
+      if (!b.events[type]) breaking.push(`channel ${pattern}: event "${type}" is no longer declared`);
+      else if (b.events[type] !== dto) breaking.push(`channel ${pattern}: the payload of "${type}" changed from ${dto} to ${b.events[type]}`);
+    }
+    for (const type of Object.keys(b.events)) if (!a.events[type]) additive.push(`channel ${pattern}: event "${type}" is now declared`);
+  }
+  for (const pattern of nextCh.keys()) if (!prevCh.has(pattern)) additive.push(`channel ${pattern} now declares events`);
   return { breaking, additive };
 }

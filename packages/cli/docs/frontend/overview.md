@@ -7,7 +7,7 @@ keywords: [fei, mei, microfrontend, module federation, application shell, react,
 related: [frontend/getting-started, frontend/declarations, frontend/security, concepts/declarative-architecture]
 ---
 > [!STATUS]
-> **Implemented and verified** with unit tests and real-browser runs (Chrome) against a multi-service sample application: a local Compose backend, and a cloud workload on a remote VM reached through an authenticated SSH tunnel. Frontends are deployed by PSO's own cloud engine as static resources (see "Deploying a shell and microfrontends with the cloud engine"), or published to a site root by `pso frontend:publish`; both use the same release functions. **Not done:** a deployment of the frontends to the remote VM.
+> **Implemented and verified** with unit tests and real-browser runs (Chrome) against a multi-service sample application: a local Compose backend, and a cloud workload on a remote VM reached through an authenticated SSH tunnel. Frontends are deployed by PSO's own cloud engine as static resources (see "Deploying a shell and microfrontends with the cloud engine"), or published to a site root by `pso frontend:publish`; both use the same release functions. **Not validated:** a deployment of the frontends to the external cloud virtual machine.
 
 PSO Web already describes a backend declaratively: an orchestrator, services, routes, contracts. The distributed frontend applies the same idea to the browser. A workspace gets **one application shell** and **one microfrontend per business domain**, each a normal React and TypeScript project, and the framework manages everything structural between them.
 

@@ -2,10 +2,13 @@
 title: Dispatch graph, inspect and Studio
 description: How to see the declared topology and the live connection status, and what the views never fabricate.
 order: 9
-status: partial
+status: implemented
 keywords: [studio, dispatch:graph, dispatch:inspect, topology, mermaid]
 related: [dispatch/overview, dispatch/installation, devops/studio]
 ---
+> [!STATUS]
+> **By design:** Studio is read-only for Dispatch: it never publishes, consumes or edits. Consumer lag and dead-letter depth are shown as unavailable because the runtime does not export them ([Runtime telemetry](/devops/observability)).
+
 Everything shown comes from two honest sources and the views say which:
 
 - **Declared**: read statically from `EVENTS.pso.ts`, `*.events.json` and the configuration. No code runs and no broker is contacted.

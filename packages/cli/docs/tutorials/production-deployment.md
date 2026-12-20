@@ -2,10 +2,14 @@
 title: Prepare a native deployment
 description: Validate, build, inspect a release plan and activate a version with health checks.
 order: 8
-status: partial
+status: implemented
 keywords: [tutorial, deployment, build, release, rollback, production]
 related: [devops/build-and-deploy, devops/ci-cd, security/checklist]
 ---
+> [!STATUS]
+> **By design:** PSO generates Kubernetes, ECS, Container Apps and Cloud Run descriptors but never applies them; the native target does not start processes ([Native builds and deployment](/devops/build-and-deploy)).
+>
+> **Distribution:** Spring container builds need the `com.pso` artifacts in a repository the build can reach.
 
 PSO can build artifacts and activate a native release directory. Your process manager is responsible for starting and supervising those artifacts. Use an immutable PSO Java release version; deployment rejects SNAPSHOT builds.
 
@@ -32,7 +36,7 @@ pso deploy --target native --dir D:\apps\shop --release 1.0.0 --yes --health-url
 
 The plan is read only. `deploy` requires `--yes`, verifies artifact checksums and switches `current.json` to the new release. A failed health URL causes an automatic rollback. Check the service manager and readiness endpoint after activation; a successful file switch alone is not evidence that a process was launched. `pso rollback --dir D:\apps\shop --yes` switches back to the previous release when needed.
 
-The Compose target requires a Docker daemon. Spring container builds must also resolve the local `com.pso` Maven artifacts from a repository accessible inside the build. Kubernetes deployment is not implemented. See [Native builds and deployment](/devops/build-and-deploy) for exact limits.
+The Compose target requires a Docker daemon. Spring container builds must also resolve the local `com.pso` Maven artifacts from a repository accessible inside the build. PSO does not apply Kubernetes descriptors (by design). See [Native builds and deployment](/devops/build-and-deploy) for exact limits.
 
 ## What you will see
 

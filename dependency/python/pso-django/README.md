@@ -20,5 +20,7 @@ REST_FRAMEWORK = {
 - `path("", include("pso_django.urls"))` adds `/health/live`, `/health/ready` and `/metrics`;
 - the transactional outbox (`pso_django.dispatch.outbox.publish(...)` inside `transaction.atomic()`, table `pso_outbox`) and Dispatch
   consumers (`@handler("orders.placed")` in an app's `handlers.py`) run in `python manage.py pso_worker`.
+- `python manage.py pso_outbox failed` lists the outbox rows the relay gave up on; `pso_outbox replay --id <id>` (or `--all`) makes them
+  pending again once the cause is fixed (`outbox.replay_failed(ids)` in code).
 
 License: Apache-2.0.

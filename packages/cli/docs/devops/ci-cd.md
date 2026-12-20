@@ -2,10 +2,15 @@
 title: CI/CD
 description: The generated GitHub Actions workflow, the checks worth running in any CI in the order that fails fastest, and a release pipeline that produces checksummed, signed artifacts.
 order: 5
-status: partial
+status: implemented
 keywords: [ci, github actions, pipeline, continuous integration, release, checksums, sbom]
 related: [devops/docker, security/auditing, devops/distribution-and-installation, devops/build-and-deploy]
 ---
+> [!STATUS]
+> **Not validated:** the generated workflow has not been executed on GitHub Actions.
+>
+> **Distribution:** the CI runner needs the PSO CLI and artifacts from a release or a checkout, because they are not published.
+
 `pso docker:init` writes `.github/workflows/ci.yml` with three jobs:
 
 | Job | Steps |

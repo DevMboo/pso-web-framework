@@ -149,3 +149,63 @@ def test_unsecured_route_inside_an_included_router_refuses_to_start(tmp_path: Pa
         with TestClient(app):
             pass
     assert "GET /catalog/reports/daily" in str(ex.value)
+
+
+def test_revoked_token_is_the_ordinary_401(tmp_path: Path) -> None:
+    """PSO_JWT_REVOCATION_FILE goes through the SDK verifier: a revoked token gets exactly the answer of an expired one."""
+    rev = tmp_path / "revoked.json"
+    rev.write_text('{"subjects": [{"sub": "user-1", "issuedBefore": 1766188800}]}', encoding="utf-8")  # VALID has no iat: revoked
+    app, _ = make_app(tmp_path, PSO_JWT_REVOCATION_FILE=str(rev))
+    with TestClient(app) as c:
+        revoked = c.get("/catalog/products", headers={"authorization": f"Bearer {VALID}"})
+        expired = c.get("/catalog/products", headers={"authorization": f"Bearer {EXPIRED}"})
+        assert revoked.status_code == expired.status_code == 401
+        assert revoked.headers["www-authenticate"] == expired.headers["www-authenticate"] == 'Bearer error="invalid_token"'
+        assert revoked.json()["code"] == expired.json()["code"] == "PSO_AUTH_UNAUTHORIZED"
+        assert {k: v for k, v in revoked.json().items() if k != "correlationId"} == {k: v for k, v in expired.json().items() if k != "correlationId"}
+    rev.write_text("{}", encoding="utf-8")
+    app, _ = make_app(tmp_path, PSO_JWT_REVOCATION_FILE=str(rev))
+    with TestClient(app) as c:
+        assert c.get("/catalog/products", headers={"authorization": f"Bearer {VALID}"}).status_code == 200
+
+
+def test_introspection_inactive_token_is_the_ordinary_401(tmp_path: Path) -> None:
+    """PSO_JWT_INTROSPECTION_* through the SDK verifier (run in the thread pool): inactive = 401, active = 200, cached afterwards."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    answer = {"active": False}
+    calls: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            calls.append(self.path)
+            data = json.dumps(answer).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+    try:
+        env = {"PSO_JWT_INTROSPECTION_URI": f"http://127.0.0.1:{server.server_address[1]}/introspect", "PSO_JWT_INTROSPECTION_CLIENT_ID": "catalog",
+               "PSO_JWT_INTROSPECTION_CLIENT_SECRET": "test-secret"}
+        app, _ = make_app(tmp_path, **env)
+        with TestClient(app) as c:
+            r = c.get("/catalog/products", headers={"authorization": f"Bearer {VALID}"})
+            assert r.status_code == 401 and r.json()["code"] == "PSO_AUTH_UNAUTHORIZED" and r.headers["www-authenticate"] == 'Bearer error="invalid_token"'
+        answer["active"] = True
+        app, _ = make_app(tmp_path, **env)
+        with TestClient(app) as c:
+            assert c.get("/catalog/products", headers={"authorization": f"Bearer {VALID}"}).status_code == 200
+            assert c.get("/catalog/products", headers={"authorization": f"Bearer {VALID}"}).status_code == 200
+        assert len(calls) == 2  # one per application (each has its own cache); the repeated request was served from the cache
+    finally:
+        server.shutdown()
+        server.server_close()

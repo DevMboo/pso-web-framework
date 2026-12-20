@@ -11,7 +11,7 @@ export const EXIT_USAGE = 2;
 
 export function helpText(): string {
   const rows = Object.entries(COMMANDS).sort(([a], [b]) => (a < b ? -1 : 1)).map(([n, c]) => `  ${n.padEnd(18)} ${c.summary}`);
-  return `PSO CLI (Path Structure Working)\n\nUsage: pso <command> [options]\n\nImplemented commands:\n${rows.join("\n")}\n\nNot implemented yet (exit code 2):\n  ${NOT_IMPLEMENTED.join(", ")}\n\nRun \`pso <command> --help\` for usage; \`pso --version\` prints the CLI version.`;
+  return `PSO CLI (Path Structure Working)\n\nUsage: pso <command> [options]\n\nImplemented commands:\n${rows.join("\n")}\n\n${NOT_IMPLEMENTED.length ? `Not implemented yet (exit code 2):\n  ${NOT_IMPLEMENTED.join(", ")}\n\n` : ""}Run \`pso <command> --help\` for usage; \`pso --version\` prints the CLI version.`;
 }
 
 /** The help of one command: its usage line (which is also what it accepts), what it does and what each option expects. */

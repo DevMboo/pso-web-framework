@@ -155,6 +155,106 @@ internal sealed class OutboxRelay<TContext>(IServiceScopeFactory scopes, Dispatc
     }
 }
 
+/// <summary>A row the relay gave up on (<c>failed_at</c> set), as an operator sees it: never the envelope (it holds the payload).</summary>
+public sealed record FailedOutboxEvent(string Id, string Channel, int Attempts, string? LastError, DateTime CreatedAt, DateTime? FailedAt);
+
+/// <summary>What a replay did: <see cref="Replayed"/> rows are pending again; <see cref="Skipped"/> are requested ids that were not failed
+/// (unknown, still pending or already published) and were left untouched.</summary>
+public sealed record OutboxReplayResult(IReadOnlyList<string> Replayed, IReadOnlyList<string> Skipped);
+
+/// <summary>
+/// The operator side of the outbox: list the rows the relay gave up on and replay them once the cause is fixed. A replayed row becomes
+/// pending again (attempts 0, error and <c>failed_at</c> cleared, due now) and the relay publishes it as usual, with its original event id
+/// (at least once: consumers deduplicate on it). Only failed, unpublished rows are ever touched. The command is
+/// <see cref="PsoOutboxCommands.RunPsoOutboxCommandAsync"/>; nothing here is exposed over HTTP.
+/// </summary>
+public interface IPsoOutboxAdmin
+{
+    Task<IReadOnlyList<FailedOutboxEvent>> FailedAsync(int limit = 100, CancellationToken ct = default);
+
+    /// <param name="ids">null: every failed row; otherwise only these ids, and only those that are failed and unpublished</param>
+    Task<OutboxReplayResult> ReplayFailedAsync(IReadOnlyCollection<string>? ids = null, CancellationToken ct = default);
+}
+
+internal sealed class PsoOutboxAdmin<TContext>(TContext db, ILoggerFactory logs) : IPsoOutboxAdmin where TContext : DbContext
+{
+    public async Task<IReadOnlyList<FailedOutboxEvent>> FailedAsync(int limit = 100, CancellationToken ct = default) =>
+        await db.Set<OutboxMessage>().AsNoTracking().Where(x => x.FailedAt != null && x.PublishedAt == null).OrderBy(x => x.FailedAt).Take(limit)
+            .Select(x => new FailedOutboxEvent(x.Id, x.Channel, x.Attempts, x.LastError, x.CreatedAt, x.FailedAt)).ToListAsync(ct);
+
+    public async Task<OutboxReplayResult> ReplayFailedAsync(IReadOnlyCollection<string>? ids = null, CancellationToken ct = default)
+    {
+        var requested = ids?.Distinct(StringComparer.Ordinal).ToList();
+        var failed = db.Set<OutboxMessage>().Where(x => x.FailedAt != null && x.PublishedAt == null);
+        var found = new List<string>();
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            if (requested is null) found.AddRange(await failed.Select(x => x.Id).ToListAsync(ct));
+            else
+                foreach (var chunk in requested.Chunk(500))
+                    found.AddRange(await failed.Where(x => chunk.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
+            var now = DateTime.UtcNow;
+            foreach (var chunk in found.Chunk(500))
+                await failed.Where(x => chunk.Contains(x.Id)).ExecuteUpdateAsync(u => u
+                    .SetProperty(x => x.Attempts, 0).SetProperty(x => x.LastError, (string?)null)
+                    .SetProperty(x => x.FailedAt, (DateTime?)null).SetProperty(x => x.NextAttemptAt, now), ct);
+            await tx.CommitAsync(ct);
+        }
+        found.Sort(StringComparer.Ordinal);
+        var skipped = requested is null ? [] : requested.Except(found, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        logs.CreateLogger("Pso.Outbox").LogWarning("outbox events replayed by an operator {Count} {Replayed} {Skipped} {Scope}",
+            found.Count, string.Join(",", found), string.Join(",", skipped), requested is null ? "all failed" : "ids");
+        return new OutboxReplayResult(found, skipped);
+    }
+}
+
+/// <summary>
+/// The outbox operator command, run with the service's own binary and configuration (database only, no HTTP endpoint). In Program.cs,
+/// after <c>var app = builder.Build();</c>: <c>if (await app.RunPsoOutboxCommandAsync(args) is int code) { Environment.ExitCode = code; return; }</c>
+/// <code>
+/// dotnet Service.dll pso:outbox failed [--limit 100]
+/// dotnet Service.dll pso:outbox replay --id &lt;event id&gt; [--id ...]
+/// dotnet Service.dll pso:outbox replay --all
+/// </code>
+/// Exit codes: 0 done, 1 some requested ids were not failed (left untouched), 2 usage.
+/// </summary>
+public static class PsoOutboxCommands
+{
+    /// <returns>null when <paramref name="args"/> is not a <c>pso:outbox</c> command (the application runs as usual), else the exit code</returns>
+    public static async Task<int?> RunPsoOutboxCommandAsync(this IHost host, string[] args, TextWriter? output = null, CancellationToken ct = default)
+    {
+        if (args.Length == 0 || args[0] != "pso:outbox") return null;
+        var o = output ?? Console.Out;
+        const string usage = "usage: pso:outbox failed [--limit N] | pso:outbox replay (--all | --id <event id> [--id ...])";
+        await using var scope = host.Services.CreateAsyncScope();
+        var admin = scope.ServiceProvider.GetRequiredService<IPsoOutboxAdmin>();
+        var action = args.Length > 1 ? args[1] : "";
+        var rest = args.Skip(2).ToList();
+        if (action == "failed")
+        {
+            var limit = 100;
+            if (rest.Count == 2 && rest[0] == "--limit" && int.TryParse(rest[1], out var l) && l > 0) limit = l;
+            else if (rest.Count != 0) { await o.WriteLineAsync(usage); return 2; }
+            var rows = await admin.FailedAsync(limit, ct);
+            foreach (var r in rows)
+                await o.WriteLineAsync($"{r.Id}\t{r.Channel}\tattempts={r.Attempts}\terror={r.LastError ?? "-"}\tfailed_at={r.FailedAt?.ToString("O") ?? "-"}");
+            await o.WriteLineAsync($"{rows.Count} failed outbox event(s)");
+            return 0;
+        }
+        if (action != "replay") { await o.WriteLineAsync(usage); return 2; }
+        List<string>? ids = null;
+        if (rest is ["--all"]) ids = null;
+        else if (rest.Count > 0 && rest.Count % 2 == 0 && Enumerable.Range(0, rest.Count / 2).All(i => rest[2 * i] == "--id" && rest[2 * i + 1].Length > 0))
+            ids = Enumerable.Range(0, rest.Count / 2).Select(i => rest[2 * i + 1]).ToList();
+        else { await o.WriteLineAsync(usage); return 2; }
+        var result = await admin.ReplayFailedAsync(ids, ct);
+        await o.WriteLineAsync($"replayed {result.Replayed.Count} failed outbox event(s){(result.Replayed.Count > 0 ? ": " + string.Join(", ", result.Replayed) : "")}");
+        if (result.Skipped.Count == 0) return 0;
+        await o.WriteLineAsync($"not replayed (not failed: unknown, pending or already published): {string.Join(", ", result.Skipped)}");
+        return 1;
+    }
+}
+
 internal sealed class DatabaseCheck<TContext>(IServiceScopeFactory scopes) : IHealthCheck where TContext : DbContext
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken ct = default)
@@ -176,6 +276,7 @@ public static class PsoEntityFrameworkExtensions
     {
         pso.Services.AddHealthChecks().AddCheck<DatabaseCheck<TContext>>("database", tags: ["ready"]);
         pso.Services.AddScoped<IPsoOutbox, PsoOutbox<TContext>>();
+        pso.Services.AddScoped<IPsoOutboxAdmin, PsoOutboxAdmin<TContext>>();
         if (pso.Settings.Dispatch.Enabled && pso.Settings.Dispatch.OutboxEnabled)
         {
             pso.Services.AddSingleton<OutboxRelay<TContext>>();

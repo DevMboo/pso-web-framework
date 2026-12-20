@@ -13,6 +13,7 @@
     <PackageProjectUrl>https://devmboo.github.io/pso-web-docs/</PackageProjectUrl>
     <RepositoryUrl>https://github.com/DevMboo/pso-web-framework</RepositoryUrl>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <Deterministic>true</Deterministic>
   </PropertyGroup>

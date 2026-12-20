@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 from fastapi import Request
 from fastapi.routing import iter_route_contexts
+from starlette.concurrency import run_in_threadpool
 from starlette.routing import Match
 
 from pso.security import AuthenticationFailed, Principal, allowed
@@ -31,13 +32,22 @@ def _service(request: Request) -> PsoService:
     return request.app.state.pso  # type: ignore[no-any-return]
 
 
+async def _verify(service: PsoService, authorization: str | None) -> Principal:
+    """The SDK verifier. With token introspection configured a verification may wait on the network (bounded by
+    PSO_JWT_INTROSPECTION_TIMEOUT_MS): it then runs in the thread pool so the event loop keeps serving other requests."""
+    checks = getattr(service.verifier, "checks", None)
+    if checks is not None and checks.introspection is not None:
+        return await run_in_threadpool(service.verifier.verify_header, authorization)
+    return service.verifier.verify_header(authorization)
+
+
 async def principal(request: Request) -> Principal:
     """The authenticated caller (validated bearer token). 401 problem when there is none or it is invalid."""
     cached = getattr(request.state, "pso_principal", None)
     if cached is not None:
         return cached  # type: ignore[no-any-return]
     try:
-        p = _service(request).verifier.verify_header(request.headers.get("authorization"))
+        p = await _verify(_service(request), request.headers.get("authorization"))
     except AuthenticationFailed as ex:
         raise Unauthenticated(ex.reason) from None
     request.state.pso_principal = p
@@ -116,7 +126,7 @@ def access_resolver(app: Any, service: PsoService) -> Callable[[dict[str, Any]],
             if any(m.get("public") for m in marks):
                 return None
             try:
-                p = service.verifier.verify_header(_authorization(scope))
+                p = await _verify(service, _authorization(scope))
             except AuthenticationFailed as ex:
                 return ("unauthorized", 'Bearer error="invalid_token"' if ex.reason != "missing" else "Bearer")
             for m in marks:
@@ -127,7 +137,7 @@ def access_resolver(app: Any, service: PsoService) -> Callable[[dict[str, Any]],
         # no route matches: deny by default like the Spring filter chain, so an anonymous caller learns nothing about the routes (401);
         # an authenticated caller gets the router's 404 / 405
         try:
-            service.verifier.verify_header(_authorization(scope))
+            await _verify(service, _authorization(scope))
         except AuthenticationFailed as ex:
             return ("unauthorized", 'Bearer error="invalid_token"' if ex.reason != "missing" else "Bearer")
         return None

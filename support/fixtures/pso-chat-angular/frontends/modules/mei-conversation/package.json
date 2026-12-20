@@ -1,0 +1,46 @@
+{
+  "name": "mei-conversation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "rspack serve",
+    "build": "rspack build --mode production",
+    "typecheck": "pso-frontend generate && ngc -p tsconfig.json --noEmit",
+    "test": "node --import @pso/testing/register --test --test-force-exit \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@angular/common": "22.3.0",
+    "@angular/core": "22.3.0",
+    "@angular/platform-browser": "22.3.0",
+    "@angular/router": "22.3.0",
+    "@module-federation/enhanced": "2.9.7",
+    "@pso/channels-client": "file:../../../../../../packages/channels-client",
+    "@pso/frontend": "file:../../../../../../packages/frontend",
+    "@pso/frontend-angular": "file:../../../../../../packages/frontend-angular",
+    "@pso/frontend-client": "file:../../../../../../packages/frontend-client",
+    "rxjs": "7.8.2",
+    "tslib": "2.8.1"
+  },
+  "devDependencies": {
+    "@angular/compiler": "22.3.0",
+    "@angular/compiler-cli": "22.3.0",
+    "@babel/core": "8.1.0",
+    "@pso/testing": "file:../../../../../../packages/testing",
+    "@rspack/cli": "2.3.2",
+    "@rspack/core": "2.3.2",
+    "@rspack/dev-server": "2.2.2",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/node": "^24.0.0",
+    "babel-loader": "10.1.1",
+    "css-loader": "7.1.5",
+    "jsdom": "31.0.1",
+    "postcss": "8.5.35",
+    "postcss-loader": "8.2.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "6.0.3"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

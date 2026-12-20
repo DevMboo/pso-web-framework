@@ -2,7 +2,7 @@
 title: Channels (real-time)
 description: Declare WebSocket channels with decorators, register them in MODULE.pso.ts, authorize every subscription against the resource, publish typed events from any backend service (Spring Boot, ASP.NET Core, Laravel, FastAPI, Django) through Dispatch, and connect browsers with the client SDK.
 order: 10
-status: stable
+status: implemented
 keywords: [channels, websocket, realtime, "@Channel", OnSubscribe, OnEvent, ChannelParam, Payload, presence, ChannelPublish, PsoChannelPublisher, createPsoChannels, usePsoChannel, make:channel, channels:enable, PSO_CHANNELS_BUS]
 related: [orchestrator/dto-validation, orchestrator/module, security/authorization, dispatch/overview, dispatch/outbox, spring/dispatch, reference/environment-variables]
 ---
@@ -75,6 +75,8 @@ pso channels:validate --service gw
 ```
 
 The generated access provider **starts closed** (every subscription refused) until you write the rule.
+
+**The event contract.** `--event <type> --fields ...` writes the payload `@Dto` and declares it in `events: { "<type>": <Dto> }`. That declaration is the one source of the event's shape: the server validates every published payload against the DTO (any other event type is refused on that channel), and the frontend tools read it statically to type the payload in the browser (`pso frontend:contracts` for PSO microfrontends, `pso channels:contracts` for the React integration below). Add more event types to the same `events` object, one `@Dto` each. A channel without `events` accepts any event type and its payloads stay untyped (`unknown`) in the browser.
 
 | Visibility | Rule |
 |---|---|
@@ -340,6 +342,37 @@ onBeforeUnmount(() => sub?.unsubscribe());
 
 Inside a PSO microfrontend you do not create a client: the shell owns the one connection and gives every MEI `channels` in its PSO context
 (`usePsoContext()` in React and Vue, `injectPsoContext()` in Angular); `channels.subscribe(...)` has the same shape.
+To type the payloads there, run `pso frontend:contracts` and wrap the context's `channels` with the generated `createChannels`: for every
+channel that declares `events`, the handler receives a union discriminated by `type` with the declared DTO as payload
+([typed event payloads](/frontend/authentication-and-api)):
+
+```typescript tech="react" evidence="illustrative" title="inside a MEI"
+import { createChannels } from "../models/contract.generated";
+
+const channels = createChannels(usePsoContext().channels);
+useEffect(() => channels.subscribe("candidate.{candidateId}", { candidateId: id }, (e) => {
+  if (e.type === "candidate.updated") setStatus(e.payload.status);   // CandidateUpdatedDto
+}), [id]);
+```
+
+```typescript tech="angular" evidence="illustrative" title="inside a MEI"
+import { createChannels } from "../models/contract.generated";
+
+const channels = createChannels(injectPsoContext()().channels);      // in an injection context
+const stop = channels.subscribe("candidate.{candidateId}", { candidateId: id }, (e) => {
+  if (e.type === "candidate.updated") this.status.set(e.payload.status);   // CandidateUpdatedDto
+});
+```
+
+```typescript tech="vue" evidence="illustrative" title="inside a MEI"
+import { createChannels } from "../models/contract.generated";
+
+const channels = createChannels(usePsoContext().value.channels);     // in setup()
+const stop = channels.subscribe("candidate.{candidateId}", { candidateId: id }, (e) => {
+  if (e.type === "candidate.updated") status.value = e.payload.status;     // CandidateUpdatedDto
+});
+onBeforeUnmount(stop);
+```
 
 The token is sent in an `auth` frame after the socket opens (never in the URL), renewed before it expires, and repeated after every reconnect. Reconnection uses bounded exponential backoff with jitter; after reconnecting every active subscription is **requested again so the server re-authorizes it** (a subscription that is no longer allowed is reported through `onError`, not retried). There is no offline queue and no automatic replay of commands (`send()` rejects while disconnected), and no event replay. The hook subscribes once per mounted component, unsubscribes on unmount and when the channel changes, keeps a bounded event list (`maxEvents`) and survives StrictMode.
 

@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
@@ -125,15 +127,21 @@ public static class PsoAuthenticationExtensions
                     if (h.Length > 8192 + 7) ctx.Fail("token_too_large");
                     return Task.CompletedTask;
                 },
-                OnTokenValidated = ctx =>
+                OnTokenValidated = async ctx =>
                 {
                     var sub = ctx.Principal?.FindFirst("sub")?.Value;
-                    if (string.IsNullOrWhiteSpace(sub)) { ctx.Fail("subject"); return Task.CompletedTask; }
+                    if (string.IsNullOrWhiteSpace(sub)) { ctx.Fail("subject"); return; }
+                    if (s.TokenChecks.Enabled)
+                    {
+                        // revocation list, then introspection: a rejection is the ordinary invalid-token 401 (the reason is only logged)
+                        var raw = ctx.SecurityToken switch { JsonWebToken j => j.EncodedToken, _ => null };
+                        var verdict = raw is null ? new TokenCheckResult(false, "unsupported_token") : await ctx.HttpContext.RequestServices.GetRequiredService<TokenChecks>().CheckAsync(raw);
+                        if (!verdict.Accepted) { ctx.Fail("token_rejected"); return; }
+                    }
                     var id = (ClaimsIdentity)ctx.Principal!.Identity!;
                     var scopes = id.FindAll("scope").Concat(id.FindAll("scp")).SelectMany(c => PsoClaims.Words(c.Value)).Distinct(StringComparer.Ordinal).ToList();
                     foreach (var sc in scopes) id.AddClaim(new Claim(PsoClaims.Scope, sc));
                     foreach (var r in PsoClaims.RolesOf(ctx.Principal!, jwt.RolesClaim).Distinct(StringComparer.Ordinal)) id.AddClaim(new Claim(PsoClaims.Role, r));
-                    return Task.CompletedTask;
                 },
                 OnChallenge = async ctx =>
                 {
@@ -145,6 +153,8 @@ public static class PsoAuthenticationExtensions
                 OnForbidden = ctx => PsoProblemWriter.WriteAsync(ctx.HttpContext, "forbidden"),
             };
         });
+        if (s.TokenChecks.Enabled)
+            services.AddSingleton(sp => new TokenChecks(s.TokenChecks, sp.GetService<TimeProvider>() ?? TimeProvider.System, sp.GetRequiredService<ILoggerFactory>().CreateLogger("Pso.Security.TokenChecks")));
         services.AddSingleton<IAuthorizationHandler, ScopesHandler>();
         services.AddAuthorizationBuilder().SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
     }

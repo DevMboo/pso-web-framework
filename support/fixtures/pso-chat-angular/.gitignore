@@ -1,0 +1,10 @@
+node_modules
+dist
+target
+.pso/
+# PSO infrastructure (.infra/): key material, secrets, state and generated configuration are never committed,
+# except .infra/custom/ (your own infrastructure files) and .infra/dispatch/ (local development brokers)
+.infra/*
+!.infra/.gitignore
+!.infra/custom/
+!.infra/dispatch/

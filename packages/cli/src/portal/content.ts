@@ -92,6 +92,9 @@ export function loadWrittenPages(root = DOCS_ROOT): DocPage[] {
     const parts = rel.replace(/\.md$/, "").split("/");
     const id = parts.join("/");
     const section = parts.length > 1 ? parts[0]! : "root";
+    // The status rule is in support/docs/documentation-authoring.md ("Page status"). An unknown value is an error, never a silent
+    // "implemented": a page once carried "stable", which no reader saw and no rule defined.
+    if (data["status"] !== undefined && !["implemented", "partial", "planned"].includes(String(data["status"]))) throw new Error(`${rel}: status "${String(data["status"])}" is not one of implemented, partial, planned (see "Page status" in support/docs/documentation-authoring.md)`);
     const status = (["implemented", "partial", "planned"] as const).find((s) => s === data["status"]) ?? "implemented";
     const page: DocPage = {
       id, section, title: String(data["title"] ?? /^#\s+(.+)$/m.exec(body)?.[1] ?? id), description: String(data["description"] ?? ""),

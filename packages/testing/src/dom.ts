@@ -8,7 +8,8 @@ const req = createRequire(join(process.cwd(), "package.json"));
 type JSDOMType = typeof import("jsdom").JSDOM;
 const g = globalThis as Record<string, unknown>;
 
-const KEYS = ["window", "document", "navigator", "location", "history", "localStorage", "sessionStorage", "HTMLElement", "HTMLInputElement", "HTMLButtonElement", "HTMLFormElement", "HTMLAnchorElement", "SVGElement", "Element", "Node", "Text", "DocumentFragment", "Event", "CustomEvent", "KeyboardEvent", "MouseEvent", "InputEvent", "FocusEvent", "PopStateEvent", "MutationObserver", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame", "DOMParser", "XMLSerializer", "NodeFilter", "Range", "Selection", "matchMedia", "ShadowRoot", "CSSStyleSheet", "HTMLStyleElement", "HTMLTemplateElement", "customElements"];
+// Document and ShadowRoot: Vue's v-model checks `rootNode instanceof Document` whenever it updates a field, so both must be globals.
+const KEYS = ["window", "document", "Document", "HTMLDocument", "HTMLTextAreaElement", "HTMLSelectElement", "HTMLOptionElement", "SubmitEvent", "navigator", "location", "history", "localStorage", "sessionStorage", "HTMLElement", "HTMLInputElement", "HTMLButtonElement", "HTMLFormElement", "HTMLAnchorElement", "SVGElement", "Element", "Node", "Text", "DocumentFragment", "Event", "CustomEvent", "KeyboardEvent", "MouseEvent", "InputEvent", "FocusEvent", "PopStateEvent", "MutationObserver", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame", "DOMParser", "XMLSerializer", "NodeFilter", "Range", "Selection", "matchMedia", "ShadowRoot", "CSSStyleSheet", "HTMLStyleElement", "HTMLTemplateElement", "customElements"];
 
 export function installDom(url = "http://localhost/"): void {
   if (g["__psoDom"]) return;

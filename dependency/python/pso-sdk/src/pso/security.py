@@ -6,7 +6,9 @@
 * scopes are the union of ``scope`` and ``scp`` (space separated or lists); roles come from the claim ``roles_claim`` names
   (a dotted path such as ``realm_access.roles``);
 * keys come from the JWKS endpoint only: https (http on loopback in development), no redirects, bounded time, a private
-  certificate authority when configured, and an endpoint on a private network only when approved by exact ``host:port``.
+  certificate authority when configured, and an endpoint on a private network only when approved by exact ``host:port``;
+* then, when configured, the revocation list and RFC 7662 introspection (:mod:`pso.token_checks`); a rejection is the same
+  ``invalid`` failure (401) as any other bad token.
 
 Cryptography is PyJWT / ``cryptography``; nothing here implements a primitive.
 """
@@ -29,6 +31,7 @@ import jwt as pyjwt
 from jwt import PyJWK
 
 from .settings import JwtSettings
+from .token_checks import TokenChecks, TokenRejected
 
 MAX_TOKEN_BYTES = 8192
 _NAME_OK = re.compile(r"^[A-Za-z0-9:._/-]{1,100}$")
@@ -97,20 +100,25 @@ def _blocked(addr: str) -> bool:
         or (isinstance(ip, ipaddress.IPv4Address) and (ip in ipaddress.ip_network("198.18.0.0/15") or ip in ipaddress.ip_network("192.0.0.0/24") or int(ip) >> 24 == 0 or int(ip) >> 28 >= 14))
 
 
-def jwks_refusal(uri: str, private_hosts: Iterable[str]) -> str | None:
-    """Why the JWKS endpoint may not be contacted (None = it may). A name that does not resolve is not a refusal."""
+def address_refused(uri: str, private_hosts: Iterable[str]) -> bool:
+    """True when the endpoint's host is, or resolves to, a blocked address and its https ``host:port`` is not approved. A name that does
+    not resolve is not a refusal (the connection fails on its own). Shared by the JWKS client and token introspection."""
     u = urlsplit(uri)
     port = u.port or (443 if u.scheme == "https" else 80)
     if u.scheme == "https" and f"{(u.hostname or '').lower()}:{port}" in set(private_hosts):
-        return None
+        return False
     try:
         infos = socket.getaddrinfo(u.hostname, port, proto=socket.IPPROTO_TCP)
     except socket.gaierror:
-        return None
-    for info in infos:
-        if _blocked(str(info[4][0])):
-            return ("the JWKS host is, or resolves to, a private, link-local, metadata or otherwise blocked address (an identity provider on a "
-                    "private network must be approved explicitly: PSO_JWT_JWKS_PRIVATE_HOSTS = host:port of the JWKS URI)")
+        return False
+    return any(_blocked(str(info[4][0])) for info in infos)
+
+
+def jwks_refusal(uri: str, private_hosts: Iterable[str]) -> str | None:
+    """Why the JWKS endpoint may not be contacted (None = it may). A name that does not resolve is not a refusal."""
+    if address_refused(uri, private_hosts):
+        return ("the JWKS host is, or resolves to, a private, link-local, metadata or otherwise blocked address (an identity provider on a "
+                "private network must be approved explicitly: PSO_JWT_JWKS_PRIVATE_HOSTS = host:port of the JWKS URI)")
     return None
 
 
@@ -176,9 +184,11 @@ class JwksCache:
 class JwtVerifier:
     """Validates bearer tokens. Without configuration every token is rejected (the fail-closed default for local work)."""
 
-    def __init__(self, cfg: JwtSettings, jwks: JwksCache | None = None) -> None:
+    def __init__(self, cfg: JwtSettings, jwks: JwksCache | None = None, *, checks: TokenChecks | None = None) -> None:
         self.cfg = cfg
         self.jwks = jwks or (JwksCache(cfg) if cfg.configured else None)
+        # the opt-in revocation list and introspection (PSO_JWT_REVOCATION_* / PSO_JWT_INTROSPECTION_*), after local validation
+        self.checks = checks if checks is not None else TokenChecks.from_settings(cfg)
 
     def verify_header(self, authorization: str | None) -> Principal:
         if not authorization:
@@ -214,6 +224,11 @@ class JwtVerifier:
         sub = claims.get("sub")
         if not isinstance(sub, str) or not sub.strip():
             raise AuthenticationFailed("invalid")
+        if self.checks.enabled:
+            try:
+                self.checks.check(token, claims)
+            except TokenRejected:
+                raise AuthenticationFailed("invalid") from None  # the same 401 as any invalid token: the reason is only logged
         aud = claims.get("aud")
         auds = tuple(aud) if isinstance(aud, list) else (str(aud),)
         scopes = frozenset(_words(claims.get("scope")) + _words(claims.get("scp")))

@@ -26,7 +26,7 @@ Work through the list with the **proof** column, not from memory.
 ## Secrets and supply chain
 
 - [ ] No secrets in source, configuration, images or logs; `.env` and private keys are git-ignored and in `.dockerignore`. *Proof: `SEC001`, `SEC008`, `SEC010` absent; `pso config:validate` has no `PSO_CONFIG_PLAINTEXT_SECRET`.*
-- [ ] Dependencies are audited: `pso security:audit` for Node, plus your own Maven CVE scanning (PSO does not scan Maven dependencies). *Proof: reports archived with the release.*
+- [ ] Dependencies are audited: `pso security:audit --strict` (npm audit for Node; OSV-Scanner for Maven, which must be installed on the machine that runs it). *Proof: reports archived with the release.*
 - [ ] Release artifacts are immutable (no SNAPSHOT) and deployment goes through `pso deploy --yes` with a health URL; release checksums and the SBOM are kept ([distribution](/devops/distribution-and-installation)).
 
 ## Operations

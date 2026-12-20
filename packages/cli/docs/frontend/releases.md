@@ -2,12 +2,14 @@
 title: Module Federation, releases and rollback
 description: How a MEI is loaded from an approved release manifest, how releases are published, activated and rolled back independently on a site root, what is verified before a release runs, and how the native cloud deployment reuses all of it.
 order: 7
-status: partial
+status: implemented
 keywords: [module federation, manifest, release, publish, rollback, integrity, signature, active pointer, nginx, same origin, compatibility]
 related: [frontend/security, frontend/overview, cloud/release-signing, cloud/deploy-a-release]
 ---
 > [!STATUS]
-> **Partially implemented.** Verified in real-browser runs on a local site root served like the generated nginx layout (31 of 31 checks): independent update, rollback, tampering, a missing release, an untrusted signer, strict Content-Security-Policy. The same functions run inside the cloud engine (see the page on native deployment, verified against a real nginx). Releases are signed either with a **local signer** of `pso signer:generate` (`--signer <name>`: the private key stays in the protected credential store, the key id is the signer's fingerprint, and the shell trusts it with `pso frontend:config --trust-signer <name>`) or with an Ed25519 PEM key file (`--sign-key <pem> --key-id <id>`). **Not done:** a frontend deployment on the external validation server (its web server could not read the agent's directory); the Commerce frontend was validated against that server's backend through the SSH tunnel, served from a local site root.
+> Verified in real-browser runs on a local site root served like the generated nginx layout (31 of 31 checks): independent update, rollback, tampering, a missing release, an untrusted signer, strict Content-Security-Policy. The same functions run inside the cloud engine ([native deployment](/frontend/native-deployment), verified against a real nginx). Releases are signed with a **local signer** of `pso signer:generate` (`--signer <name>`: the private key stays in the protected credential store, and the shell trusts it with `pso frontend:config --trust-signer <name>`) or with an Ed25519 PEM key file (`--sign-key <pem> --key-id <id>`).
+>
+> **Not validated:** a frontend deployment on the external validation server.
 
 ## How the shell loads a microfrontend
 

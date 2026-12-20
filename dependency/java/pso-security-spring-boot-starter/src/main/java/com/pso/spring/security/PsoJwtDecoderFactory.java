@@ -36,7 +36,16 @@ final class PsoJwtDecoderFactory {
     }
 
     static JwtDecoder create(PsoProperties.Jwt cfg) {
+        return create(cfg, false, java.time.Clock.systemUTC());
+    }
+
+    /**
+     * The decoder, followed (when configured) by the revocation list and RFC 7662 introspection: a token they refuse is a
+     * {@link BadJwtException}, the same 401 as any invalid token. {@code production}: loopback http is refused for introspection.
+     */
+    static JwtDecoder create(PsoProperties.Jwt cfg, boolean production, java.time.Clock clock) {
         List<String> problems = new ArrayList<>();
+        problems.addAll(PsoTokenChecks.problems(cfg, production));
         if (blank(cfg.getJwksUri())) {
             problems.add("pso.security.jwt.jwks-uri is required");
         }
@@ -89,7 +98,22 @@ final class PsoJwtDecoderFactory {
         OAuth2TokenValidator<Jwt> aud = new JwtClaimValidator<Object>("aud", v -> v instanceof java.util.Collection<?> c ? c.contains(audience) : audience.equals(v));
         OAuth2TokenValidator<Jwt> sub = new JwtClaimValidator<Object>("sub", v -> v instanceof String s && !s.isBlank());
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(new JwtTimestampValidator(cfg.getClockSkew()), new JwtIssuerValidator(cfg.getIssuer()), aud, sub));
-        return decoder;
+        PsoTokenChecks checks = PsoTokenChecks.create(cfg, clock);
+        return checks == null ? decoder : withChecks(decoder, checks);
+    }
+
+    /** Local validation first; the checks see only tokens that passed it. The reason of a refusal is logged, never returned. */
+    static JwtDecoder withChecks(JwtDecoder decoder, PsoTokenChecks checks) {
+        org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(PsoTokenChecks.class);
+        return token -> {
+            Jwt jwt = decoder.decode(token);
+            String refused = checks.check(token, jwt);
+            if (refused != null) {
+                log.info("bearer token refused after validation: {}", refused);
+                throw new BadJwtException("the token is not accepted");
+            }
+            return jwt;
+        };
     }
 
     /** Kept for callers that only need the private certificate authority (no address policy): see the three-argument form. */
@@ -105,26 +129,11 @@ final class PsoJwtDecoderFactory {
      * host name) in both cases; a file that cannot be read or holds no certificate stops start-up.
      */
     static org.springframework.web.client.RestOperations restOperations(String caFile, URI jwks, boolean approved) {
-        try {
+        {
             java.net.http.HttpClient.Builder http = java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(5))
                 .followRedirects(java.net.http.HttpClient.Redirect.NEVER);
             if (caFile != null) {
-                java.security.KeyStore trust = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType());
-                trust.load(null, null);
-                int n = 0;
-                try (java.io.InputStream in = java.nio.file.Files.newInputStream(java.nio.file.Path.of(caFile))) {
-                    for (java.security.cert.Certificate c : java.security.cert.CertificateFactory.getInstance("X.509").generateCertificates(in)) {
-                        trust.setCertificateEntry("pso-jwks-ca-" + n++, c);
-                    }
-                }
-                if (n == 0) {
-                    throw new IllegalStateException("pso.security.jwt.ca-file contains no certificate: " + caFile);
-                }
-                javax.net.ssl.TrustManagerFactory tmf = javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm());
-                tmf.init(trust);
-                javax.net.ssl.SSLContext ctx = javax.net.ssl.SSLContext.getInstance("TLS");
-                ctx.init(null, tmf.getTrustManagers(), null);
-                http.sslContext(ctx);
+                http.sslContext(sslContext(caFile, "pso.security.jwt.ca-file"));
             }
             org.springframework.http.client.JdkClientHttpRequestFactory factory = new org.springframework.http.client.JdkClientHttpRequestFactory(http.build());
             factory.setReadTimeout(java.time.Duration.ofSeconds(5));
@@ -144,8 +153,30 @@ final class PsoJwtDecoderFactory {
                 });
             }
             return rest;
+        }
+    }
+
+    /** A TLS context whose only trust anchors are the certificates of a PEM file (a private certificate authority). */
+    static javax.net.ssl.SSLContext sslContext(String caFile, String property) {
+        try {
+            java.security.KeyStore trust = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType());
+            trust.load(null, null);
+            int n = 0;
+            try (java.io.InputStream in = java.nio.file.Files.newInputStream(java.nio.file.Path.of(caFile))) {
+                for (java.security.cert.Certificate c : java.security.cert.CertificateFactory.getInstance("X.509").generateCertificates(in)) {
+                    trust.setCertificateEntry("pso-ca-" + n++, c);
+                }
+            }
+            if (n == 0) {
+                throw new IllegalStateException(property + " contains no certificate: " + caFile);
+            }
+            javax.net.ssl.TrustManagerFactory tmf = javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm());
+            tmf.init(trust);
+            javax.net.ssl.SSLContext ctx = javax.net.ssl.SSLContext.getInstance("TLS");
+            ctx.init(null, tmf.getTrustManagers(), null);
+            return ctx;
         } catch (java.io.IOException | java.security.GeneralSecurityException e) {
-            throw new IllegalStateException("pso.security.jwt.ca-file cannot be used (" + e.getClass().getSimpleName() + "): " + caFile);
+            throw new IllegalStateException(property + " cannot be used (" + e.getClass().getSimpleName() + "): " + caFile);
         }
     }
 

@@ -79,7 +79,7 @@ function generatedPages(commands: Record<string, Command>): DocPage[] {
     "> [!TIP]", "> Every command supports `--help`. Most support `--json` for machine output, and every command that writes files supports `--dry-run`.", "",
     "## Exit codes", "", "| Code | Meaning |", "|---|---|", "| 0 | Success |", "| 1 | The command ran and failed: validation errors, conflicts, a refused unsafe request |", "| 2 | Unknown command, or a command from the specification that is not implemented |", "| 3 | Explicit authorization required (`--yes`) for `deploy` or `rollback` |", "| 70 | Internal error |", "",
     "## Commands", "", "| Command | Summary |", "|---|---|", ...names.map((n) => `| [\`pso ${n}\`](/cli/${cliSlug(n)}) | ${(CLI_NOTES[n]?.summary ?? commands[n]!.summary).replace(/\|/g, "\\|")} |`), "",
-    "## Not implemented", "", `These exist in the specification but exit with code 2 in this version: ${NOT_IMPLEMENTED.map((c) => `\`pso ${c}\``).join(", ")}. See [Event dispatch](/dispatch/overview).`,
+    ...(NOT_IMPLEMENTED.length ? ["## Not implemented", "", `These exist in the specification but exit with code 2 in this version: ${NOT_IMPLEMENTED.map((c) => `\`pso ${c}\``).join(", ")}.`] : []),
   ].join("\n"), 0));
   for (const [i, n] of names.entries()) {
     const c = commands[n]!, note = CLI_NOTES[n] ?? CLI_NOTES[n.split(":")[0]!];

@@ -1,0 +1,34 @@
+{
+  "description": "Token revocation list contract. `list` is the content of a revocation file (PSO_JWT_REVOCATION_FILE); every runtime must give each case the recorded verdict. A case's claims are those of a token whose signature, issuer, audience and expiry were already accepted. Rules: a listed jti is revoked; a token of a listed subject is revoked when it has no iat or its iat is strictly before issuedBefore (epoch seconds or an RFC 3339 time).",
+  "list": {
+    "jti": ["revoked-1", "revoked-2"],
+    "subjects": [
+      { "sub": "user-logged-out", "issuedBefore": 1766188800 },
+      { "sub": "user-iso", "issuedBefore": "2025-12-20T00:00:00Z" }
+    ]
+  },
+  "cases": [
+    { "name": "listed jti", "claims": { "sub": "user-1", "jti": "revoked-1", "iat": 1766000000 }, "revoked": true },
+    { "name": "second listed jti", "claims": { "sub": "user-2", "jti": "revoked-2" }, "revoked": true },
+    { "name": "jti not listed", "claims": { "sub": "user-1", "jti": "fresh-1", "iat": 1766000000 }, "revoked": false },
+    { "name": "no jti, subject not listed", "claims": { "sub": "user-1", "iat": 1766000000 }, "revoked": false },
+    { "name": "jti comparison is exact (case)", "claims": { "sub": "user-1", "jti": "REVOKED-1" }, "revoked": false },
+    { "name": "subject token issued before the cut-off", "claims": { "sub": "user-logged-out", "jti": "a", "iat": 1766188799 }, "revoked": true },
+    { "name": "subject token issued at the cut-off", "claims": { "sub": "user-logged-out", "jti": "b", "iat": 1766188800 }, "revoked": false },
+    { "name": "subject token issued after the cut-off", "claims": { "sub": "user-logged-out", "jti": "c", "iat": 1766188900 }, "revoked": false },
+    { "name": "subject token without iat", "claims": { "sub": "user-logged-out", "jti": "d" }, "revoked": true },
+    { "name": "subject cut-off as RFC 3339, before", "claims": { "sub": "user-iso", "iat": 1766188799 }, "revoked": true },
+    { "name": "subject cut-off as RFC 3339, after", "claims": { "sub": "user-iso", "iat": 1766188801 }, "revoked": false },
+    { "name": "listed jti wins whatever the subject", "claims": { "sub": "user-iso", "jti": "revoked-2", "iat": 1766188801 }, "revoked": true }
+  ],
+  "invalid": [
+    { "name": "not an object", "content": "[]" },
+    { "name": "unknown top-level key", "content": "{\"jti\":[],\"users\":[]}" },
+    { "name": "jti is not a list of strings", "content": "{\"jti\":[1,2]}" },
+    { "name": "empty jti", "content": "{\"jti\":[\"\"]}" },
+    { "name": "subject entry without issuedBefore", "content": "{\"subjects\":[{\"sub\":\"u\"}]}" },
+    { "name": "issuedBefore is not a time", "content": "{\"subjects\":[{\"sub\":\"u\",\"issuedBefore\":\"yesterday\"}]}" },
+    { "name": "unknown key in a subject entry", "content": "{\"subjects\":[{\"sub\":\"u\",\"issuedBefore\":1,\"note\":\"x\"}]}" },
+    { "name": "not JSON", "content": "jti: revoked-1" }
+  ]
+}

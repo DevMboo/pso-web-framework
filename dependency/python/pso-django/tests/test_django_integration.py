@@ -43,3 +43,25 @@ def test_security_problems_and_pipeline() -> None:
 
 def test_system_checks_pass() -> None:
     call_command("check", "--fail-level", "ERROR")
+
+
+def test_revoked_token_is_the_ordinary_401(tmp_path) -> None:
+    """The revocation list is checked by the SDK verifier the middleware and DRF use: a revoked token is the ordinary 401."""
+    from pso.security import JwksCache, JwtVerifier
+    from pso.token_checks import RevocationWatcher, TokenChecks
+    from pso_django import apps as pso_apps
+
+    rev = tmp_path / "revoked.json"
+    rev.write_text('{"subjects": [{"sub": "user-1", "issuedBefore": 1766188800}]}', encoding="utf-8")  # VALID has no iat: revoked
+    svc = pso_apps.service()
+    previous = svc.verifier
+    svc.verifier = JwtVerifier(svc.settings.jwt, JwksCache(svc.settings.jwt, fetch=lambda: JWT["jwks"]), checks=TokenChecks(RevocationWatcher(str(rev))))
+    try:
+        c = Client(raise_request_exception=False)
+        r = c.get("/reports/reports", **H)
+        assert r.status_code == 401 and r.json()["code"] == "PSO_AUTH_UNAUTHORIZED" and r["WWW-Authenticate"] == 'Bearer error="invalid_token"'
+        bad = c.get("/reports/reports", HTTP_AUTHORIZATION="Bearer nope.nope.nope")
+        assert {k: v for k, v in r.json().items() if k != "correlationId"} == {k: v for k, v in bad.json().items() if k != "correlationId"}
+    finally:
+        svc.verifier = previous
+    assert Client().get("/reports/reports", **H).status_code == 200

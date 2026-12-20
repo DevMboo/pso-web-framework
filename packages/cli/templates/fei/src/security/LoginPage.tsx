@@ -31,7 +31,7 @@ export function LoginPage() {
         ) : auth.devTokenAllowed ? (
           <form className="mt-4" onSubmit={(e) => { e.preventDefault(); try { auth.signInWithToken(token); setToken(""); navigate(returnTo, { replace: true }); } catch (err) { setError((err as Error).message); } }}>
             <label htmlFor="dev-token" className="text-sm font-medium">Development token</label>
-            <p className="mb-2 text-xs text-muted">Create one with <code>pso idp:dev token --scopes …</code>. It stays in memory and is gone when you close or reload the page.</p>
+            <p className="mb-2 text-xs text-muted">Create one with <code>pso dev:token</code> (with <code>pso.infra.json</code>: <code>pso infra:token --user &lt;name&gt;</code>). It is kept in this tab only: closing the tab or signing out ends the session.</p>
             <textarea id="dev-token" rows={5} className={field} value={token} onChange={(e) => setToken(e.target.value)} spellCheck={false} autoComplete="off" aria-describedby={error ? "login-error" : undefined} />
             <button type="submit" className={`${primary} mt-4`} disabled={!token.trim()}><FiKey aria-hidden="true" /> Start session</button>
           </form>

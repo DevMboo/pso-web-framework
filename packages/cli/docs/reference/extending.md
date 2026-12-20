@@ -4,7 +4,11 @@ description: Where to add resource kinds, commands, guards, checks and documenta
 order: 40
 keywords: [extend, plugin, custom command, guard, KindSpec, registry, CLI_NOTES]
 related: [orchestrator/guards, orchestrator/middleware-and-filters, concepts/convention-over-configuration]
+status: partial
 ---
+> [!STATUS]
+> **Not implemented:** plugin registration (extensions are added to the framework's own sources, as below) and incremental discovery (every run reads the whole workspace).
+
 This page is for people changing the framework itself. Application code extends PSO through guards, middleware, filters, providers and DTO validators ([guards](/orchestrator/guards), [middleware and filters](/orchestrator/middleware-and-filters), [DTO validation](/orchestrator/dto-validation)); those need no framework change.
 
 - **New resource kinds:** add a `KindSpec` to `packages/core/src/conventions.ts`; discovery, validation and manifests pick it up.

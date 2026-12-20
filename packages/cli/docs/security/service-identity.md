@@ -7,7 +7,9 @@ keywords: [mtls, mutual tls, tls, client certificate, service identity, trust st
 related: [orchestrator/upstream-clients, security/authentication, reference/error-standard, spring/http-client]
 ---
 > [!STATUS]
-> Implemented and verified for the **TypeScript orchestrator** with a local certificate authority and real TLS servers. In **Spring** (`PsoHttpClient`) the same capabilities exist and are tested with real TLS: mutual TLS, mandatory validation, certificate **rotation without restart**, **audience-bound** forwarding and an extra service-identity pin (`tls.server-name`, which is stricter than the host name check rather than a replacement for it; see [Spring HTTP client](/spring/http-client)).
+> Implemented and verified for the **TypeScript orchestrator** with a local certificate authority and real TLS servers, and for **Spring** (`PsoHttpClient`) with real TLS: mutual TLS, mandatory validation, certificate **rotation without restart**, **audience-bound** forwarding and an extra service-identity pin (`tls.server-name`, stricter than the host name check rather than a replacement for it; see [Spring HTTP client](/spring/http-client)).
+>
+> **Not implemented:** token exchange and the OAuth client-credentials flow. A service calling another one on its own behalf proves who it is with a client certificate (mutual TLS); the orchestrator forwards the user's token or nothing.
 
 Two identities are kept apart:
 
@@ -58,7 +60,7 @@ In production (`PSO_ENV` or `NODE_ENV` = `production`) an upstream that is not l
 
 ## Not provided
 
-Verification of a specific certificate fingerprint or SPIFFE identity (use `serverName` and your CA), automatic issuance of certificates, token exchange and client-credentials flows (the orchestrator forwards the user's token or nothing), and service identities inside Spring beyond the existing trust-store/key-store settings.
+Token exchange and client-credentials flows (the orchestrator forwards the user's token or nothing), and verification of a specific certificate fingerprint or SPIFFE identity (use `serverName` and your CA). Certificates for the environments PSO creates, including the client identity of a service with `"mtls": true`, are issued by the [infrastructure engine](/infrastructure/security-and-certificates); outside it, issuing them is the job of your certificate authority.
 
 ## Troubleshooting
 

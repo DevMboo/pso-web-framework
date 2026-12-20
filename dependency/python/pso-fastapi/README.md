@@ -25,5 +25,7 @@ app.include_router(router, prefix=pso.prefix)
 - `/health/live`, `/health/ready` (database, broker) and `/metrics`;
 - SQLAlchemy 2 (asyncio, asyncpg) from `PSO_DB_*`, the transactional outbox (`Outbox(session, dispatch)`), Alembic migrations;
 - PSO Dispatch consumers (`@pso.handler("orders.placed")`) and the outbox relay run inside the ASGI lifespan and stop gracefully.
+- `python -m pso_fastapi.outbox failed` lists the outbox rows the relay gave up on; `python -m pso_fastapi.outbox replay --id <id>` (or
+  `--all`) makes them pending again once the cause is fixed (`await pso.outbox_store().replay_failed(ids)` in code).
 
 License: Apache-2.0.

@@ -121,9 +121,8 @@ test("validate fails with actionable diagnostics (port conflict, misplaced file)
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
 
-test("unimplemented commands fail loudly and unknown commands are reported", async () => {
-  const r = await pso(tmp(), "dispatch:health");
-  assert.equal(r.code, 2);
-  assert.match(r.err, /not implemented/);
+test("unknown commands are reported; the last command once listed as not implemented (dispatch:health) now exists", async () => {
   assert.equal((await pso(tmp(), "nope")).code, 2);
+  const r = await pso(tmp(), "dispatch:health");
+  assert.doesNotMatch(r.err, /not implemented/);
 });

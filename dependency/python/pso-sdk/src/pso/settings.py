@@ -2,41 +2,54 @@
 
 These are the same variables for every runtime (the Spring starter maps them onto ``pso.*`` properties):
 
-=================================  ============================================================================================
-Variable                           Meaning
-=================================  ============================================================================================
-PSO_SERVICE_NAME                   the service name (Dispatch source, default consumer group, logs)
-PSO_ENV                            ``development`` (default) or ``production``; production refuses unsafe settings
-PORT / HOST                        where the service listens
-PSO_SERVICE_PREFIX                 the endpoint prefix the service applies itself (``/billing``); ``/`` = none
-PSO_TLS_CERT_FILE / _KEY_FILE      inbound TLS (PEM); PSO_TLS_CLIENT_CA_FILE + PSO_TLS_CLIENT_AUTH=require for mutual TLS
-PSO_JWT_ISSUER / _AUDIENCE         required claims of every bearer token
-PSO_JWT_JWKS_URI                   where the signing keys come from (https, or http on loopback in development)
-PSO_JWT_ALGORITHMS                 asymmetric algorithms accepted (default ES256,RS256)
-PSO_JWT_JWKS_CA_FILE               private certificate authority of the identity provider
-PSO_JWT_JWKS_PRIVATE_HOSTS         host:port approvals for a JWKS endpoint on a private network
-PSO_JWT_ROLES_CLAIM                dotted claim path of the roles (default ``roles``)
-PSO_DB_HOST/_PORT/_NAME/_USER      PostgreSQL connection; the password comes from PSO_DB_PASSWORD (a mounted secret file)
-PSO_DISPATCH_*                     Dispatch: ENABLED, PROVIDER, REDIS_URL, RABBITMQ_URL, KAFKA_BROKERS, TRUST_MODE, SIGNING_KEY, ...
-PSO_UPSTREAM_<NAME>                host:port of another service (+ _TLS, _TLS_CA_FILE, _TLS_CERT_FILE, _TLS_KEY_FILE, _PREFIX)
-PSO_SECRET_FILES                   secret names (``DB_PASSWORD``): /run/secrets/<NAME> is read into the variable <NAME>
-PSO_LOG_LEVEL / PSO_LOG_FORMAT     ``info`` / ``json`` (``text`` for a terminal)
-PSO_RATE_LIMIT_*                   ENABLED, LIMIT, WINDOW_SECONDS, BURST, TRUSTED_PROXIES
-=================================  ============================================================================================
+==================================================  ============================================================================================
+Variable                                            Meaning
+==================================================  ============================================================================================
+PSO_SERVICE_NAME                                    the service name (Dispatch source, default consumer group, logs)
+PSO_ENV                                             ``development`` (default) or ``production``; production refuses unsafe settings
+PORT / HOST                                         where the service listens
+PSO_SERVICE_PREFIX                                  the endpoint prefix the service applies itself (``/billing``); ``/`` = none
+PSO_TLS_CERT_FILE / _KEY_FILE                       inbound TLS (PEM); PSO_TLS_CLIENT_CA_FILE + PSO_TLS_CLIENT_AUTH=require for mutual TLS
+PSO_JWT_ISSUER / _AUDIENCE                          required claims of every bearer token
+PSO_JWT_JWKS_URI                                    where the signing keys come from (https, or http on loopback in development)
+PSO_JWT_ALGORITHMS                                  asymmetric algorithms accepted (default ES256,RS256)
+PSO_JWT_JWKS_CA_FILE                                private certificate authority of the identity provider
+PSO_JWT_JWKS_PRIVATE_HOSTS                          host:port approvals for a JWKS endpoint on a private network
+PSO_JWT_ROLES_CLAIM                                 dotted claim path of the roles (default ``roles``)
+PSO_JWT_REVOCATION_FILE                             JSON revocation list (``jti`` / ``subjects`` + ``issuedBefore``); must be valid at start-up
+PSO_JWT_REVOCATION_RELOAD_SECONDS                   how often the file is checked for changes (default 5; 1..300)
+PSO_JWT_INTROSPECTION_URI                           RFC 7662 endpoint (https; http only on loopback outside production); enables introspection
+PSO_JWT_INTROSPECTION_CLIENT_ID                     the client of the introspection request (required with the URI)
+PSO_JWT_INTROSPECTION_CLIENT_SECRET                 its secret, or _CLIENT_SECRET_FILE (a file holding it); exactly one of the two
+PSO_JWT_INTROSPECTION_TIMEOUT_MS                    whole request (default 2000; 100..10000)
+PSO_JWT_INTROSPECTION_CACHE_*                       TTL_SECONDS (default 60; 0..3600), MAX_ENTRIES (default 10000; 1..100000); never beyond the token's exp
+PSO_JWT_INTROSPECTION_NEGATIVE_CACHE_TTL_SECONDS    inactive answers (default 300; 0..3600)
+PSO_JWT_INTROSPECTION_ON_FAILURE                    ``closed`` (default: no answer = 401) or ``open`` (accept the locally validated token)
+PSO_JWT_INTROSPECTION_CA_FILE                       private certificate authority of the endpoint
+PSO_JWT_INTROSPECTION_PRIVATE_HOSTS                 host:port approvals for an endpoint on a private network
+PSO_DB_HOST/_PORT/_NAME/_USER                       PostgreSQL connection; the password comes from PSO_DB_PASSWORD (a mounted secret file)
+PSO_DISPATCH_*                                      Dispatch: ENABLED, PROVIDER, REDIS_URL, RABBITMQ_URL, KAFKA_BROKERS, TRUST_MODE, SIGNING_KEY, ...
+PSO_UPSTREAM_<NAME>                                 host:port of another service (+ _TLS, _TLS_CA_FILE, _TLS_CERT_FILE, _TLS_KEY_FILE, _PREFIX)
+PSO_SECRET_FILES                                    secret names (``DB_PASSWORD``): /run/secrets/<NAME> is read into the variable <NAME>
+PSO_LOG_LEVEL / PSO_LOG_FORMAT                      ``info`` / ``json`` (``text`` for a terminal)
+PSO_RATE_LIMIT_*                                    ENABLED, LIMIT, WINDOW_SECONDS, BURST, TRUSTED_PROXIES
+==================================================  ============================================================================================
 
 Secrets never come from a configuration file. Every problem is reported together when the service starts.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Mapping
 from urllib.parse import urlsplit
 
 from .errors import ConfigurationError
+from .token_checks import RevocationListError, read_revocation_file
 from .trust import TRUST_MODES, DispatchTrust, TrustMode, load_trust_keys
 
 ASYMMETRIC = ("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512")
@@ -58,6 +71,20 @@ class TlsSettings:
 
 
 @dataclass(frozen=True)
+class IntrospectionSettings:
+    uri: str
+    client_id: str
+    client_secret: str = field(default="", repr=False)
+    timeout_ms: int = 2000
+    cache_ttl_seconds: int = 60
+    negative_cache_ttl_seconds: int = 300
+    cache_max_entries: int = 10_000
+    on_failure: str = "closed"
+    ca_file: str | None = None
+    private_hosts: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class JwtSettings:
     issuer: str = ""
     audience: str = ""
@@ -67,6 +94,9 @@ class JwtSettings:
     private_hosts: tuple[str, ...] = ()
     roles_claim: str = "roles"
     clock_skew_seconds: int = 30
+    revocation_file: str | None = None
+    revocation_reload_seconds: int = 5
+    introspection: IntrospectionSettings | None = None
 
     @property
     def configured(self) -> bool:
@@ -215,6 +245,125 @@ def jwks_problem(raw: str) -> str | None:
     return "must use https (plain http is accepted only for loopback in development)"
 
 
+_LOOPBACK_NAMES = ("localhost",)
+MAX_CLIENT_SECRET_BYTES = 4096
+
+
+def _loopback(host: str) -> bool:
+    if host.lower() in _LOOPBACK_NAMES:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _int_setting(e: Mapping[str, str], name: str, default: int, lo: int, hi: int, p: list[str]) -> int:
+    raw = (e.get(name) or "").strip()
+    if not raw:
+        return default
+    if not re.fullmatch(r"-?\d{1,9}", raw) or not lo <= int(raw) <= hi:
+        p.append(f"{name} must be a whole number between {lo} and {hi}")
+        return default
+    return int(raw)
+
+
+def introspection_uri_problem(raw: str, private_hosts: tuple[str, ...], production: bool) -> str | None:
+    """https; plain http only for a loopback host outside production; no credentials; a literal private / link-local / metadata
+    address only when its ``host:port`` is approved in PSO_JWT_INTROSPECTION_PRIVATE_HOSTS."""
+    try:
+        u = urlsplit(raw)
+        port = u.port
+    except ValueError:
+        return "not a valid URL"
+    if u.scheme not in ("http", "https") or not u.hostname:
+        return "must be an absolute http(s) URL"
+    if u.username or u.password:
+        return "credentials in the URL are not allowed"
+    host = u.hostname.lower()
+    if u.scheme == "http":
+        if not _loopback(host):
+            return "must use https (plain http is accepted only for a loopback host outside production)"
+        if production:
+            return "plain http is refused in production (use https)"
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if ip is not None and not ip.is_loopback:
+        from .security import _blocked  # noqa: PLC0415 - the JWKS address policy; security imports this module
+
+        if _blocked(str(ip)) and f"{host}:{port or 443}" not in private_hosts:
+            return ("the host is a private, link-local, metadata or otherwise blocked address (approve it explicitly: "
+                    "PSO_JWT_INTROSPECTION_PRIVATE_HOSTS = host:port)")
+    return None
+
+
+def _token_checks(e: Mapping[str, str], jwt_configured: bool, production: bool, p: list[str]) -> tuple[str | None, int, IntrospectionSettings | None]:
+    """PSO_JWT_REVOCATION_* and PSO_JWT_INTROSPECTION_*: both opt-in; problems name the variable, never a secret value."""
+    rev_file = (e.get("PSO_JWT_REVOCATION_FILE") or "").strip() or None
+    reload_s = _int_setting(e, "PSO_JWT_REVOCATION_RELOAD_SECONDS", 5, 1, 300, p)
+    intro_vars = sorted(k for k, v in e.items() if k.startswith("PSO_JWT_INTROSPECTION_") and k != "PSO_JWT_INTROSPECTION_URI" and v)
+    uri = (e.get("PSO_JWT_INTROSPECTION_URI") or "").strip()
+    if (rev_file or uri) and not jwt_configured:
+        p.append("PSO_JWT_REVOCATION_FILE / PSO_JWT_INTROSPECTION_URI need JWT validation (PSO_JWT_ISSUER, PSO_JWT_AUDIENCE, PSO_JWT_JWKS_URI)")
+    if rev_file:
+        try:
+            read_revocation_file(rev_file)
+        except OSError as ex:
+            p.append(f"PSO_JWT_REVOCATION_FILE: {rev_file} cannot be read ({type(ex).__name__})")
+        except RevocationListError as ex:
+            p.append(f"PSO_JWT_REVOCATION_FILE: {rev_file} is not a valid revocation list ({ex})")
+    if not uri:
+        for k in intro_vars:
+            p.append(f"{k} has no effect without PSO_JWT_INTROSPECTION_URI")
+        return rev_file, reload_s, None
+    hosts = tuple(x.lower() for x in _list(e.get("PSO_JWT_INTROSPECTION_PRIVATE_HOSTS")))
+    for h in hosts:
+        if not _HOST_PORT.fullmatch(h):
+            p.append(f'PSO_JWT_INTROSPECTION_PRIVATE_HOSTS: "{h[:80]}" is not host:port (the port is required; no wildcards, schemes or paths)')
+    if why := introspection_uri_problem(uri, hosts, production):
+        p.append(f"PSO_JWT_INTROSPECTION_URI: {why}")
+    client_id = (e.get("PSO_JWT_INTROSPECTION_CLIENT_ID") or "").strip()
+    if not client_id:
+        p.append("PSO_JWT_INTROSPECTION_CLIENT_ID is required when PSO_JWT_INTROSPECTION_URI is set")
+    inline = e.get("PSO_JWT_INTROSPECTION_CLIENT_SECRET") or ""
+    secret_file = (e.get("PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE") or "").strip()
+    secret = ""
+    if inline and secret_file:
+        p.append("PSO_JWT_INTROSPECTION_CLIENT_SECRET and PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE are exclusive: set only one")
+    elif secret_file:
+        try:
+            with open(secret_file, "rb") as f:
+                data = f.read(MAX_CLIENT_SECRET_BYTES + 1)
+            if len(data) > MAX_CLIENT_SECRET_BYTES:
+                p.append(f"PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE: {secret_file} is larger than 4 KiB")
+            else:
+                secret = data.decode("utf-8").strip()
+                if not secret:
+                    p.append(f"PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE: {secret_file} is empty")
+        except (OSError, UnicodeDecodeError) as ex:
+            p.append(f"PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE: {secret_file} cannot be read ({type(ex).__name__})")
+    elif inline.strip():
+        secret = inline.strip()
+    else:
+        p.append("PSO_JWT_INTROSPECTION_CLIENT_SECRET or PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE is required when PSO_JWT_INTROSPECTION_URI is set")
+    on_failure = (e.get("PSO_JWT_INTROSPECTION_ON_FAILURE") or "closed").strip().lower()
+    if on_failure not in ("closed", "open"):
+        p.append("PSO_JWT_INTROSPECTION_ON_FAILURE must be closed or open")
+        on_failure = "closed"
+    ca_file = (e.get("PSO_JWT_INTROSPECTION_CA_FILE") or "").strip() or None
+    if ca_file and not os.path.isfile(ca_file):
+        p.append(f"PSO_JWT_INTROSPECTION_CA_FILE: {ca_file} does not exist")
+    return rev_file, reload_s, IntrospectionSettings(
+        uri=uri, client_id=client_id, client_secret=secret,
+        timeout_ms=_int_setting(e, "PSO_JWT_INTROSPECTION_TIMEOUT_MS", 2000, 100, 10_000, p),
+        cache_ttl_seconds=_int_setting(e, "PSO_JWT_INTROSPECTION_CACHE_TTL_SECONDS", 60, 0, 3600, p),
+        negative_cache_ttl_seconds=_int_setting(e, "PSO_JWT_INTROSPECTION_NEGATIVE_CACHE_TTL_SECONDS", 300, 0, 3600, p),
+        cache_max_entries=_int_setting(e, "PSO_JWT_INTROSPECTION_CACHE_MAX_ENTRIES", 10_000, 1, 100_000, p),
+        on_failure=on_failure, ca_file=ca_file, private_hosts=hosts)
+
+
 def load_settings(env: Mapping[str, str] | None = None, *, default_service: str | None = None) -> PsoSettings:
     """Reads and validates the whole configuration. Raises :class:`ConfigurationError` listing every problem."""
     e: dict[str, str] = dict(os.environ if env is None else env)
@@ -262,6 +411,8 @@ def load_settings(env: Mapping[str, str] | None = None, *, default_service: str 
             p.append("PSO_JWT_CLOCK_SKEW_SECONDS must be between 0 and 300")
     elif production:
         p.append("PSO_JWT_ISSUER, PSO_JWT_AUDIENCE and PSO_JWT_JWKS_URI must be configured in production")
+    rev_file, reload_s, introspection = _token_checks(e, jwt.configured, production, p)
+    jwt = replace(jwt, revocation_file=rev_file, revocation_reload_seconds=reload_s, introspection=introspection)
 
     db = DatabaseSettings(host=e.get("PSO_DB_HOST") or "localhost", port=int(e.get("PSO_DB_PORT") or 5432), name=e.get("PSO_DB_NAME") or service.replace("-", "_"),
                           user=e.get("PSO_DB_USER") or "", password=e.get("PSO_DB_PASSWORD") or e.get("DB_PASSWORD") or "", sslmode=e.get("PSO_DB_SSLMODE") or "prefer",

@@ -2,12 +2,16 @@
 title: Deploy a real PSO application to a Linux VPS
 description: A practical, end-to-end guide - prepare the server, enroll your machine, store secrets, deploy a generated PSO gateway and Spring Boot services with PostgreSQL as systemd units behind nginx, update them independently, roll back and recover.
 order: 16
-status: partial
+status: implemented
 keywords: [vps, linux, systemd, nginx, postgresql, spring boot, gateway, deploy, studio, enrollment, existing server]
 related: [cloud/systemd-runtime, cloud/connect-a-server, cloud/release-signing, cloud/external-validation, tutorials/crud-api]
 ---
 > [!STATUS]
-> The steps below were **exercised on a disposable Debian 12 container with systemd, PostgreSQL 15, Java 21, Node.js 24 and nginx, reached over real SSH** (`packages/deploy/test/e2e-real-pso.test.ts`). They have **not** been run on an external cloud server. Where a step needs something your provider controls (DNS, TLS certificates, firewall), PSO documents it but does not do it.
+> The steps below are exercised on a disposable Debian 12 container with systemd, PostgreSQL 15, Java 21, Node.js 24 and nginx, reached over real SSH (`packages/deploy/test/e2e-real-pso.test.ts`).
+>
+> **Not validated:** beyond [one external cloud virtual machine](/cloud/external-validation), where public HTTPS was not reachable from the owner's network.
+>
+> **By design:** where a step needs something your provider controls (DNS, TLS certificates, firewall), PSO documents it and does not do it.
 
 The example is the workspace of the [Build a CRUD API](/tutorials/crud-api) tutorial: a Node.js **gateway** (the orchestrator), two Spring Boot services **catalog** and **inventory**, each with its own PostgreSQL database, and the tutorial's ES256 JWKS publisher. It was created with `pso create workspace`, `pso create service ... --db postgres`, `pso create orchestrator` and `pso security:keys --generate`; nothing in the framework was changed to deploy it.
 

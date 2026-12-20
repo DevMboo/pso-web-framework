@@ -10,3 +10,4 @@ export { SecurityRuntime, activeSecurity } from "./runtime.ts";
 export { type AuthenticationMode } from "./config.ts";
 export { JwtGuard, CustomGuard, customGuardProvider, isFrameworkGuard, type GuardFunction, type GuardOutcome, type GuardRoute, type JwtGuardOptions } from "./guards.ts";
 export { RequireScopes, RequireRoles, CurrentPrincipal } from "./decorators.ts";
+export { TokenChecks, RevocationFile, IntrospectionCache, parseRevocationList, isRevoked, introspect, cacheUntil, connectRevocationRedis, REVOCATION_LIMITS, type TokenChecksSettings, type RevocationSettings, type IntrospectionSettings, type RevocationList, type RevocationRedis, type IntrospectionVerdict, type IntrospectionDeps } from "./token-checks.ts";

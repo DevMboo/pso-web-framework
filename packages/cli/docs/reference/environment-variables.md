@@ -2,7 +2,7 @@
 title: Environment variables and naming rules
 description: Every environment variable PSO reads, the canonical configuration key behind it, and the naming rules that keep configuration consistent.
 order: 7
-status: stable
+status: implemented
 keywords: [environment, variables, PSO_CFG, configuration, naming, MAX_BODY_BYTES, PSO_JWT_ISSUER, PSO_HOME]
 related: [concepts/configuration, devops/environment-configuration, security/rate-limiting]
 ---
@@ -50,6 +50,12 @@ related: [concepts/configuration, devops/environment-configuration, security/rat
 | `PSO_JWT_ISSUER`, `PSO_JWT_AUDIENCE`, `PSO_JWT_JWKS_URI`, `PSO_JWT_PUBLIC_KEY_FILE`, `PSO_JWT_ALGORITHMS` | `security.authentication.issuer`, `.audience`, `.jwks.uri`, `.publicKey.file`, `.algorithms` ([authentication](/security/authentication)) |
 | `PSO_JWT_JWKS_PRIVATE_HOSTS`, `PSO_JWT_JWKS_CA_FILE` | an identity provider on a private network or with a private certificate authority ([authentication](/security/authentication#an-identity-provider-on-a-private-network)) |
 | `PSO_JWT_JWKS_TIMEOUT_MS`, `PSO_JWT_JWKS_CONNECT_TIMEOUT_MS`, `PSO_JWT_JWKS_INIT_DEADLINE_MS` | the bounds of the start-up key load ([authentication](/security/authentication#loading-the-keys-at-start-up)) |
+| `PSO_JWT_REVOCATION_FILE`, `PSO_JWT_REVOCATION_RELOAD_SECONDS` | `security.authentication.revocation.file`, `.reloadSeconds`: the revocation list (a JSON file you control, reloaded when it changes). The .NET, PHP and Python SDKs read the same two variables ([authentication](/security/authentication#revocation-list)) |
+| `PSO_JWT_REVOCATION_REDIS_URL`, `PSO_JWT_REVOCATION_REDIS_KEY`, `PSO_JWT_REVOCATION_ON_FAILURE` | `security.authentication.revocation.redisUrl`, `.redisKey` (default `pso:revoked:jti`), `.onFailure` (`closed` or `open`): a revocation set shared by several orchestrator instances in Redis (orchestrator only) |
+| `PSO_JWT_INTROSPECTION_URI`, `PSO_JWT_INTROSPECTION_CLIENT_ID` | `security.authentication.introspection.uri`, `.clientId`: RFC 7662 token introspection after local validation (https only; [authentication](/security/authentication#token-introspection-rfc-7662)) |
+| `PSO_JWT_INTROSPECTION_CLIENT_SECRET`, `PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE` | the client secret (the value itself, environment only) or a file that holds it. Set exactly one; a configuration file may only reference the secret with `${env:NAME}` |
+| `PSO_JWT_INTROSPECTION_TIMEOUT_MS`, `PSO_JWT_INTROSPECTION_CACHE_TTL_SECONDS`, `PSO_JWT_INTROSPECTION_NEGATIVE_CACHE_TTL_SECONDS`, `PSO_JWT_INTROSPECTION_CACHE_MAX_ENTRIES` | `.timeoutMs` (2000), `.cacheTtlSeconds` (60), `.negativeCacheTtlSeconds` (300), `.cacheMaxEntries` (10000). A cached answer never outlives the token's `exp` |
+| `PSO_JWT_INTROSPECTION_ON_FAILURE`, `PSO_JWT_INTROSPECTION_CA_FILE`, `PSO_JWT_INTROSPECTION_PRIVATE_HOSTS` | `.onFailure` (`closed` by default, or `open`), `.caFile`, `.privateHosts`. The .NET, PHP and Python SDKs read all the `PSO_JWT_INTROSPECTION_*` variables too |
 | `PSO_TLS_DIR` | read by the generated `docker-compose.yml`: the directory with the TLS material of the stack, default `./tls` ([Docker](/devops/docker)) |
 | `PSO_FORWARD_CREDENTIALS` | `none` stops forwarding bearer tokens to upstreams (`security.propagation.forward`) |
 | `PSO_DIAGNOSTICS_TOKEN` | enables `/_pso/telemetry` (at least 32 characters) |
@@ -116,6 +122,7 @@ Spring settings are `pso.*` properties; these placeholders in the generated `app
 | `PSO_RATE_LIMIT_PER_MINUTE` | `pso.limits.requests.per-minute` |
 | `PSO_JWT_JWKS_PRIVATE_HOSTS`, `PSO_JWT_JWKS_CA_FILE` | `pso.security.jwt.private-hosts`, `pso.security.jwt.ca-file`: an identity provider on a private network, or with a private certificate authority. The same two variables configure the orchestrator ([Spring security](/spring/security-and-cors)) |
 | `PSO_CORS_ENABLED`, `PSO_CORS_ORIGINS` | `pso.security.cors.enabled`, `pso.security.cors.allowed-origins` |
+| `PSO_SECURITY_JWT_INTROSPECTION_<NAME>`, `PSO_SECURITY_JWT_REVOCATION_<NAME>` | not in the generated `application.yml`: Spring binds `pso.security.jwt.introspection.*` and `pso.security.jwt.revocation.file` from these names by itself (for example PSO_SECURITY_JWT_INTROSPECTION_URI and PSO_SECURITY_JWT_REVOCATION_FILE). Put the client secret in YAML only as `${PSO_JWT_INTROSPECTION_CLIENT_SECRET}` ([Spring security](/spring/security-and-cors#revocation-and-introspection)) |
 | `PSO_SERVICE_PREFIX` | `pso.service.prefix` |
 | `PSO_LOG_LEVEL`, `PSO_LOG_COLOR` | root log level; `spring.output.ansi.enabled` (`detect`, `always`, `never`) |
 | `PSO_LOG_ERROR_DETAILS` | `pso.observability.error-details`: `true` logs the message and the stack trace of an unexpected exception. Off by default, set by `pso dev`, ignored with a production profile |

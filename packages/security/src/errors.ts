@@ -2,7 +2,9 @@
 export type AuthFailure =
   | "missing_header" | "malformed_header" | "token_too_large" | "malformed_token" | "bad_algorithm" | "forbidden_header"
   | "bad_signature" | "expired" | "not_yet_valid" | "bad_issuer" | "bad_audience" | "missing_claim" | "invalid_subject"
-  | "unknown_key" | "key_unavailable" | "invalid";
+  | "unknown_key" | "key_unavailable" | "invalid"
+  // checks after local validation (token-checks.ts): revocation list, RFC 7662 introspection
+  | "revoked" | "inactive" | "introspection_unavailable" | "revocation_unavailable";
 
 export interface ConfigIssue { code: string; message: string; key?: string }
 

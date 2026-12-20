@@ -11,7 +11,7 @@ import { K, readMeta, type ParamBinding } from "./decorators.ts";
 import { loadModules } from "./model.ts";
 import { loadHttpLimits, type HttpLimits } from "./limits.ts";
 import { checkProjectConfig, effectiveEnv } from "./settings.ts";
-import { startOtel, type OtelRuntime } from "./otel.ts";
+import { startOtel, type DispatchSpanRecord, type OtelRuntime } from "./otel.ts";
 import { DiagnosticsConfigError, OtlpConfigError, Telemetry, loadDiagnostics, loadOtlp, tokenMatches, traceContextFrom, traceparentOf } from "./telemetry.ts";
 import { TlsMaterial, UpstreamSecurityError, checkProductionTransport, isLoopbackHost, loadUpstreamPolicy } from "./upstream-security.ts";
 import { buildProblem, kindOf, PROBLEM_CONTENT_TYPE } from "./problem.ts";
@@ -24,7 +24,7 @@ import { OwnedResources } from "./resources.ts";
 import { SecretFilesError, loadSecretFiles } from "./secret-files.ts";
 import { Readiness } from "./readiness.ts";
 import { HttpError, StartupError, startupDiagnostics } from "./errors.ts";
-import { contexts, midstream, rawBodies, runWithRequest } from "./context.ts";
+import { contexts, currentRequest, midstream, rawBodies, runWithRequest } from "./context.ts";
 import { send, sendAndClose, sendProblem } from "./responses.ts";
 import { isActionResult } from "./results.ts";
 import { Upstream, loadUpstreams, type ForwardOptions, type UpstreamTarget } from "./upstream.ts";
@@ -677,6 +677,12 @@ async function start(opts: BootstrapOptions, owned: OwnedResources): Promise<App
   owned.add("http", async () => { const closed = stopListening(); server.closeAllConnections(); await closed; });
 
   if (dispatchStarted && !opts.dryRun) {
+    // producer/consumer spans when traces are exported (the exporter starts below; spans finished before it exists are not exported).
+    // A publication made while a request is handled continues the request's trace. Without trace export dispatch gets no tracer at all.
+    if (otlp?.traces) (dispatchStarted.runtime as { useTracer?: (t: unknown) => void } | undefined)?.useTracer?.({
+      current: () => { const r = currentRequest(); return r ? { traceparent: traceparentOf(r.trace) } : undefined; },
+      export: (s: DispatchSpanRecord) => otel?.dispatchSpan?.(s),
+    });
     try { await dispatchStarted.start(resolveDep as (c: never) => unknown); }
     catch (e) {
       const p = startupProblems(e);

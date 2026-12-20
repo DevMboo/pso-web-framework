@@ -53,7 +53,7 @@ public sealed record PsoSettings(string Service, string Environment, string Host
     string CorrelationHeader, long MaxBodyBytes, string[] CorsOrigins)
 {
     public static readonly string[] Asymmetric = ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512"];
-    private static readonly Regex HostPort = new("^(\\[[0-9a-f:]+\\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?):\\d{1,5}\\z", RegexOptions.CultureInvariant);
+    internal static readonly Regex HostPort = new("^(\\[[0-9a-f:]+\\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?):\\d{1,5}\\z", RegexOptions.CultureInvariant);
     private static readonly Regex ServiceName = new("^[a-z][a-z0-9]*(-[a-z0-9]+)*\\z", RegexOptions.CultureInvariant);
     private static readonly Regex SecretName = new("^[A-Za-z_][A-Za-z0-9_]*\\z", RegexOptions.CultureInvariant);
     private static readonly Regex UpstreamVar = new("^PSO_UPSTREAM_([A-Z0-9_]+)\\z", RegexOptions.CultureInvariant);
@@ -61,6 +61,8 @@ public sealed record PsoSettings(string Service, string Environment, string Host
     public bool Production => Environment == "production";
     /// <summary>OpenTelemetry tracing (OTEL_* variables; export only with an endpoint).</summary>
     public Pso.Observability.TracingSettings Tracing { get; init; } = new("pso", null, "http/protobuf", new Dictionary<string, string>(), true);
+    /// <summary>The opt-in revocation list and RFC 7662 introspection that run after the local JWT validation (PSO_JWT_REVOCATION_*, PSO_JWT_INTROSPECTION_*).</summary>
+    public Pso.Security.TokenCheckSettings TokenChecks { get; init; } = Pso.Security.TokenCheckSettings.None;
 
     private static string[] List(string? v) => (v ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     private static bool Bool(string? v, bool d) => string.IsNullOrEmpty(v) ? d : v.Trim().ToLowerInvariant() is "1" or "true" or "yes" or "on";
@@ -186,9 +188,10 @@ public sealed record PsoSettings(string Service, string Environment, string Host
         var cors = List(Get("PSO_CORS_ALLOWED_ORIGINS"));
         if (cors.Contains("*")) p.Add("PSO_CORS_ALLOWED_ORIGINS: a wildcard is not accepted; list the origins");
         var tracing = Pso.Observability.TracingSettings.Load(e, service, production, p);
+        var tokenChecks = Pso.Security.TokenCheckSettings.Load(k => Get(k), production, jwt.Configured, HostPort, p);
         if (p.Count > 0) throw new PsoConfigurationException(p);
         return new PsoSettings(service, environmentName, Get("HOST", "0.0.0.0"), port, prefix, tls, jwt, db, dispatch, upstreams, rl, Get("PSO_LOG_LEVEL", "info").ToLowerInvariant(), logFormat,
-            Get("PSO_CORRELATION_HEADER", "X-Correlation-ID"), long.TryParse(Get("PSO_HTTP_MAX_BODY_BYTES"), out var mb) ? mb : 1_048_576, cors) { Tracing = tracing };
+            Get("PSO_CORRELATION_HEADER", "X-Correlation-ID"), long.TryParse(Get("PSO_HTTP_MAX_BODY_BYTES"), out var mb) ? mb : 1_048_576, cors) { Tracing = tracing, TokenChecks = tokenChecks };
     }
 
     private static string? NullIfEmpty(string v) => v.Length == 0 ? null : v;

@@ -2,10 +2,12 @@
 title: Make an event follow a database commit
 description: Add PSO Dispatch and the Spring transactional outbox to a generated layered CRUD service, publish an event in the same transaction as the business change, and handle duplicate delivery safely.
 order: 6
-status: partial
+status: implemented
 keywords: [tutorial, outbox, postgresql, transaction, relay, idempotency, application/event, application/service]
 related: [dispatch/outbox, dispatch/reliability, tutorials/event-driven, architecture/java-microservice]
 ---
+> [!STATUS]
+> **By design:** there is no TypeScript outbox ([why](/decisions/why-no-typescript-outbox)), and delivery remains at least once. This tutorial uses Spring Boot with JDBC; ASP.NET Core, Laravel, FastAPI and Django have the outbox in their SDKs ([outbox](/dispatch/outbox)).
 
 Suppose an order must be saved and an `orders.created` event published. A direct `save()` followed by `publish()` can lose the
 event when the process dies between those calls. The Spring outbox inserts the event in the same database transaction as the order;
@@ -118,13 +120,13 @@ service's environment into `.infra/`).
 
 The relay claims rows with `FOR UPDATE SKIP LOCKED` and marks one published after broker acknowledgement. A crash between broker
 acknowledgement and the row update can publish the **same event id** again. Consumers must therefore remain idempotent, even with
-the outbox. On broker outage, inspect `attempts`, `last_error` and `failed_at`; failed rows remain for investigation. Published rows
+the outbox. On broker outage, inspect `attempts`, `last_error` and `failed_at`; failed rows remain for investigation until you replay them. Published rows
 are eventually removed according to retention. These behaviours (commit and rollback atomicity, relay, broker failure and recovery,
 maximum attempts, concurrent relays, retention) are covered by the framework's tests against a real PostgreSQL and Redis; the page
 [Transactional outbox](/dispatch/outbox) lists them.
 
 > [!STATUS]
-> This outbox is implemented for Spring Boot with JDBC. There is no TypeScript outbox, and delivery remains at least once. See
+> This tutorial uses the Spring Boot outbox; ASP.NET Core, Laravel, FastAPI and Django have the same outbox, with replay of failed rows. There is no TypeScript outbox, and delivery remains at least once. See
 > [outbox limits](/dispatch/outbox).
 
 ## Check it yourself
@@ -137,6 +139,7 @@ The columns come from the generated migration: `id`, `created_at`, `attempts`, `
 `failed_at` (plus the event's own columns). Expected behaviour, not captured in a transcript: a freshly committed row has
 `attempts = 0`, `published = false`; after the relay runs, `published = true`. With the broker down the row stays unpublished and
 `attempts` grows with the error class in `last_error`; after `max-attempts` the row gets `failed_at` and stays for you to inspect.
+The relay never retries a failed row by itself: once the cause is fixed, replay it and the relay publishes it with the same event id.
 
 ## Exercise failure recovery
 
@@ -144,6 +147,19 @@ In a non-production environment, create an order while the broker is unavailable
 broker, then verify the relay publishes the row and the consumer (`pso make:dispatch-handler orders.created` in the consuming service,
 written to its `application/event/`) handles it once in business terms. Also make the transaction fail after `publish` and verify it
 leaves neither order nor outbox row.
+
+To exercise a replay, keep the broker down until the row reaches `pso.dispatch.outbox.max-attempts` (lower it in the test environment)
+and gets `failed_at`. Restore the broker: the row stays failed. Replay it from your operator code with the `Outbox` bean, then run the
+query above again: `attempts` is back to 0, `failed` is false, and after the next relay pass `published` is true and the consumer
+handles the event once:
+
+```java title="replay from operator code (a test or a one-off task)"
+Outbox.ReplayResult result = outbox.replayFailed(List.of(eventId));   // outbox.replayFailed() replays every failed row
+// result.replayed(): the rows that are pending again; result.skipped(): requested ids that were not failed, left untouched
+```
+
+The other runtimes have a command for the same operation, and Spring Boot an opt-in actuator endpoint; see
+[Replay failed rows](/dispatch/outbox#replay-failed-rows).
 
 ## Variations and decisions
 
@@ -159,4 +175,5 @@ leaves neither order nor outbox row.
 - Calling `publish` on the broker client directly inside the transaction.
 - Leaving `pso.dispatch.enabled` false where the outbox runs: every create fails with `PSO_DISPATCH_DISABLED`.
 - Expecting the consumer to have run when the HTTP response returns.
-- Deleting failed rows to "clean up" before understanding the error.
+- Deleting failed rows to "clean up" before understanding the error: fix the cause and replay them instead.
+- Replaying failed rows before the cause is fixed: they fail again and return to `failed_at` after `max-attempts`.

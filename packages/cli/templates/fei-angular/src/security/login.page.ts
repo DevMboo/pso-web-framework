@@ -18,7 +18,7 @@ import { PsoIcon } from "../app/icon.component";
     } @else if (fei.devTokenAllowed) {
       <form class="mt-4" (submit)="useToken($event)">
         <label for="dev-token" class="text-sm font-medium">Development token</label>
-        <p class="mb-2 text-xs text-muted">Create one with <code>pso idp:dev token --scopes …</code>. It stays in memory and is gone when you close or reload the page.</p>
+        <p class="mb-2 text-xs text-muted">Create one with <code>pso dev:token</code> (with <code>pso.infra.json</code>: <code>pso infra:token --user &lt;name&gt;</code>). It is kept in this tab only: closing the tab or signing out ends the session.</p>
         <textarea id="dev-token" rows="5" class="block w-full rounded-pso border border-line bg-surface px-3 py-2 font-mono text-xs text-fg" spellcheck="false" autocomplete="off" [value]="token()" (input)="token.set($any($event.target).value)"></textarea>
         <button type="submit" class="mt-4 inline-flex items-center gap-2 rounded-pso bg-brand px-4 py-2 text-sm font-medium text-brand-fg hover:opacity-90 disabled:opacity-50" [disabled]="!token().trim()"><pso-icon name="key" /> Start session</button>
       </form>

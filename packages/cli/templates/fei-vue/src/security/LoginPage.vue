@@ -36,7 +36,7 @@ function useToken(): void {
       </template>
       <form v-else-if="auth.devTokenAllowed" class="mt-4" @submit.prevent="useToken">
         <label for="dev-token" class="text-sm font-medium">Development token</label>
-        <p class="mb-2 text-xs text-muted">Create one with <code>pso idp:dev token --scopes …</code>. It stays in memory and is gone when you close or reload the page.</p>
+        <p class="mb-2 text-xs text-muted">Create one with <code>pso dev:token</code> (with <code>pso.infra.json</code>: <code>pso infra:token --user &lt;name&gt;</code>). It is kept in this tab only: closing the tab or signing out ends the session.</p>
         <textarea id="dev-token" v-model="token" rows="5" :class="field" spellcheck="false" autocomplete="off" :aria-describedby="error ? 'login-error' : undefined" />
         <button type="submit" :class="[primary, 'mt-4']" :disabled="!token.trim()"><PsoIcon name="key" /> Start session</button>
       </form>

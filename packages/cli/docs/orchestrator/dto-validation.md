@@ -2,7 +2,7 @@
 title: Validate request bodies with DTOs
 description: Declare the shape of a request once with @Dto fields, bind it with @Body(Dto), and let the orchestrator reject invalid input before your action runs. Basic to production, with real output.
 order: 8
-status: stable
+status: implemented
 keywords: [dto, validation, "@Body", "@Dto", Required, Optional, StringField, Email, Validate, problem details, 400, make:dto, unknown properties]
 related: [orchestrator/dtos, orchestrator/controllers, reference/error-standard, spring/postgresql-crud, devops/logging]
 ---

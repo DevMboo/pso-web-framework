@@ -6,6 +6,7 @@ import { JwksKeyProvider, PemKeyProvider, type JwksDeps, type KeyProvider } from
 import { MetricsObserver, type SecurityObserver } from "./observer.ts";
 import { SecurityInitError } from "./errors.ts";
 import type { Principal } from "./principal.ts";
+import { TokenChecks, type IntrospectionDeps, type RevocationRedis } from "./token-checks.ts";
 
 const GLOBAL = Symbol.for("pso.security.runtime");
 
@@ -20,21 +21,24 @@ export class SecurityRuntime {
   readonly metrics: MetricsObserver;
   private readonly keys: KeyProvider;
   private readonly verifier: JwtVerifier;
+  private readonly checks: TokenChecks;
 
-  private constructor(config: SecurityConfig, keys: KeyProvider, observer: SecurityObserver, metrics: MetricsObserver) {
-    this.config = config; this.keys = keys; this.observer = observer; this.metrics = metrics;
-    this.verifier = new JwtVerifier(config.authentication, keys);
+  private constructor(config: SecurityConfig, keys: KeyProvider, observer: SecurityObserver, metrics: MetricsObserver, checks: TokenChecks) {
+    this.config = config; this.keys = keys; this.observer = observer; this.metrics = metrics; this.checks = checks;
+    this.verifier = new JwtVerifier(config.authentication, keys, checks);
   }
 
   /** Validates the configuration, initializes the key provider (with controlled retries for transient JWKS failures) and registers the runtime. */
-  static async initialize(opts: LoadOptions & { deps?: JwksDeps; sink?: (line: string) => void; register?: boolean }): Promise<SecurityRuntime> {
+  static async initialize(opts: LoadOptions & { deps?: JwksDeps; sink?: (line: string) => void; register?: boolean; checkDeps?: IntrospectionDeps & { redis?: RevocationRedis } }): Promise<SecurityRuntime> {
     const config = loadSecurityConfig(opts); // throws SecurityConfigError with every problem found
     const metrics = new MetricsObserver(opts.sink);
     const observer: SecurityObserver = metrics;
     const a = config.authentication;
     const keys: KeyProvider = a.key.kind === "jwks" ? new JwksKeyProvider(a.key, { ...(opts.deps ?? {}), observer }) : new PemKeyProvider(a.key, a.algorithms, { observer });
     await keys.init(); // throws SecurityInitError: the application must not become ready
-    const rt = new SecurityRuntime(config, keys, observer, metrics);
+    const checks = new TokenChecks(a.checks, { ...(opts.checkDeps ?? {}), observer });
+    try { await checks.init(); } catch (e) { keys.close(); throw e; } // a configured revocation file must be valid, a configured Redis reachable
+    const rt = new SecurityRuntime(config, keys, observer, metrics, checks);
     observer.onInit?.({ type: "init", message: `security initialized (${a.key.kind}, ${a.algorithms.join(",")})` });
     if (opts.register !== false) (globalThis as Record<symbol, unknown>)[GLOBAL] = rt;
     return rt;
@@ -56,9 +60,10 @@ export class SecurityRuntime {
     return d;
   }
 
-  describe(): Record<string, unknown> { return { configuration: describeConfig(this.config), keys: this.keys.describe(), metrics: this.metrics.snapshot() }; }
+  describe(): Record<string, unknown> { return { configuration: describeConfig(this.config), keys: this.keys.describe(), ...(this.checks.enabled ? { tokenChecks: this.checks.describe() } : {}), metrics: this.metrics.snapshot() }; }
   close(): void {
     this.keys.close();
+    this.checks.close();
     const g = globalThis as Record<symbol, unknown>;
     if (g[GLOBAL] === this) delete g[GLOBAL];
   }

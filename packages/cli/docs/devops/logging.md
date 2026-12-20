@@ -2,7 +2,7 @@
 title: Logging in the orchestrator and in Spring services
 description: Readable coloured output in the terminal, structured JSON in production, secrets removed, one correlation id across services, and how to diagnose HTTP and broker problems from the logs.
 order: 11
-status: stable
+status: implemented
 keywords: [logging, logs, PSO_LOG_LEVEL, PSO_LOG_FORMAT, PSO_LOG_COLOR, NO_COLOR, correlation id, json, structured, redaction, MDC, logback]
 related: [devops/observability, devops/health-and-observability, orchestrator/dto-validation, reference/environment-variables, dispatch/security-and-observability]
 ---

@@ -2,10 +2,13 @@
 title: Maven dependencies and SNAPSHOTs
 description: The Maven Wrapper, the PSO BOM, reproducible builds, the release script that produces a file repository and an SBOM, and what PSO does about SNAPSHOT dependencies.
 order: 8
-status: partial
+status: implemented
 keywords: [maven, snapshot, wrapper, reproducible, sbom, bom, release, file repository]
 related: [spring/maven-bom, devops/build-and-deploy, security/auditing, devops/distribution-and-installation]
 ---
+> [!STATUS]
+> **Distribution:** the `com.pso` artifacts are not on Maven Central (the group is local until a namespace is owned and registered) and are not GPG-signed: `pso java:install` puts them in your local repository. A CVE scan of Maven dependencies is listed on [Auditing](/security/auditing).
+
 ## Supported
 
 For the installed `0.3.0-rc.1` distribution, generated services request `com.pso:*:0.3.0-rc.1` through the BOM; its portable package carries matching Maven artifacts for `pso java:install`. A CLI run from this framework checkout instead reads `dependency/java/pom.xml` and uses `0.3.0-SNAPSHOT`. See [Maven BOM and Java versions](/spring/maven-bom). The `0.1.0` release run below is an illustrative older fixed-version example, not the installed rc.8 artifact set.
@@ -33,7 +36,7 @@ PASSED   consumer build           - generated service built against the release 
 ## Not implemented
 
 - Publishing the PSO artifacts to a public repository (the `com.pso` group is local until a namespace is owned and registered). Docker builds that resolve them need a repository the build can reach: point the service at your own repository (file, internal Nexus/Artifactory) or vendor the artifacts.
-- GPG signing of Maven artifacts (needs your key) and CVE scanning of Maven dependencies (`security:audit` states that Maven CVE scanning is **not** performed). The SBOM inventories the dependencies; it does not assess them.
+- GPG signing of Maven artifacts (needs your key). The SBOM inventories the dependencies; it does not assess them ([`pso security:audit`](/security/auditing) scans them for CVEs with OSV-Scanner when it is installed).
 - Dependency locking beyond what Maven provides.
 
 ## Variations

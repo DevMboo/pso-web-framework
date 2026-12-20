@@ -2,10 +2,13 @@
 title: Spring security and CORS
 description: YAML-driven JWT validation, authorization rules, CORS and security headers, all deny-by-default.
 order: 5
-status: partial
+status: implemented
 keywords: [spring security, jwt, jwks, cors, rules, pso.security, resource server, headers, preauthorize]
 related: [spring/configuration, security/authentication, security/authorization, microservices/security-integration]
 ---
+> [!STATUS]
+> Revocation lists and token introspection are configured under `pso.security.jwt.*` (see [Revocation and introspection](#revocation-and-introspection)). Token exchange and client credentials are listed on [Service identity](/security/service-identity).
+
 `pso-security-spring-boot-starter` configures Spring Security from `pso.security.*`. It uses Spring Security and Nimbus for all token handling: **no custom cryptography**.
 
 ## JWT
@@ -76,9 +79,40 @@ Responses carry the Spring Security defaults (`X-Content-Type-Options`, `X-Frame
 
 To take full control, define your own `SecurityFilterChain` bean (the starter backs off) or set `pso.security.enabled: false`. `pso security:check` flags a service that has neither the starter nor a chain.
 
+## Revocation and introspection
+
+The starter can refuse a token that is still validly signed, with the same two opt-in checks as the orchestrator ([Authentication](/security/authentication#revocation-list-and-token-introspection)). They run after Spring Security and Nimbus have validated the token. A refused token gets the ordinary `401` problem (`PSO_AUTH_UNAUTHORIZED`, `WWW-Authenticate: Bearer error="invalid_token"`), exactly like an expired one. The reason is logged by `com.pso.spring.security.PsoTokenChecks`.
+
+```yaml
+pso:
+  security:
+    jwt:
+      revocation:
+        file: /run/pso/revoked.json          # JSON list of revoked jti values and subjects; reloaded when it changes
+        reload-interval: 5s                  # 1s to 5m
+      introspection:
+        uri: https://idp.example.com/oauth2/introspect
+        client-id: orders-service
+        client-secret: ${PSO_JWT_INTROSPECTION_CLIENT_SECRET}   # a placeholder, never a literal (or client-secret-file)
+        timeout: 2s                          # 100ms to 10s, the whole exchange
+        cache-ttl: 60s                       # active answers; never past the token's exp
+        negative-cache-ttl: 300s             # inactive answers
+        cache-max-entries: 10000
+        on-failure: closed                   # closed (default): an unreachable endpoint refuses the token; open: accept it
+```
+
+- **The revocation file.** It uses the same format and verdicts as the orchestrator: a shared contract that `TokenChecksTests` runs. A missing or invalid file stops start-up. An invalid replacement is ignored and the last good list stays in force.
+- **Introspection.**
+  - The request: a `POST` with the token and `token_type_hint=access_token`, authenticated with HTTP Basic. Redirects are never followed and the response may be at most 64 KiB.
+  - The endpoint must use https. The exception is loopback http outside the `prod` profile. A private address needs `private-hosts` (`host:port`), and `ca-file` sets a private certificate authority.
+  - `active: false` is always refused. Timeouts, a non-`200` status and malformed answers follow `on-failure`. Failures are never cached.
+- **Start-up.** Invalid settings stop start-up with a message that names the property and never the secret. Either check without JWT validation configured also stops start-up. `pso security:validate` reports a literal `client-secret`, a plain-http `uri` and an unknown `on-failure` (`SPR016`).
+- **Variables.** Spring's relaxed binding maps environment variables such as `PSO_SECURITY_JWT_INTROSPECTION_URI` to `pso.security.jwt.introspection.uri`. The generated `application.yml` does not list these settings: add the block above when you use them.
+- **Not in the starter.** The shared Redis revocation set is supported by the orchestrator only. Use the file here.
+
 ## Not implemented
 
-Service-to-service authentication (token exchange, client credentials), token revocation and introspection.
+Service-to-service authentication (token exchange, client credentials).
 
 ## What you see (expected)
 

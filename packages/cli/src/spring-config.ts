@@ -14,7 +14,12 @@ export const PSO_SCHEMA: Record<string, unknown> = {
   service: { name: 1, prefix: 1 },
   security: {
     enabled: 1,
-    jwt: { "jwks-uri": 1, issuer: 1, audience: 1, algorithms: 1, "clock-skew": 1, "roles-claim": 1, "ca-file": 1, "private-hosts": 1 },
+    jwt: {
+      "jwks-uri": 1, issuer: 1, audience: 1, algorithms: 1, "clock-skew": 1, "roles-claim": 1, "ca-file": 1, "private-hosts": 1,
+      // RFC 7662 introspection and the revocation list, after local validation (PsoTokenChecks); client-secret takes a placeholder only (SPR016)
+      introspection: { uri: 1, "client-id": 1, "client-secret": 1, "client-secret-file": 1, timeout: 1, "cache-ttl": 1, "negative-cache-ttl": 1, "cache-max-entries": 1, "on-failure": 1, "ca-file": 1, "private-hosts": 1 },
+      revocation: { file: 1, "reload-interval": 1 },
+    },
     cors: { enabled: 1, "allowed-origins": 1, "allowed-origin-patterns": 1, "allowed-methods": 1, "allowed-headers": 1, "exposed-headers": 1, "allow-credentials": 1, "max-age": 1 },
     headers: { enabled: 1, "referrer-policy": 1 },
     actuator: { "health-public": 1 },
@@ -208,6 +213,13 @@ export function validateSpring(root: string, svc: ServiceDecl): Finding[] {
     for (const a of algs) if (!ASYMMETRIC.has(a)) add({ id: "SPR003", severity: "critical", message: `pso.security.jwt.algorithms contains "${a}": only asymmetric algorithms are accepted`, remediation: `Use one of ${[...ASYMMETRIC].join(", ")}`, file: rel });
     const jwks = get(eff, "security.jwt.jwks-uri");
     if (typeof jwks === "string" && /^http:\/\//.test(jwks) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(jwks)) add({ id: "SPR004", severity: "high", message: "pso.security.jwt.jwks-uri uses plain http for a non-loopback host", remediation: "Use https", file: rel });
+    const intro = (get(eff, "security.jwt.introspection") ?? {}) as Record<string, unknown>;
+    const introUri = intro["uri"];
+    if (typeof introUri === "string" && /^http:\/\//.test(introUri) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(introUri)) add({ id: "SPR016", severity: "high", message: "pso.security.jwt.introspection.uri uses plain http for a non-loopback host", remediation: "Use https", file: rel });
+    const introSecret = get(f.data, "pso.security.jwt.introspection.client-secret");
+    if (typeof introSecret === "string" && introSecret !== "" && !isPlaceholder(introSecret)) add({ id: "SPR016", severity: "critical", message: `pso.security.jwt.introspection.client-secret is a literal in ${f.name}`, remediation: "Use ${PSO_JWT_INTROSPECTION_CLIENT_SECRET} (or client-secret-file); the value is never printed", file: rel });
+    const onFailure = intro["on-failure"];
+    if (onFailure !== undefined && onFailure !== "" && !isPlaceholder(onFailure) && onFailure !== "closed" && onFailure !== "open") add({ id: "SPR016", severity: "high", message: `pso.security.jwt.introspection.on-failure must be closed or open`, remediation: "Leave it unset (closed: fail closed) or set open explicitly", file: rel });
     const cors = (get(eff, "security.cors") ?? {}) as Record<string, unknown>;
     if (cors["enabled"] === true) {
       const origins = list(cors["allowed-origins"]), patterns = list(cors["allowed-origin-patterns"]);

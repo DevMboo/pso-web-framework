@@ -2,10 +2,13 @@
 title: Authorization: scopes, roles and principal
 description: Declarative scope and role requirements, how levels combine, and how to read the current principal.
 order: 2
-status: partial
+status: implemented
 keywords: [authorization, scopes, roles, RequireScopes, RequireRoles, CurrentPrincipal, Principal, 401, 403, ownership]
 related: [security/authentication, security/security-configuration, orchestrator/guards, microservices/security-integration]
 ---
+> [!STATUS]
+> **By design:** whether a caller owns a resource is decided by the service's own code; PSO provides the principal and the scope and role checks. Token exchange and client credentials are listed on [Service identity](/security/service-identity).
+
 Authentication answers **who is calling** (a guard establishes a `Principal`). Authorization answers **what that caller may do** and is evaluated centrally by the framework after authentication.
 
 | Outcome | Status |
@@ -75,7 +78,7 @@ def get_permissions(self):
     return [require("customers:read")()]
 ```
 
-In Spring services, Spring's `hasRole` is not wired.
+In Spring services the roles claim (`pso.security.jwt.roles-claim`, default `roles`) becomes `ROLE_<role>` authorities, so `hasRole("admin")` works alongside the scope checks.
 
 ## Resource ownership
 
@@ -83,7 +86,7 @@ Insecure direct object references are prevented by **checking ownership in the s
 
 ## Service-to-service
 
-A calling service presents a token like any other client; the orchestrator can forward the caller's bearer token (`security.propagation.forward`). Token exchange and client-credentials flows are **not implemented**; the orchestrator forwards the user's token or nothing. Service identity through mutual TLS **is** implemented for calls from the orchestrator and from Spring's `PsoHttpClient` ([Service identity](/security/service-identity), [Service-to-service communication](/microservices/service-to-service)).
+A calling service presents a token like any other client; the orchestrator can forward the caller's bearer token (`security.propagation.forward`). Token exchange and client-credentials flows are not implemented ([service identity](/security/service-identity)); the orchestrator forwards the user's token or nothing. Service identity through mutual TLS **is** implemented for calls from the orchestrator and from Spring's `PsoHttpClient` ([Service identity](/security/service-identity), [Service-to-service communication](/microservices/service-to-service)).
 
 ## What you see (expected)
 

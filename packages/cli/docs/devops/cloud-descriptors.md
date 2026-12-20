@@ -2,12 +2,16 @@
 title: Kubernetes, ECS, Container Apps and Cloud Run descriptors
 description: Generate hardened deployment descriptors for four platforms, validate them statically, and understand exactly what was and was not verified.
 order: 10
-status: partial
+status: implemented
 keywords: [kubernetes, ecs, fargate, container apps, cloud run, deploy:init, deploy:validate, networkpolicy, securitycontext]
 related: [devops/docker, devops/distribution-and-installation, security/checklist]
 ---
 > [!STATUS]
-> The descriptors are **generated and statically validated**. They have **not been applied to any cluster or cloud account**. A hardened container run (non-root uid, read-only root file system, all capabilities dropped, health endpoint reachable) was verified locally with Docker; that is not a verification of any cloud platform.
+> The descriptors are **generated and statically validated**. A hardened container run (non-root uid, read-only root file system, all capabilities dropped, health endpoint reachable) was verified locally with Docker.
+>
+> **By design:** PSO never applies them to a cluster or cloud account; your platform tooling does.
+>
+> **Not validated:** they have not been applied to any cluster or cloud account.
 
 ```bash
 pso deploy:init --target kubernetes     --registry registry.example.com/pso --tag 1.2.3

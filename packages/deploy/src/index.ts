@@ -25,6 +25,9 @@ export { AgentServer } from "./agent/server.ts";
 export { Engine } from "./agent/engine.ts";
 export type { Deployment, DeployState } from "./agent/engine.ts";
 export { AgentState } from "./agent/state.ts";
+// the Java (Maven) dependency scan through OSV-Scanner: used by the agent before a release and by `pso security:audit` on a workstation
+export { scanJava, detectScanner, parseOsv, SEVERITY_RANK as JAVA_SCAN_SEVERITY_RANK } from "./agent/javascan.ts";
+export type { ScanReport as JavaScanReport, Finding as JavaScanFinding, Severity as JavaScanSeverity, Exec as ScanExec } from "./agent/javascan.ts";
 export { scanHostKey, sshBaseArgs, askpassEnv, sshExec, openTunnel } from "./ssh.ts";
 export type { SshContext, Tunnel } from "./ssh.ts";
 export { probeHttps, resolveUrls, runTest, isMutating } from "./access.ts";

@@ -7,6 +7,7 @@ import { Dispatch, DispatchRuntime, type DispatchMetrics, type PublishInput } fr
 import { DispatchError } from "./envelope.ts";
 import { CONSUMER_META, EVENTS_BRAND, EventRegistry, definitionProblems, type ConsumerClass, type EventsDefinition } from "./events.ts";
 import { schemaProblems, type Schema } from "./schema.ts";
+import type { DispatchTracer } from "./tracing.ts";
 
 /** What the application gets while dispatch is disabled: a clear error on use, no connection, no background work. */
 export class DisabledDispatch extends Dispatch {
@@ -60,6 +61,8 @@ export interface StartOptions {
   /** builds a consumer instance (use the application's dependency container); defaults to `new Class()` */
   resolve?: (c: ConsumerClass) => InstanceType<ConsumerClass>;
   log?: (level: "info" | "warn" | "error", msg: string, fields?: Record<string, unknown>) => void;
+  /** producer/consumer spans (the host's trace export); absent = no spans. Can also be set later with DispatchRuntime.useTracer() */
+  tracer?: DispatchTracer;
 }
 
 export interface Started { dispatch: Dispatch; runtime: DispatchRuntime | undefined; start(resolve?: StartOptions["resolve"]): Promise<void>; stop(): Promise<void> }
@@ -84,7 +87,7 @@ export async function prepareDispatch(o: StartOptions): Promise<Started> {
   // stated at every start: with the in-memory store a redelivery after a restart, or to another instance, runs the handler again
   o.log?.("info", "dispatch idempotency store", { component: "dispatch", store: store.store, durable: store.store === "redis", shared: store.store === "redis", retentionMs: cfg.settings.idempotencyTtlMs });
   if (store.store === "memory" && (o.env ?? process.env)["PSO_ENV"] === "production") o.log?.("warn", 'dispatch remembers processed events in memory only: after a restart, or on another instance, a redelivered event runs its handler again. Set dispatch.idempotency.store to "redis" (with dispatch.idempotency.redisUrl) or make every handler idempotent', { component: "dispatch" });
-  const runtime = new DispatchRuntime({ settings: cfg.settings, adapter, registry, ...(idem ? { idempotency: idem } : {}), ...(o.log ? { log: o.log } : {}) });
+  const runtime = new DispatchRuntime({ settings: cfg.settings, adapter, registry, ...(idem ? { idempotency: idem } : {}), ...(o.log ? { log: o.log } : {}), ...(o.tracer ? { tracer: o.tracer } : {}) });
   const trust = cfg.settings.trust;
   // the trust posture is stated once at start-up: what is signed, which sources can be verified, and whether verification is enforced
   o.log?.("info", "dispatch publisher trust", { component: "dispatch", mode: trust?.mode ?? "off", signing: !!trust?.signingKey, verifiedSources: [...(trust?.keys.keys() ?? [])].sort() });

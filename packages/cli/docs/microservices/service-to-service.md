@@ -6,6 +6,13 @@ status: partial
 keywords: [service to service, communication, mtls, token propagation, PsoHttpClient, dispatch, upstream]
 related: [orchestrator/upstream-clients, security/service-identity, spring/http-client, decisions/http-or-dispatch]
 ---
+> [!STATUS]
+> Gateway forwarding, synchronous clients in every runtime and Dispatch events are implemented and verified.
+>
+> **Not implemented:** a circuit breaker (neither in the orchestrator's upstream calls nor in `PsoHttpClient`), retries in the orchestrator's upstream calls (`PsoHttpClient` retries idempotent requests), and a client generated from another service's contract (`pso make:client` writes the skeleton; you write the DTOs).
+>
+> **By design:** a service mesh. TLS and mutual TLS between services are configuration, with certificates from the [infrastructure engine](/infrastructure/security-and-certificates) or your own authority.
+
 There are three ways for work to cross a service boundary. They have different guarantees; choosing among them is a design decision ([HTTP or Dispatch?](/decisions/http-or-dispatch)).
 
 | Path | Direction | Use for | Guarantees |

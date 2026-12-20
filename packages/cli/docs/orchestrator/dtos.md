@@ -2,7 +2,7 @@
 title: DTOs
 description: Data transfer classes for request bodies, how to generate them, and how @Body(Dto) validates them.
 order: 7
-status: stable
+status: implemented
 keywords: [dto, body, validation, make:dto]
 related: [orchestrator/controllers, orchestrator/dto-validation]
 ---

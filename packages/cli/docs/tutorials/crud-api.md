@@ -2,7 +2,7 @@
 title: Build a CRUD API
 description: The generated Product CRUD from the first command to real requests - what each layer does, one request followed from the client through the orchestrator's route, controller, service and provider to the Spring controller, service, repository and PostgreSQL, then a second resource generated the same way.
 order: 2
-status: stable
+status: implemented
 keywords: [tutorial, crud, products, postgresql, flyway, jpa, validation, pagination, filtering, orchestrator, provider, upstream, jwt, make:crud]
 prerequisites: [Node 24 or newer, JDK 21, Docker, the pso CLI]
 related: [architecture/reference-crud, architecture/overview, architecture/typescript-orchestrator, architecture/java-microservice, architecture/generators, spring/postgresql-crud]

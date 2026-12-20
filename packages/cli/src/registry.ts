@@ -2,6 +2,7 @@ import { COMMANDS, type Command } from "./commands.ts";
 import { SERVICE_COMMANDS } from "./commands-services.ts";
 import { CONFIG_COMMANDS } from "./commands-config.ts";
 import { SECURITY_COMMANDS } from "./commands-security.ts";
+import { SECURITY_TOOL_COMMANDS } from "./commands-security-tools.ts";
 import { RESOURCE_COMMANDS } from "./commands-resource.ts";
 import { DEVOPS_COMMANDS } from "./commands-devops.ts";
 import { STUDIO_COMMANDS } from "./commands-studio.ts";
@@ -38,14 +39,14 @@ import { TESTING_COMMANDS } from "./commands-testing.ts";
 export const MAX_ARGS: Readonly<Record<string, number>> = {
   "ai:context": 0, "ai:init": 0, "build": 0, "channels:contracts": 0, "channels:enable": 0, "channels:validate": 0, "config:list": 0, "config:show": 0,
   "config:validate": 0, "create": 2, "database:enable": 1, "deploy": 0, "deploy:init": 0, "deploy:plan": 0, "deploy:validate": 0, "dev": 0, "dev:env": 0, "dev:token": 0,
-  "dispatch:consumers": 0, "dispatch:doctor": 0, "dispatch:events": 0, "dispatch:graph": 0, "dispatch:inspect": 0, "dispatch:install": 1, "dispatch:lock": 0,
+  "dispatch:consumers": 0, "dispatch:doctor": 0, "dispatch:health": 0, "dispatch:events": 0, "dispatch:graph": 0, "dispatch:inspect": 0, "dispatch:install": 1, "dispatch:lock": 0,
   "dispatch:outbox": 0, "dispatch:providers": 0, "dispatch:remove": 0, "dispatch:validate": 0, "dist": 2, "docker:build": 0, "docker:init": 0, "docs": 0,
   "doctor": 0, "graph": 0, "init": 0, "inspect": 0, "install:react": 1, "integrity": 1, "java:install": 0, "lint": 0,
   "make:adapter": 1, "make:channel": 2, "make:config": 1, "make:contract": 2, "make:controller": 2, "make:dto": 2, "make:event": 1, "make:files": 1,
   "make:filter": 1, "make:guard": 2, "make:hook": 1, "make:listener": 1, "make:mapper": 2, "make:interceptor": 1, "make:decorator": 1, "make:entity": 1, "make:exception": 1, "make:client": 1, "make:request": 1, "make:response": 1, "make:crud": 1, "crud:bind": 1, "structure:inspect": 0, "make:middleware": 1, "make:migration": 1, "make:module": 1,
   "make:notifier": 1, "make:port": 1, "make:provider": 1, "make:repository": 1, "make:resource": 1, "make:route": 2, "make:service": 2,
   "make:dispatch-event": 1, "make:dispatch-handler": 1, "make:app": 1,
-  "migrate": 0, "repair": 0, "rollback": 0, "routes:inspect": 1, "routes:list": 0, "security:audit": 0, "security:check": 0, "security:keys": 0,
+  "migrate": 0, "repair": 0, "rollback": 0, "routes:inspect": 1, "routes:list": 0, "security:audit": 0, "security:check": 0, "security:doctor": 0, "security:init": 0, "security:inspect": 0, "security:keys": 0,
   "security:policy": 0, "security:rotate": 0, "security:validate": 0, "services:graph": 0, "services:health": 0, "services:inspect": 1, "services:list": 0,
   "services:register": 1, "services:unregister": 1, "setup": 0, "storage:enable": 1, "storage:validate": 0, "studio": 0, "test": 0, "test:report": 1, "test:history": 0, "testing:install": 0, "make:test": 1,
   "tls:check": 0, "tls:init": 0, "uninstall": 0, "types": 0, "update": 1, "validate": 0, "idp:dev": 1,
@@ -63,5 +64,5 @@ export const MAX_ARGS: Readonly<Record<string, number>> = {
 };
 
 /** Every implemented command. Add new command modules here. */
-export const ALL_COMMANDS: Record<string, Command> = { ...TLS_COMMANDS, ...MIGRATE_COMMANDS, ...COMMANDS, ...MAKE_COMMANDS, ...TYPES_COMMANDS, ...IDP_COMMANDS, ...SERVICE_COMMANDS, ...CONFIG_COMMANDS, ...SECURITY_COMMANDS, ...RESOURCE_COMMANDS, ...DEVOPS_COMMANDS, ...STUDIO_COMMANDS, ...DB_COMMANDS, ...HTTP_COMMANDS, ...AI_COMMANDS, ...DIST_COMMANDS, ...INSTALL_COMMANDS, ...DEPLOY_COMMANDS, ...JAVA_COMMANDS, ...DISPATCH_COMMANDS, ...STORAGE_COMMANDS, ...CHANNEL_COMMANDS, ...INTEGRATION_COMMANDS, ...CLOUD_COMMANDS, ...FRONTEND_COMMANDS, ...FRONTEND_RELEASE_COMMANDS, ...INFRA_COMMANDS, ...DOCKER_COMMANDS, ...MIGRATE_WORKSPACE_COMMANDS, ...HOST_COMMANDS, ...STRUCTURE_COMMANDS, ...TESTING_COMMANDS };
+export const ALL_COMMANDS: Record<string, Command> = { ...TLS_COMMANDS, ...MIGRATE_COMMANDS, ...COMMANDS, ...MAKE_COMMANDS, ...TYPES_COMMANDS, ...IDP_COMMANDS, ...SERVICE_COMMANDS, ...CONFIG_COMMANDS, ...SECURITY_COMMANDS, ...SECURITY_TOOL_COMMANDS, ...RESOURCE_COMMANDS, ...DEVOPS_COMMANDS, ...STUDIO_COMMANDS, ...DB_COMMANDS, ...HTTP_COMMANDS, ...AI_COMMANDS, ...DIST_COMMANDS, ...INSTALL_COMMANDS, ...DEPLOY_COMMANDS, ...JAVA_COMMANDS, ...DISPATCH_COMMANDS, ...STORAGE_COMMANDS, ...CHANNEL_COMMANDS, ...INTEGRATION_COMMANDS, ...CLOUD_COMMANDS, ...FRONTEND_COMMANDS, ...FRONTEND_RELEASE_COMMANDS, ...INFRA_COMMANDS, ...DOCKER_COMMANDS, ...MIGRATE_WORKSPACE_COMMANDS, ...HOST_COMMANDS, ...STRUCTURE_COMMANDS, ...TESTING_COMMANDS };
 for (const [name, cmd] of Object.entries(ALL_COMMANDS)) if (cmd.args === undefined && MAX_ARGS[name] !== undefined) cmd.args = MAX_ARGS[name]!;

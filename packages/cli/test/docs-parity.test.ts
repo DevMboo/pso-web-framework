@@ -102,7 +102,10 @@ test("nothing implemented is still listed as unsupported, and what is listed is 
     ["the systemd service driver", has("packages", "deploy", "src", "agent", "systemd.ts"), /a systemd service driver/i],
     ["release-signature verification", /verifySigned/.test(src("packages", "deploy", "src", "signing.ts")), /verification of release signatures/i],
     ["the Java dependency scan", has("packages", "deploy", "src", "agent", "javascan.ts"), /a Java dependency vulnerability scanner/i],
+    ["inbound TLS on the orchestrator listener", /export function inboundTls/.test(src("packages", "http", "src", "runtime.ts")), /Inbound TLS termination in the orchestrator/i],
+    ["trace context inside the dispatch envelope", /trace\?: \{ traceparent/.test(src("packages", "dispatch", "src", "envelope.ts")), /trace context carried inside the dispatch envelope/i],
     ["static frontend deployment", /static/.test(src("packages", "deploy", "src", "agent", "engine.ts")) && has("packages", "deploy", "test", "static-deploy.test.ts"), /and frontend deployment\./i],
+    ["token revocation and introspection", has("packages", "security", "src", "token-checks.ts"), /token revocation lists and introspection,/i],
     ["the external validation", has("packages", "cli", "docs", "cloud", "external-validation.md"), /NOT against an external cloud environment/],
   ];
   for (const [what, exists, stale] of implemented) {
@@ -111,13 +114,11 @@ test("nothing implemented is still listed as unsupported, and what is listed is 
   }
   // listed as absent: must really be absent from the orchestrator runtime
   const http = walk(join(repo, "packages", "http", "src"), /\.ts$/).map(text).join("\n");
-  assert.match(list, /Inbound TLS termination in the orchestrator/);
-  assert.doesNotMatch(http, /createSecureServer|https\.createServer|from "node:https";\s*\n[^\n]*createServer/, "the orchestrator has no HTTPS listener");
   assert.match(list, /CORS handling in the orchestrator/);
   assert.doesNotMatch(http, /access-control-allow-origin/i, "the orchestrator has no CORS handling");
   assert.match(list, /circuit breakers/);
   assert.doesNotMatch(http, /circuit/i);
-  assert.match(list, /token revocation/);
+  assert.match(list, /token exchange and client-credentials/);
   assert.match(list, /Published packages/);
   for (const name of ["core", "http", "cli"]) assert.equal((JSON.parse(src("packages", name, "package.json")) as { publishConfig?: unknown }).publishConfig, undefined, `@pso/${name} is not configured for publication`);
   // the AI contexts take the list from the same constant: a hand-written copy would drift

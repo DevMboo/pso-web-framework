@@ -2,7 +2,7 @@
 title: Validation errors, one by one
 description: Eleven real mistakes in modules, routes, services and security, the exact message `pso validate` prints for each, why it happens, how to fix it and how to prevent it.
 order: 6
-status: stable
+status: implemented
 keywords: [pso validate, diagnostics, PSO_MODULE_003, PSO_ROUTE_001, PSO_ROUTE_002, PSO_ROUTE_004, PSO_ROUTE_005, PSO_ROUTE_008, PSO_ROUTE_010, PSO_PORT_CONFLICT, PSO_MISPLACED_RESOURCE, security:validate]
 related: [reference/troubleshooting, orchestrator/routes, orchestrator/module, concepts/module-composition, microservices/project-structure, security/security-configuration]
 ---

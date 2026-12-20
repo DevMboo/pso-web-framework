@@ -7,7 +7,8 @@ export type SecurityEvent =
   | { type: "jwks_refreshed"; reason: string; keys: number }
   | { type: "jwks_refresh_failed"; reason: string; code: string }
   | { type: "key_reloaded"; reason: string; keys: number }
-  | { type: "init"; message: string };
+  | { type: "init"; message: string }
+  | { type: "token_check_warning"; message: string };
 
 /**
  * Observability hook. Events carry classifications and counts only: never tokens, claims, keys or key identifiers' secrets.
@@ -17,6 +18,8 @@ export interface SecurityObserver {
   onAuth(e: Extract<SecurityEvent, { type: "auth_failure" | "authenticated" | "authorization_denied" }>): void;
   onJwks(e: Extract<SecurityEvent, { type: "jwks_refreshed" | "jwks_refresh_failed" | "key_reloaded" }>): void;
   onInit?(e: Extract<SecurityEvent, { type: "init" }>): void;
+  /** revocation-list and introspection problems (a rejected file replacement, an unreachable endpoint); never a token or a secret */
+  onTokenCheck?(e: Extract<SecurityEvent, { type: "token_check_warning" }>): void;
 }
 
 export interface MetricsSnapshot { authenticated: number; failures: Record<string, number>; denied: number; jwksRefreshes: number; jwksFailures: number; keyReloads: number }
@@ -37,5 +40,6 @@ export class MetricsObserver implements SecurityObserver {
     if (e.type === "jwks_refreshed") this.jwksRefreshes++; else if (e.type === "jwks_refresh_failed") { this.jwksFailures++; this.log("warn", "key refresh failed", { code: e.code, reason: e.reason }); } else this.keyReloads++;
   }
   onInit(e: Extract<SecurityEvent, { type: "init" }>): void { this.log("info", e.message, {}); }
+  onTokenCheck(e: Extract<SecurityEvent, { type: "token_check_warning" }>): void { this.log("warn", e.message, {}); }
   snapshot(): MetricsSnapshot { return { authenticated: this.authenticated, failures: { ...this.failures }, denied: this.denied, jwksRefreshes: this.jwksRefreshes, jwksFailures: this.jwksFailures, keyReloads: this.keyReloads }; }
 }

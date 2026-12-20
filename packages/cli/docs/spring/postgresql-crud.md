@@ -2,7 +2,7 @@
 title: PostgreSQL CRUD in a Spring service
 description: How the generated layered service persists its data - datasource and pool, the Flyway migration, the JPA entity, the repository and database-level filters, transactions and the 409 for duplicates, pagination limits, the tests against a real PostgreSQL - and how to add a table or a resource.
 order: 9
-status: stable
+status: implemented
 keywords: [postgresql, spring data jpa, flyway, hikari, crud, repository, entity, specification, transaction, pagination, migration, outbox, database:enable, make:crud]
 related: [architecture/java-microservice, architecture/reference-crud, tutorials/crud-api, spring/database-and-h2, dispatch/outbox, reference/error-standard]
 ---

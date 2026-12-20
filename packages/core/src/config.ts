@@ -77,6 +77,25 @@ export const SCHEMA: Record<string, Spec> = {
   // PEM file with the certificate authority that signed the JWKS endpoint's certificate (a private CA); verification is never disabled
   "security.authentication.jwks.caFile": { kind: "string" },
   "security.authentication.publicKey.file": { kind: "string" },
+  // RFC 7662 token introspection after local validation (opt-in; no defaults here so that "set" means configured). The client secret is
+  // a secret: PSO_JWT_INTROSPECTION_CLIENT_SECRET, a ${env:NAME} reference or clientSecretFile (a path), never a literal in a file.
+  "security.authentication.introspection.uri": { kind: "string" },
+  "security.authentication.introspection.clientId": { kind: "string" },
+  "security.authentication.introspection.clientSecret": { kind: "string" },
+  "security.authentication.introspection.clientSecretFile": { kind: "string" },
+  "security.authentication.introspection.timeoutMs": { kind: "number", min: 100, max: 10_000 },
+  "security.authentication.introspection.cacheTtlSeconds": { kind: "number", min: 0, max: 3600 },
+  "security.authentication.introspection.negativeCacheTtlSeconds": { kind: "number", min: 0, max: 3600 },
+  "security.authentication.introspection.cacheMaxEntries": { kind: "number", min: 1, max: 100_000 },
+  "security.authentication.introspection.onFailure": { kind: "string", enum: ["closed", "open"] },
+  "security.authentication.introspection.caFile": { kind: "string" },
+  "security.authentication.introspection.privateHosts": { kind: "list" },
+  // revocation list (opt-in): a JSON file the operator controls (reloaded on change) and/or a shared Redis set of revoked jti values
+  "security.authentication.revocation.file": { kind: "string" },
+  "security.authentication.revocation.reloadSeconds": { kind: "number", min: 1, max: 300 },
+  "security.authentication.revocation.redisUrl": { kind: "string" },
+  "security.authentication.revocation.redisKey": { kind: "string" },
+  "security.authentication.revocation.onFailure": { kind: "string", enum: ["closed", "open"] },
   "security.authorization.defaultPolicy": { kind: "string", default: "authenticated", enum: ["authenticated"] },
   "security.propagation.forward": { kind: "string", default: "bearer", enum: ["bearer", "none"] },
   "security.jwt.issuer": { kind: "string" },
@@ -142,7 +161,8 @@ export function flatten(obj: unknown, prefix = "", out: Record<string, unknown> 
 const SECRET_KEY = /(secret|password|passwd|token|private|credential|apikey|api_key)/i;
 const REFERENCE = /^\$\{(env|secret|file):[A-Za-z0-9_./-]+\}$/;
 export const isReference = (v: unknown): boolean => typeof v === "string" && REFERENCE.test(v);
-export const isSecretKey = (k: string): boolean => SECRET_KEY.test(k);
+/** A key ending in "File" holds the PATH of a file (which may hold a secret), not a secret: clientSecretFile, for example. */
+export const isSecretKey = (k: string): boolean => SECRET_KEY.test(k) && !/File$/.test(k);
 
 /** Environment variables PSO_CFG_server__port=9000  ->  server.port */
 export function envLayer(env: Record<string, string | undefined>): Record<string, unknown> {

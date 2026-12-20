@@ -2,13 +2,18 @@
 title: Transactional outbox
 description: Store the event in the same database transaction as your data and relay it afterwards, in every backend runtime.
 order: 7
-status: partial
+status: implemented
 keywords: [outbox, transactional outbox, pso_outbox, relay, skip locked, dispatch:outbox]
 related: [dispatch/reliability, dispatch/installation, microservices/persistence]
 ---
 > [!STATUS]
-> Implemented for **Spring Boot with a JDBC database** (verified against a real PostgreSQL and Redis) and, since 0.3.0, in the native
-> kits: **ASP.NET Core** (EF Core), **Laravel**, **FastAPI** (SQLAlchemy) and **Django**, each in its own SDK. There is **no TypeScript outbox**.
+> Implemented and verified for **Spring Boot with a JDBC database** (against a real PostgreSQL and Redis) and, since 0.3.0, in the native kits: **ASP.NET Core** (EF Core), **Laravel**, **FastAPI** (SQLAlchemy) and **Django**, each in its own SDK.
+>
+> Rows marked failed can be listed and replayed in every runtime (see [Replay failed rows](#replay-failed-rows)); a replay publishes the original event again and is written to the log.
+>
+> **Not validated:** replay for Laravel, Django and FastAPI under automated tests runs on SQLite; Spring Boot and ASP.NET Core replay are tested on a real PostgreSQL.
+>
+> **By design:** there is no TypeScript outbox ([why](/decisions/why-no-typescript-outbox)); delivery is at least once, as with any outbox.
 
 Without an outbox, "save the order, then publish `orders.created`" can lose the event if the process dies in between. The outbox closes that gap: the event is inserted into `pso_outbox` inside the same transaction as the business change, and a relay publishes it afterwards.
 
@@ -147,7 +152,7 @@ does this on a generated CRUD service and runs its tests.
 
 - Rows are read with `FOR UPDATE SKIP LOCKED`, so several instances can run relays at once without sending a row twice concurrently.
 - A row is marked published only **after** the broker acknowledged it. A crash between the acknowledgement and the update republishes the row with the **same event id**: still at-least-once, so consumers deduplicate on the id.
-- A broker failure records `attempts`, `last_error` (the error class, never a message with credentials) and a backoff; after `max-attempts` the row gets `failed_at` and is left for you to inspect. It is never deleted automatically.
+- A broker failure records `attempts`, `last_error` (the error class, never a message with credentials) and a backoff; after `max-attempts` the row gets `failed_at` and is left for you to inspect. It is never deleted automatically, and never retried by itself: once the cause is fixed you [replay it](#replay-failed-rows).
 - Published rows older than `retention` are deleted; pending and failed rows are never deleted.
 
 Settings: `pso.dispatch.outbox.{enabled, poll-interval, batch-size, max-attempts, retry-backoff, retention}`. Enabling the outbox without a database, or without dispatch, stops start-up with the command to run.
@@ -158,17 +163,115 @@ Services created before 2026-11-14 may contain an `outbox_event` table from an e
 
 In a test environment, publish an event inside a transaction that you deliberately roll back: neither the business row nor the `pso_outbox` row should remain. Then commit with the broker unavailable. The row should remain pending while relay attempts fail; after broker recovery, the relay can publish it. Observe the event id in the consumer and apply a unique constraint or equivalent idempotent business operation so a repeated publication has no second effect.
 
-If rows accumulate, check `pso.dispatch.enabled`, broker connectivity with `pso dispatch:doctor`, and the outbox attempt and error-class columns. A row marked failed is retained for an operator to investigate; there is no documented automatic replay command. The [step-by-step outbox tutorial](/tutorials/transactional-outbox) follows this recovery path.
+If rows accumulate, check `pso.dispatch.enabled`, broker connectivity with `pso dispatch:doctor`, and the outbox attempt and error-class columns. A row marked failed is retained for an operator to investigate; nothing replays it automatically. After fixing the cause, [replay it](#replay-failed-rows) with the command of your runtime. The [step-by-step outbox tutorial](/tutorials/transactional-outbox) follows this recovery path.
+
+## Replay failed rows
+
+A replay makes failed rows pending again: `attempts` back to 0, `last_error` and `failed_at` cleared, due now. The stored envelope is not
+touched, so the relay publishes the row as usual, **with its original event id**: still at least once, and consumers still deduplicate on
+the id. Only rows that are failed and not published are touched. You replay either every failed row (`--all`) or the ids you name; an id
+that is not failed (unknown, still pending or already published) is reported and left as it is, and the command then ends with a
+non-zero exit code. The list of failed rows shows the id, channel, attempts, error class and time, never the payload, and every replay
+writes one warning log line with the ids and counts.
+
+The commands read and write the database only: run them in the service's container (same image, same `PSO_DB_*` environment). They open
+no network endpoint, and there is no schema change: the existing `pso_outbox` columns are enough.
+
+```bash tech="spring"
+# Spring Boot has no console commands: call the Outbox bean from your own operator code (a test, a one-off job, a protected admin task)
+#   outbox.failed(100)                         -> List<Outbox.FailedEvent>: id, channel, attempts, lastError, createdAt, failedAt
+#   outbox.replayFailed(List.of("<event id>")) -> Outbox.ReplayResult(replayed, skipped)
+#   outbox.replayFailed()                      -> every failed row
+# or switch on the psooutbox actuator endpoint (off by default, see below) and call it:
+curl -H "Authorization: Bearer $TOKEN" https://orders.internal/actuator/psooutbox
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"ids":"<event id>,<event id>"}' https://orders.internal/actuator/psooutbox
+```
+
+```bash tech="dotnet"
+# once, in Program.cs right after `var app = builder.Build();`:
+#   if (await app.RunPsoOutboxCommandAsync(args) is int code) { Environment.ExitCode = code; return; }
+dotnet Billing.dll pso:outbox failed
+dotnet Billing.dll pso:outbox replay --id <event id> --id <event id>
+dotnet Billing.dll pso:outbox replay --all
+```
+
+```bash tech="laravel"
+php artisan pso:outbox-failed
+php artisan pso:outbox-replay <event id> <event id>
+php artisan pso:outbox-replay --all
+```
+
+```bash tech="fastapi"
+python -m pso_fastapi.outbox failed
+python -m pso_fastapi.outbox replay --id <event id> --id <event id>
+python -m pso_fastapi.outbox replay --all
+```
+
+```bash tech="django"
+python manage.py pso_outbox failed
+python manage.py pso_outbox replay --id <event id> --id <event id>
+python manage.py pso_outbox replay --all
+```
+
+A replay of one failed id and one id that was already published prints, in every runtime that has a command:
+
+```text evidence="expected"
+replayed 1 failed outbox event(s): 0b7c4e0e-3c2a-4d4f-9a51-6f1f2b8f1d20
+not replayed (not failed: unknown, pending or already published): 5d1f9a8e-7b44-4c1e-8f0a-2a9c6e3b7f11
+```
+
+The same operation is a library call, for an operator task or a test:
+
+```java tech="spring"
+Outbox.ReplayResult result = outbox.replayFailed(List.of(eventId));   // outbox.replayFailed() replays every failed row
+```
+
+```csharp tech="dotnet"
+var result = await scope.ServiceProvider.GetRequiredService<IPsoOutboxAdmin>().ReplayFailedAsync([eventId]);   // null: every failed row
+```
+
+```php tech="laravel"
+$result = app(\Pso\Laravel\Outbox::class)->replayFailed([$eventId]);   // null: every failed row; ['replayed' => [...], 'skipped' => [...]]
+```
+
+```python tech="fastapi"
+result = await pso.outbox_store().replay_failed([event_id])   # None: every failed row; result.replayed, result.skipped
+```
+
+```python tech="django"
+from pso_django.dispatch import outbox
+
+result = outbox.replay_failed([event_id])   # None: every failed row; result.replayed, result.skipped
+```
+
+On Spring Boot the `psooutbox` actuator endpoint is **off by default**: it exists only after you grant its access, and is reachable over
+HTTP only if you also expose it. Once exposed it sits behind the service's JWT authentication like any other path, so expose it only where
+the callers are operators (for example on a management port that is not published), or keep using the library call:
+
+```yaml title="application.yml of a Spring Boot service (operator environment only)"
+management:
+  endpoint:
+    psooutbox:
+      access: unrestricted
+  endpoints:
+    web:
+      exposure:
+        include: health,psooutbox
+```
+
+The replay is covered by tests in every runtime that has an outbox, against the database their existing outbox tests use (PostgreSQL for
+Spring Boot; SQLite and PostgreSQL for ASP.NET Core; SQLite for Laravel, FastAPI and Django): a failed row is replayed and published once
+with its original id, a replay by id touches only that row, rows that are not failed are refused and left unchanged.
 
 ## What to look at when it misbehaves
 
 | Symptom | Look at | Resolve |
 |---|---|---|
 | events are not published after a commit | `pso_outbox` rows: `published_at` is null and `attempts` is growing | restore the broker; the relay retries with backoff and records the error class in `last_error` |
-| a row has `failed_at` set | the row reached `pso.dispatch.outbox.max-attempts` | inspect the error; fix the cause; it is kept for you, never deleted automatically |
+| a row has `failed_at` set | the row reached `pso.dispatch.outbox.max-attempts` | inspect the error (the `failed` command lists it); fix the cause; then [replay it](#replay-failed-rows). It is never deleted automatically |
 | the same event arrives twice | a crash between the broker acknowledgement and the row update | consumers deduplicate on the event id (at-least-once) |
 | `outbox.publish` throws in your transaction | the event is undeclared, consume-only, violates its schema or is too large | fix the declaration or payload; the transaction rolls back, as intended |
-| the table keeps growing | `retention` removes **published** rows only | pending and failed rows stay until handled |
+| the table keeps growing | `retention` removes **published** rows only | pending rows stay until published; failed rows stay until you replay them (or delete them yourself, knowingly) |
 
 A step-by-step exercise (commit while the broker is down, then restore it) is in [Make an event follow a database commit](/tutorials/transactional-outbox); the decision of whether you need it is [outbox or direct publish?](/decisions/outbox-or-direct-publish).
 

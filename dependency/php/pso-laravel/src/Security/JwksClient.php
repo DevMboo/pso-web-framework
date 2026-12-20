@@ -38,28 +38,41 @@ final class JwksClient
         return $ip === '::' || ($first & 0xfe00) === 0xfc00 || ($first & 0xffc0) === 0xfe80 || ($first & 0xff00) === 0xff00 || ($first === 0x2001 && ord($bin[2]) === 0x0d && ord($bin[3]) === 0xb8);
     }
 
-    /** @return array<string, mixed> */
-    public function fetch(): array
+    /**
+     * The access policy for an outbound identity-provider request (JWKS, token introspection): resolves the URI's host, refuses a blocked
+     * address unless host:port is approved (https only) and returns the CURLOPT_RESOLVE entry that pins the connection to the checked address.
+     *
+     * @param list<string> $privateHosts
+     * @throws \RuntimeException
+     */
+    public static function pin(string $uri, array $privateHosts, string $what, string $approvalVariable): string
     {
-        $u = parse_url($this->cfg->jwksUri);
+        $u = parse_url($uri);
         $host = strtolower((string) ($u['host'] ?? ''));
         $port = (int) ($u['port'] ?? (($u['scheme'] ?? '') === 'https' ? 443 : 80));
-        $approved = ($u['scheme'] ?? '') === 'https' && in_array("{$host}:{$port}", $this->cfg->privateHosts, true);
+        $approved = ($u['scheme'] ?? '') === 'https' && in_array("{$host}:{$port}", $privateHosts, true);
         $addresses = filter_var(trim($host, '[]'), FILTER_VALIDATE_IP) ? [trim($host, '[]')] : array_merge(gethostbynamel($host) ?: [], array_column(@dns_get_record($host, DNS_AAAA) ?: [], 'ipv6'));
         if (!$addresses) {
-            throw new \RuntimeException('the JWKS host does not resolve');
+            throw new \RuntimeException("the {$what} host does not resolve");
         }
         if (!$approved) {
             foreach ($addresses as $a) {
                 if (self::blocked($a)) {
-                    throw new \RuntimeException('the JWKS request was refused: the JWKS host resolves to a private or otherwise blocked address (approve it with PSO_JWT_JWKS_PRIVATE_HOSTS = host:port)');
+                    throw new \RuntimeException("the {$what} request was refused: the {$what} host resolves to a private or otherwise blocked address (approve it with {$approvalVariable} = host:port)");
                 }
             }
         }
+        return "{$host}:{$port}:" . (str_contains($addresses[0], ':') ? "[{$addresses[0]}]" : $addresses[0]);
+    }
+
+    /** @return array<string, mixed> */
+    public function fetch(): array
+    {
+        $resolve = self::pin($this->cfg->jwksUri, $this->cfg->privateHosts, 'JWKS', 'PSO_JWT_JWKS_PRIVATE_HOSTS');
         $ch = curl_init($this->cfg->jwksUri);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 5, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS | CURLPROTO_HTTP,
-            CURLOPT_RESOLVE => ["{$host}:{$port}:" . (str_contains($addresses[0], ':') ? "[{$addresses[0]}]" : $addresses[0])], CURLOPT_HTTPHEADER => ['Accept: application/json'],
+            CURLOPT_RESOLVE => [$resolve], CURLOPT_HTTPHEADER => ['Accept: application/json'],
             CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2, CURLOPT_MAXFILESIZE => 512 * 1024,
         ]);
         if ($this->cfg->caFile !== null) {

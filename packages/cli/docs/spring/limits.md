@@ -2,7 +2,7 @@
 title: Request and upload limits
 description: Declarative body, multipart, header, timeout, rate and concurrency limits and exactly where each one is enforced.
 order: 6
-status: partial
+status: implemented
 keywords: [limits, body size, multipart, upload, rate limit, concurrency, timeout, 413, 429, 503]
 related: [spring/configuration, security/rate-limiting, security/attack-prevention]
 ---

@@ -1,11 +1,18 @@
 ---
 title: Dispatch security and observability
-description: Transport security, secret handling, what is logged, metrics and health, and what observability is not implemented.
+description: Transport security, secret handling, what is logged, metrics, spans and health of Dispatch in every runtime.
 order: 8
-status: partial
+status: implemented
 keywords: [tls, sasl, secrets, observability, metrics, health, logging, correlation id]
 related: [dispatch/providers, dispatch/reliability, dispatch/visualization]
 ---
+> [!STATUS]
+> Transport security, publisher authentication, sanitized errors, counters and OpenTelemetry metrics are implemented. Producer and consumer spans are created in every runtime: the orchestrator (when it exports traces), Spring Boot (`pso-observability-starter`), ASP.NET Core, Laravel, FastAPI and Django, and the trace continues through the broker. Consumer lag and dead-letter depth are listed on [Runtime telemetry](/devops/observability); the health of the running services is `pso dispatch:health` ([Health checks](/devops/health-and-observability)).
+>
+> **Not validated:** trace continuity from a Node publisher to a Java consumer (Node to Node is verified over real Redis, RabbitMQ and Kafka; Java continues any valid envelope `trace`).
+>
+> **By design:** who may publish or consume a channel is the broker's authorization (ACLs, vhost permissions, Redis ACL users); PSO does not model it.
+
 ## Security
 
 - **Secrets never live in files the CLI writes.** Broker URLs and credentials are environment references (`${env:RABBITMQ_URL}` / `${RABBITMQ_URL:}`). `dispatch:inspect`, Studio and the AI context redact them; `dispatch:doctor` masks credentials in any error it prints.
@@ -70,7 +77,7 @@ Implemented:
 - `correlationId` is generated or propagated in the envelope and appears in structured log fields.
 - `pso dispatch:doctor` for a live connection test.
 
-In an orchestrator the dispatch counters and broker health are part of the [runtime telemetry](/devops/observability) (diagnostics endpoint and, with an OTLP endpoint, the `pso.dispatch.*` metrics; Spring services publish the same counters plus `pso.outbox.*` as Micrometer meters). Trace context travels in the envelope's `trace` field: Spring Boot (with `pso-observability-starter`), ASP.NET Core, Laravel, FastAPI and Django create producer and consumer spans and continue the publisher's trace, including through the transactional outbox ([Observability](/devops/observability)). **Not implemented:** Dispatch spans in the Node runtime (it carries a `trace` the application passes to `publish`, and creates no span), consumer lag display in Studio, a `dispatch:health` command, alert rules. Redis exposes lag and pending counts through the adapter (`groupInfo`) for your own diagnostics.
+In an orchestrator the dispatch counters and broker health are part of the [runtime telemetry](/devops/observability) (diagnostics endpoint and, with an OTLP endpoint, the `pso.dispatch.*` metrics; Spring services publish the same counters plus `pso.outbox.*` as Micrometer meters). Trace context travels in the envelope's `trace` field: the Node orchestrator (when it exports traces), Spring Boot (with `pso-observability-starter`), ASP.NET Core, Laravel, FastAPI and Django create producer and consumer spans and continue the publisher's trace; the non-Node runtimes also do it through the transactional outbox ([Observability](/devops/observability)). In the Node runtime the producer span `<channel> publish` is a child of the `trace` passed to `publish` when there is one, else of the handler that publishes, else of the HTTP request being handled; the envelope carries the producer span's `traceparent`. Each attempt gets a `<channel> process` consumer span that records `pso.dispatch.attempt` and `pso.dispatch.outcome` (`ack`, `retry`, `dead_letter`, `dropped`, `requeued`). A failed attempt is marked as an error with the error type only, and payloads and metadata values never become span attributes. Consumer lag is not displayed in Studio ([Runtime telemetry](/devops/observability)); alert rules belong to your monitoring system. `pso dispatch:health` asks the running services for their Dispatch health ([Health checks](/devops/health-and-observability)). Redis exposes lag and pending counts through the adapter (`groupInfo`) for your own diagnostics.
 
 ## What the telemetry says (expected)
 

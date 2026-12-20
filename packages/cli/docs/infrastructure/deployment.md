@@ -7,7 +7,7 @@ keywords: [deploy, release, rollback, bundle, verification, health, production p
 related: [infrastructure/containers, infrastructure/hosts-and-environments, cloud/overview, devops/docker]
 ---
 > [!STATUS]
-> **Implemented and verified** against the local Docker Engine with the reference workspace: a verified release, then a failing release rolled back automatically. The `bundle` target is verified by the CLI tests. **Not done:** deploying to a remote host directly; for that, use the bundle, or the 0.1 cloud engine (`pso release:plan`, `pso release:deploy`).
+> **Implemented and verified** against the local Docker Engine with the reference workspace: a verified release, then a failing release rolled back automatically. The `bundle` target is verified by the CLI tests. A remote Linux host is a deployment target too, over SSH ([remote hosts](/infrastructure/remote-hosts)).
 
 `pso deploy --env <name> --dry-run` shows the plan: infrastructure changes, images to build, the target, prerequisites the operator must satisfy on the target (DNS records, supplied certificates and secrets), and blockers (a drifted file, an unpublished shell, a supplied resource that is missing). Nothing is deployed without `--yes`.
 

@@ -8,8 +8,14 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -171,6 +177,82 @@ public final class Outbox implements SmartLifecycle {
             return 0;
         }
         return jdbc.update("DELETE FROM pso_outbox WHERE published_at IS NOT NULL AND published_at < ?", Timestamp.from(Instant.now().minus(cfg.retention())));
+    }
+
+    /** A row the relay gave up on ({@code failed_at} set), as an operator sees it: never the envelope (it holds the payload). */
+    public record FailedEvent(String id, String channel, int attempts, String lastError, Instant createdAt, Instant failedAt) {
+    }
+
+    /**
+     * What a replay did: {@code replayed} rows are pending again; {@code skipped} are requested ids that were not failed (unknown, still
+     * pending or already published) and were left untouched.
+     */
+    public record ReplayResult(List<String> replayed, List<String> skipped) {
+    }
+
+    /** The rows the relay gave up on, oldest first. */
+    public List<FailedEvent> failed(int limit) {
+        requireEnabled();
+        return jdbc.query("SELECT id, channel, attempts, last_error, created_at, failed_at FROM pso_outbox WHERE failed_at IS NOT NULL AND published_at IS NULL ORDER BY failed_at LIMIT ?",
+            (rs, i) -> new FailedEvent(rs.getString("id"), rs.getString("channel"), rs.getInt("attempts"), rs.getString("last_error"),
+                instant(rs.getTimestamp("created_at")), instant(rs.getTimestamp("failed_at"))), Math.max(1, limit));
+    }
+
+    /** Replays every failed row; see {@link #replayFailed(Collection)}. */
+    public ReplayResult replayFailed() {
+        return replayFailed(null);
+    }
+
+    /**
+     * Makes failed rows pending again ({@code attempts} 0, {@code last_error} and {@code failed_at} cleared, due now), so the relay
+     * publishes them as usual, with their original event id (at least once: consumers deduplicate on it). {@code ids == null} replays
+     * every failed row; otherwise only those ids, and only those that are failed and unpublished: any other id is returned in
+     * {@code skipped} and left untouched. Writes one audit line (ids and counts, never a payload).
+     */
+    public ReplayResult replayFailed(Collection<String> ids) {
+        requireEnabled();
+        List<String> requested = ids == null ? null : List.copyOf(new LinkedHashSet<>(ids));
+        List<String> found = tx.execute(status -> {
+            List<String> f = new ArrayList<>();
+            if (requested == null) {
+                f.addAll(jdbc.queryForList("SELECT id FROM pso_outbox WHERE failed_at IS NOT NULL AND published_at IS NULL FOR UPDATE", String.class));
+            } else {
+                for (int i = 0; i < requested.size(); i += 500) {
+                    List<String> chunk = requested.subList(i, Math.min(requested.size(), i + 500));
+                    f.addAll(jdbc.queryForList("SELECT id FROM pso_outbox WHERE failed_at IS NOT NULL AND published_at IS NULL AND id IN ("
+                        + String.join(",", Collections.nCopies(chunk.size(), "?")) + ") FOR UPDATE", String.class, chunk.toArray()));
+                }
+            }
+            Timestamp now = Timestamp.from(Instant.now());
+            for (int i = 0; i < f.size(); i += 500) {
+                List<String> chunk = f.subList(i, Math.min(f.size(), i + 500));
+                List<Object> args = new ArrayList<>(List.of(now));
+                args.addAll(chunk);
+                jdbc.update("UPDATE pso_outbox SET attempts = 0, last_error = NULL, failed_at = NULL, next_attempt_at = ? WHERE failed_at IS NOT NULL AND published_at IS NULL AND id IN ("
+                    + String.join(",", Collections.nCopies(chunk.size(), "?")) + ")", args.toArray());
+            }
+            return f;
+        });
+        List<String> replayed = new ArrayList<>(found == null ? List.of() : found);
+        Collections.sort(replayed);
+        List<String> skipped = new ArrayList<>();
+        if (requested != null) {
+            Set<String> done = new HashSet<>(replayed);
+            requested.stream().filter(id -> !done.contains(id)).sorted().forEach(skipped::add);
+        }
+        LOG.warn("outbox events replayed by an operator: count={} replayed={} skipped={} scope={}", replayed.size(), replayed, skipped,
+            requested == null ? "all failed" : "ids");
+        return new ReplayResult(List.copyOf(replayed), List.copyOf(skipped));
+    }
+
+    private void requireEnabled() {
+        if (runtime == null) {
+            throw new DispatchException("PSO_DISPATCH_DISABLED", "the outbox is not active: dispatch is disabled (pso.dispatch.enabled=false)");
+        }
+    }
+
+    private static Instant instant(Timestamp t) {
+        return t == null ? null : t.toInstant();
     }
 
     public long relayed() { return relayed.get(); }

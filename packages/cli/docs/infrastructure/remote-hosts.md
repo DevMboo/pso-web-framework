@@ -7,7 +7,9 @@ keywords: [remote host, ssh, deploy, linux, docker, rollback, host key, credenti
 related: [infrastructure/deployment, infrastructure/security-and-certificates, cloud/connect-a-server, infrastructure/troubleshooting]
 ---
 > [!STATUS]
-> **Implemented and verified** against an isolated, disposable Linux host reached over SSH (a Docker-in-Docker container with sshd, key-only login, an unprivileged deploy user): registration with a pinned host key, inspection, prerequisite checks with the operator's own certificates and secret files, a verified deployment, status and logs from the host, an automatic rollback of a failing release, an explicit rollback, the deployment lock, and the same operations from Studio. **Not done:** a deployment to a real production server (by design during framework development); installing Docker or opening firewall ports (PSO never does that).
+> **Implemented and verified** against an isolated, disposable Linux host reached over SSH (a Docker-in-Docker container with sshd, key-only login, an unprivileged deploy user): registration with a pinned host key, inspection, prerequisite checks with the operator's own certificates and secret files, a verified deployment, status and logs from the host, an automatic rollback of a failing release, an explicit rollback, the deployment lock, and the same operations from Studio. **Not validated:** a deployment to a real production server.
+>
+> **By design:** PSO never installs Docker or opens firewall ports on the host.
 
 An environment whose `deploy.target` is `ssh` is deployed to a Linux host that PSO reaches over SSH. Nothing about the host is provider-specific: any machine with Docker Engine, Compose v2 and an SSH server works.
 

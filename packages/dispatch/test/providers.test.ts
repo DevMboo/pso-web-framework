@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { DispatchRuntime, DEFAULT_SETTINGS, EventRegistry, createEnvelope, parseEnvelope, type DispatchAdapter, type DispatchConfig, type DispatchError } from "../src/index.ts";
+import { DispatchRuntime, DEFAULT_SETTINGS, EventRegistry, createEnvelope, parseEnvelope, type DispatchAdapter, type DispatchConfig, type DispatchError, type DispatchSpan, type DispatchTracer } from "../src/index.ts";
 import { RedisStreamsAdapter, RedisIdempotencyStore, connectRedis } from "../src/redis.ts";
 import { RabbitMqAdapter } from "../src/rabbitmq.ts";
 import { KafkaAdapter } from "../src/kafka.ts";
@@ -52,11 +52,11 @@ function adapterFor(p: Provider, tweak: { minIdleMs?: number } = {}): DispatchAd
 
 const settings = (o: Partial<typeof DEFAULT_SETTINGS> = {}) => ({ source: "svc-service", ...DEFAULT_SETTINGS, retry: { enabled: true, maxAttempts: 3, initialDelayMs: 20, maxDelayMs: 50, multiplier: 2 }, shutdownTimeoutMs: 5000, ...o });
 
-async function rt(p: Provider, channel: string, o: { group?: string; settings?: ReturnType<typeof settings>; adapter?: DispatchAdapter; idempotency?: ConstructorParameters<typeof DispatchRuntime>[0]["idempotency"] } = {}) {
+async function rt(p: Provider, channel: string, o: { group?: string; settings?: ReturnType<typeof settings>; adapter?: DispatchAdapter; idempotency?: ConstructorParameters<typeof DispatchRuntime>[0]["idempotency"]; tracer?: DispatchTracer } = {}) {
   const registry = new EventRegistry();
   registry.add({ name: "t.event", version: 1, channel, key: "k", schema: { type: "object", required: ["n"], properties: { n: { type: "integer" }, k: { type: "string" } } } });
   const adapter = o.adapter ?? adapterFor(p);
-  const runtime = new DispatchRuntime({ settings: o.settings ?? settings(), adapter, registry, ...(o.idempotency ? { idempotency: o.idempotency } : {}) });
+  const runtime = new DispatchRuntime({ settings: o.settings ?? settings(), adapter, registry, ...(o.idempotency ? { idempotency: o.idempotency } : {}), ...(o.tracer ? { tracer: o.tracer } : {}) });
   return { runtime, adapter };
 }
 const group = () => `g-${rnd()}`;
@@ -75,6 +75,26 @@ for (const p of PROVIDERS) {
     assert.deepEqual(got[0], { n: 7, attempt: 1 });
     await until(() => runtime.metrics().consumed === 1);
     await runtime.stop();
+  });
+
+  test(`[${p}] trace continuity over the broker: the consumer span of another runtime instance is a child of the publisher's producer span`, { skip, timeout: 90_000 }, async () => {
+    const ch = `ch-${rnd()}`, g = group();
+    const pubSpans: DispatchSpan[] = [], conSpans: DispatchSpan[] = [];
+    const request = { traceparent: `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`, tracestate: "pso=test" };
+    const publisher = await rt(p, ch, { tracer: { current: () => request, export: (s) => { pubSpans.push(s); } } });
+    const consumer = await rt(p, ch, { tracer: { export: (s) => { conSpans.push(s); } } });
+    const seen: string[] = [];
+    consumer.runtime.registerFunction("t.event", (_p, c) => { seen.push(JSON.stringify(c.envelope.trace)); }, { group: g });
+    await consumer.runtime.start(); await publisher.runtime.start();
+    if (p === "kafka") await sleep(3000); // let the consumer group join before the message arrives
+    await publisher.runtime.publish("t.event", { n: 1, k: "a" });
+    await until(() => conSpans.length === 1);
+    const [prod, con] = [pubSpans[0]!, conSpans[0]!];
+    assert.equal(prod.parentSpanId, request.traceparent.slice(36, 52));
+    assert.deepEqual([con.name, con.kind, con.traceId, con.parentSpanId, con.remoteParent], [`${ch} process`, "consumer", prod.traceId, prod.spanId, true]);
+    assert.deepEqual(JSON.parse(seen[0]!), { traceparent: `00-${prod.traceId}-${prod.spanId}-01`, tracestate: "pso=test" }, "the envelope crossed the broker with the producer span and the tracestate");
+    assert.equal(con.attributes["messaging.consumer.group.name"], g);
+    await publisher.runtime.stop(); await consumer.runtime.stop();
   });
 
   test(`[${p}] retry: a handler that fails twice is retried and then succeeds; nothing is dead-lettered`, { skip, timeout: 90_000 }, async () => {

@@ -2,7 +2,7 @@
 title: Storage
 description: PSO Storage for Spring Boot services - one API over the local filesystem, Amazon S3 and Azure Blob Storage, with opaque identifiers, ownership, upload validation, safe downloads and audit events.
 order: 8
-status: stable
+status: implemented
 keywords: [storage, file, upload, download, s3, azure blob, local filesystem, PsoStorageService, StorageAccess, ContentScanner, signed url, pso.storage, storage:enable, make:files, multipart]
 related: [orchestrator/file-uploads, spring/configuration, spring/limits, security/attack-prevention, reference/error-standard, spring/overview]
 ---

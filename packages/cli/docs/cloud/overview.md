@@ -7,7 +7,13 @@ keywords: [cloud, ecosystem, deployment, operations, ssh, agent, blue-green, stu
 related: [cloud/systemd-runtime, cloud/release-signing, cloud/deploy-to-a-vps, cloud/workloads-and-rollback-safety, cloud/external-validation, cloud/connect-a-server, cloud/deploy-a-release, cloud/credentials-and-security, devops/build-and-deploy, devops/studio]
 ---
 > [!STATUS]
-> Cloud Lifecycle and Operations (CLO) is **implemented and exercised against a disposable Linux server** (a container reached over real SSH) from this repository. It has **not** been validated on an external cloud environment. Treat that as the next acceptance step, not as a finished fact.
+> Cloud Lifecycle and Operations (CLO) is implemented and exercised against disposable Linux servers (containers with systemd, reached over real SSH) by the test suites.
+>
+> **Not implemented:** connection providers other than **SSH to a Linux server** (AWS, Azure, Google Cloud, Kubernetes). The provider interface is where they would attach; no other provider exists.
+>
+> **Not validated:** beyond [one external cloud virtual machine](/cloud/external-validation) (Ubuntu 24.04, 2026-11-15), where public HTTPS through the provider's network filtering was not reachable from the owner's network. The macOS Keychain provider is written but has not been run on macOS.
+>
+> **By design:** PSO provisions no cloud resources and spends no money; DNS, public TLS certificates and the firewall stay with your provider.
 
 **PSO Web is a declarative, cloud-oriented ecosystem framework** designed to simplify the entire lifecycle of distributed web applications. It provides one structural foundation for development, integration, security, infrastructure, deployment and operations, so independent teams can work autonomously while the architecture stays consistent. *Build independently. Integrate seamlessly. Operate securely.*
 
@@ -56,7 +62,6 @@ Also implemented since: the **systemd** runtime ([systemd runtime](/cloud/system
 - The macOS Keychain provider is written but has **not been run** on macOS. The Windows Credential Manager, the Linux Secret Service (a real gnome-keyring in a container) and the encrypted file were exercised.
 - The Java dependency scan needs OSV-Scanner on the server or build host and network access to the OSV database; it was exercised with the real OSV-Scanner 2.2.4 against the live database (a known-vulnerable Log4j is blocked, a patched one passes). Without the tool or the network the result is `unavailable`, never a pass.
 - The external validation was performed once, by the project owner, on one cloud virtual machine; public HTTPS access through the provider's firewall was not verified: see the [external validation guide](/cloud/external-validation).
-- Frontends (FEI and MEI) are deployed as static resources of the same engine: see [native frontend deployment](/frontend/native-deployment).
 - Zero downtime is an objective with stated conditions, not a guarantee: see [Deploy a release](/cloud/deploy-a-release).
 
 ## What can go wrong

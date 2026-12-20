@@ -2,7 +2,7 @@
 title: Checking Dispatch and what its errors mean
 description: How to prove a broker is reachable, lock event contracts, and read the errors Dispatch gives for Redis Streams, RabbitMQ and Kafka - each one reproduced on a real workspace and real brokers.
 order: 12
-status: stable
+status: implemented
 keywords: [dispatch, dispatch:doctor, dispatch:validate, dispatch:lock, redis, rabbitmq, kafka, PSO_DISPATCH_004, PSO_DISPATCH_007, PSO_DISPATCH_SCHEMA_CHANGED, contract lock]
 related: [dispatch/overview, dispatch/providers, dispatch/installation, dispatch/reliability, dispatch/walkthrough, dispatch/contracts]
 ---

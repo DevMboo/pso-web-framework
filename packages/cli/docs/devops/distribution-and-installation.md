@@ -2,12 +2,16 @@
 title: Signed packages and installation lifecycle
 description: Build a signed (optionally encrypted) .psopkg, compile the Windows installer, install, check integrity, repair, update, roll back and uninstall, and produce npm and Maven release evidence - with the real output of each step and the limits that remain.
 order: 9
-status: partial
+status: implemented
 keywords: [recipient, dpapi, bootstrap, psopkg, dist, setup, integrity, repair, uninstall, update, rollback, signing, ed25519, aes-256-gcm, installer, sbom, provenance, release]
 related: [devops/build-and-deploy, devops/ci-cd, security/service-identity, devops/cloud-descriptors, getting-started/installation]
 ---
 > [!STATUS]
-> Implemented and tested on disposable installation roots: the `.psopkg` format, `setup`, `integrity`, `repair`, `update` (with rollback) and `uninstall`; the Windows installer **builds** with Inno Setup 7, installs an encrypted package for a developer who created their own recipient key, repairs, updates and rolls back correctly. Not verified: a **signed** installer (it is not code-signed), SmartScreen, other Windows versions and corporate application-control policies. Release scripts for npm and Maven prepare checksums, SBOM, licence inventory and signatures with a key you supply; **nothing is published**, and there is no GPG or Authenticode signing.
+> Implemented and tested on disposable installation roots: the `.psopkg` format, `setup`, `integrity`, `repair`, `update` (with rollback) and `uninstall`; the Windows installer **builds** with Inno Setup 7, installs an encrypted package for a developer who created their own recipient key, repairs, updates and rolls back. Release scripts for npm and Maven prepare checksums, SBOM, licence inventory and signatures with a key you supply.
+>
+> **Distribution:** nothing is published to npm or Maven Central; the installer is not code-signed (no GPG or Authenticode signing).
+>
+> **Not validated:** SmartScreen, other Windows versions and corporate application-control policies.
 
 Output labelled *verified* below was captured from a real run on an isolated temporary installation root; ids, sizes and times belong to that run.
 

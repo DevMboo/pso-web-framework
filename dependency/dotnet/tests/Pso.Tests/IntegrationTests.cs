@@ -263,4 +263,119 @@ public sealed class IntegrationTests : IAsyncLifetime
             Assert.Equal(DateTimeKind.Utc, ((DateTime)conv.ConvertFromProvider(stored)!).Kind);
         }
     }
+
+    // ---- replaying rows the relay gave up on ---------------------------------------------------------------------------------------
+
+    /// <summary>Stores an event through IPsoOutbox in the state the relay leaves it in (failed, or pending in backoff), in ONE SaveChanges, so the running relay never sees it earlier.</summary>
+    private async Task<string> StoreAsync(string name, bool failed = false, bool backoff = false)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CatalogDb>();
+        var id = scope.ServiceProvider.GetRequiredService<IPsoOutbox>().Add("catalog.product-created", new { productId = Guid.NewGuid().ToString(), name, price = "1.00" });
+        var row = db.ChangeTracker.Entries<OutboxMessage>().Single(e => e.Entity.Id == id).Entity;
+        if (failed) { row.Attempts = 20; row.LastError = "BrokerUnreachableException"; row.FailedAt = DateTime.UtcNow; }
+        if (backoff) { row.Attempts = 3; row.LastError = "BrokerUnreachableException"; row.NextAttemptAt = DateTime.UtcNow.AddHours(1); }
+        await db.SaveChangesAsync();
+        return id;
+    }
+
+    private Dictionary<string, (string Envelope, int Attempts, string? LastError, DateTime? PublishedAt, DateTime? FailedAt, DateTime CreatedAt, DateTime NextAttemptAt)> Rows()
+    {
+        using var scope = _app.Services.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<CatalogDb>().Set<OutboxMessage>().AsNoTracking().ToList()
+            .ToDictionary(r => r.Id, r => (r.Envelope, r.Attempts, r.LastError, r.PublishedAt, r.FailedAt, r.CreatedAt, r.NextAttemptAt));
+    }
+
+    private async Task<bool> PublishedAsync(string id)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (Rows()[id].PublishedAt is not null) return true;
+            await Task.Delay(50);
+        }
+        return false;
+    }
+
+    private MemoryAdapter Broker => (MemoryAdapter)_app.Services.GetRequiredService<DispatchRuntime>().Adapter;
+
+    private int SentCount(string id) => Broker.Published.Count(p => Envelope.Parse(p.Body).Id == id);
+
+    /// <summary>A failed row, one published by the relay and one pending in backoff.</summary>
+    private async Task<(string[] Failed, string Published, string Pending)> FailedRowsAsync(int n)
+    {
+        var failed = new string[n];
+        for (var i = 0; i < n; i++) failed[i] = await StoreAsync($"failed {i}", failed: true);
+        var published = await StoreAsync("published");
+        Assert.True(await PublishedAsync(published));
+        var pending = await StoreAsync("pending", backoff: true);
+        return (failed, published, pending);
+    }
+
+    [Fact]
+    public async Task AFailedOutboxRowIsReplayedAndPublishedOnceWithItsOriginalId()
+    {
+        var (failed, _, pending) = await FailedRowsAsync(1);
+        using var scope = _app.Services.CreateScope();
+        var admin = scope.ServiceProvider.GetRequiredService<IPsoOutboxAdmin>();
+        var listed = await admin.FailedAsync();
+        Assert.Equal([(failed[0], 20, (string?)"BrokerUnreachableException")], listed.Select(r => (r.Id, r.Attempts, r.LastError)));
+        await Task.Delay(1500); // two relay polls: a failed row is never retried silently
+        Assert.Equal(0, SentCount(failed[0]));
+        var before = Rows();
+        var result = await admin.ReplayFailedAsync();
+        Assert.Equal(failed, result.Replayed);
+        Assert.Empty(result.Skipped);
+        Assert.True(await PublishedAsync(failed[0]), "the relay publishes the replayed row");
+        var after = Rows();
+        Assert.Equal((before[failed[0]].Envelope, before[failed[0]].CreatedAt), (after[failed[0]].Envelope, after[failed[0]].CreatedAt));
+        Assert.Equal((0, (string?)null, (DateTime?)null), (after[failed[0]].Attempts, after[failed[0]].LastError, after[failed[0]].FailedAt));
+        foreach (var id in before.Keys.Where(k => k != failed[0])) Assert.Equal(before[id], after[id]);
+        await Task.Delay(1500);
+        Assert.Equal(1, SentCount(failed[0]));
+        Assert.Equal(0, SentCount(pending));
+        Assert.Empty(await admin.FailedAsync());
+    }
+
+    [Fact]
+    public async Task ReplayByIdTouchesOnlyThatRowAndRefusesRowsThatAreNotFailed()
+    {
+        var (failed, published, pending) = await FailedRowsAsync(2);
+        using var scope = _app.Services.CreateScope();
+        var admin = scope.ServiceProvider.GetRequiredService<IPsoOutboxAdmin>();
+        var before = Rows();
+        var result = await admin.ReplayFailedAsync([failed[1], published, pending, "no-such-id"]);
+        Assert.Equal([failed[1]], result.Replayed);
+        Assert.Equal(new[] { published, pending, "no-such-id" }.Order(StringComparer.Ordinal), result.Skipped);
+        Assert.True(await PublishedAsync(failed[1]));
+        var after = Rows();
+        foreach (var id in before.Keys.Where(k => k != failed[1])) Assert.Equal(before[id], after[id]);
+        Assert.Empty((await admin.ReplayFailedAsync([published])).Replayed);
+        Assert.Equal(after, Rows());
+        Assert.Equal(1, SentCount(published));
+    }
+
+    [Fact]
+    public async Task TheOutboxCommandListsAndReplaysWithoutPrintingPayloads()
+    {
+        var (failed, published, _) = await FailedRowsAsync(2);
+        Assert.Null(await _app.RunPsoOutboxCommandAsync([]));
+        Assert.Null(await _app.RunPsoOutboxCommandAsync(["--urls", "http://+:8080"]));
+        var o = new StringWriter();
+        Assert.Equal(0, await _app.RunPsoOutboxCommandAsync(["pso:outbox", "failed"], o));
+        Assert.Contains(failed[0], o.ToString());
+        Assert.Contains("2 failed outbox event(s)", o.ToString());
+        Assert.DoesNotContain("failed 0", o.ToString()); // ids, never payloads
+        Assert.Equal(2, await _app.RunPsoOutboxCommandAsync(["pso:outbox", "replay"], new StringWriter()));
+        Assert.Equal(2, await _app.RunPsoOutboxCommandAsync(["pso:outbox", "replay", "--all", "--id", failed[0]], new StringWriter()));
+        Assert.Equal(2, Rows().Values.Count(r => r.FailedAt is not null));
+        o = new StringWriter();
+        Assert.Equal(1, await _app.RunPsoOutboxCommandAsync(["pso:outbox", "replay", "--id", failed[0], "--id", published], o));
+        Assert.Contains($"replayed 1 failed outbox event(s): {failed[0]}", o.ToString());
+        Assert.Contains(published, o.ToString());
+        o = new StringWriter();
+        Assert.Equal(0, await _app.RunPsoOutboxCommandAsync(["pso:outbox", "replay", "--all"], o));
+        Assert.Contains($"replayed 1 failed outbox event(s): {failed[1]}", o.ToString());
+        Assert.True(await PublishedAsync(failed[0]) && await PublishedAsync(failed[1]));
+    }
 }

@@ -1,18 +1,22 @@
 ---
 title: TLS and mTLS
-description: Which transport-security features PSO has - outbound TLS and mutual TLS from the orchestrator and from Spring services - which it does not (TLS termination), and what to put in front of the orchestrator today.
+description: The transport-security features PSO has - TLS on the orchestrator's own listener, outbound TLS and mutual TLS from the orchestrator and from Spring services - and where TLS starts and ends.
 order: 5
-status: partial
+status: implemented
 keywords: [tls, mtls, https, certificates, reverse proxy, termination, trust store]
 related: [security/service-identity, security/secure-routing, devops/docker, spring/http-client]
 ---
 > [!STATUS]
-> **Outbound** TLS and mutual TLS (the orchestrator to its upstreams, and Spring services calling other services with `PsoHttpClient`) are implemented and tested with real TLS servers; the full guide is [Service identity and mTLS](/security/service-identity). **Inbound** TLS termination is **not** implemented in the orchestrator: there are no TLS options on its listener and no certificate management commands.
+> Inbound TLS on the orchestrator's own listener (with optional client certificates), outbound TLS and mutual TLS from the orchestrator and from Spring services, and TLS between the containers of an environment are implemented and tested with real TLS servers (`packages/cli/test/inbound-tls.test.ts`, `packages/cli/test/mtls.test.ts`).
+>
+> **By design:** PSO makes no end-to-end encryption claim: whoever terminates TLS sees the plaintext.
 
 ## What exists
 
 | Capability | Where | Guide |
 |---|---|---|
+| TLS on the orchestrator's own listener: `PSO_HTTP_TLS_CERT_FILE` and `PSO_HTTP_TLS_KEY_FILE` (PEM, set together), and `PSO_HTTP_TLS_CLIENT_CA_FILE` to require a client certificate issued by that authority (mutual TLS). A certificate without its key, or an unreadable file, stops start-up; there is no silent fallback to HTTP | orchestrator listener (since 0.2.0) | [Security and certificates](/infrastructure/security-and-certificates) |
+| TLS and mutual TLS **into** Spring and native services of an environment (`server.ssl.*`, `"mtls": true`) | the infrastructure engine | [Security and certificates](/infrastructure/security-and-certificates) |
 | verified TLS to an upstream, optional client certificate (mutual TLS), per-upstream CA, host-name pin, rotation by file change, audience-bound token forwarding | orchestrator (`http.upstreams.<name>`) | [Service identity](/security/service-identity) |
 | the same for outbound calls, with trust and key stores | Spring (`pso.http.client.services.<name>.tls`) | [Spring HTTP client](/spring/http-client) |
 | refusal of plain-http JWKS URLs (loopback excepted) | the JWT guard | [Authentication](/security/authentication) |
@@ -23,20 +27,18 @@ related: [security/service-identity, security/secure-routing, devops/docker, spr
 
 Certificate-chain and host-name verification cannot be disabled; there is no "insecure" option.
 
-## What does not exist
+## Certificates
 
-- TLS on the **orchestrator's own listener**. It speaks HTTP.
-- Certificate issuance, renewal or distribution commands.
-- TLS configuration for the **inbound** side of Spring services beyond what Spring Boot itself offers (`server.ssl.*`), which PSO neither wraps nor generates.
+For the environments it creates, the infrastructure engine issues an authority and one certificate per service, renews them and distributes them to the containers ([Security and certificates](/infrastructure/security-and-certificates)). Outside an environment, `pso tls:init --dev` writes development certificates and `pso tls:check` checks certificates you supply. Production certificates come from your own authority.
 
-## What to do today for inbound traffic
+## Inbound traffic
 
-Terminate TLS in front of the orchestrator with a reverse proxy or your platform's load balancer, forward to `127.0.0.1:3000` or a private address, and enforce HTTPS redirects there.
+Two layouts work. The usual one terminates public TLS at a reverse proxy, the generated edge or your platform's load balancer, which enforces HTTPS redirects, and keeps the hop behind it encrypted with the orchestrator's own TLS listener. Where the proxy and the orchestrator share a host, the hop may also be plain HTTP to `127.0.0.1:3000`.
 
 ```architecture title="Where TLS starts and ends"
 client (client)
   load balancer / reverse proxy (proxy) # HTTPS |
-    orchestrator (orchestrator) # HTTP, private network |
+    orchestrator (orchestrator) # TLS (PSO_HTTP_TLS_*), private network |
       services (service) # TLS or mTLS |
 ```
 

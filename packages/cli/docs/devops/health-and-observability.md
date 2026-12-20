@@ -2,10 +2,13 @@
 title: Health checks and observability
 description: Health endpoints, logs and correlation ids in one place, with what each runtime exposes, what a probe returns, and where the deeper guides are.
 order: 6
-status: partial
+status: implemented
 keywords: [health, readiness, liveness, logs, correlation id, observability, opentelemetry, probes]
 related: [orchestrator/request-lifecycle, devops/development-environment, devops/logging, devops/observability]
 ---
+> [!STATUS]
+> Health endpoints, readiness with required dependencies, the Dispatch health of running services, structured logs and metrics are implemented and verified. OpenTelemetry logs, consumer lag and dead-letter depth are listed on [Runtime telemetry](/devops/observability).
+
 ## Health
 
 | Service | Endpoints |
@@ -57,9 +60,33 @@ A client-supplied `x-correlation-id` is **accepted when it is well-formed** (8 t
 
 The orchestrator has request and upstream metrics, W3C trace propagation and an opt-in OpenTelemetry export (OTLP over protobuf by default, or JSON) with the official SDK; Spring services get the same through `pso-observability-starter`, which is off unless an OTLP endpoint is configured. Studio shows what was measured and says "not instrumented" or "unavailable" instead of showing zeros. See [Runtime telemetry](/devops/observability). Dispatch keeps in-process counters and adapter health ([Dispatch observability](/dispatch/security-and-observability)).
 
-## Not implemented
+## Dispatch health of the running services
 
-OTLP logs export and sampling policies beyond the sampling probability setting; consumer lag and dead-letter depth are not exported. `pso dispatch:health` is not implemented (exit code 2); use `pso dispatch:doctor`.
+`pso dispatch:doctor` validates the configuration and connects to each broker **from your machine**. `pso dispatch:health` asks the **running services** instead: is your adapter connected, and what have you published, consumed, retried and dead-lettered? Each runtime answers on an endpoint it already serves:
+
+| Runtime | State from | Counters from |
+|---|---|---|
+| orchestrator | `GET /health/ready` (`checks.dispatch`) | `GET /_pso/telemetry`, with the service's own `PSO_DIAGNOSTICS_TOKEN` in the environment |
+| Spring Boot | `GET /actuator/health/dispatch` (the `dispatch` health component) | not over HTTP: Micrometer meters `pso.dispatch.*`, exported through OpenTelemetry |
+| ASP.NET Core, FastAPI, Django | `GET /health/ready` (`checks.dispatch`) | `GET /metrics` (`pso_dispatch_*_total`) |
+| Laravel | not over HTTP: the web process holds no broker connection, the dispatch worker does | - |
+
+```text evidence="expected"
+$ pso dispatch:health
+UP           gateway (node, redis): redis: PONG
+             counters: set PSO_DIAGNOSTICS_TOKEN (the service's own) to read the counters from /_pso/telemetry
+DOWN         orders (spring-boot, redis): the adapter reports the broker unreachable
+             counters: Spring exports the counters as Micrometer meters (pso.dispatch.*) through OpenTelemetry, not over HTTP
+UNREACHABLE  billing (fastapi, redis): no answer on 127.0.0.1:8083/health/ready (ECONNREFUSED); is the service running?
+
+Consumer lag and dead-letter depth are not reported: the runtimes do not export them.
+```
+
+The exit code is `1` when a service is `DOWN` or unreachable, `0` otherwise. `NOT-EXPOSED` (a Spring service whose starter predates the `dispatch` component, or `management.health.dispatch.enabled=false`; a Laravel service) and `DISABLED` are reported, never counted as healthy or failed. A value a service does not report is shown as `-`, never as `0`. The command reads services on this machine, at the addresses `pso services:health` uses.
+
+In Spring the `dispatch` component is part of `/actuator/health`, like the dispatch check of the other runtimes' readiness: a service whose broker is unreachable reports `DOWN`. Switch it off with `management.health.dispatch.enabled=false`.
+
+OTLP logs export, sampling policies beyond the sampling probability setting, consumer lag and dead-letter depth: see [Runtime telemetry](/devops/observability).
 
 ## A minimal production setup
 

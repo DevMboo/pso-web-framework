@@ -86,6 +86,146 @@ final class PsoSettings
         return $u['scheme'] === 'https' || ($u['scheme'] === 'http' && $loopback) ? null : 'must use https (plain http is accepted only for loopback in development)';
     }
 
+    private static function loopback(string $host): bool
+    {
+        $h = strtolower(trim($host, '[]'));
+        return $h === 'localhost' || $h === '::1' || (filter_var($h, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false && str_starts_with($h, '127.'));
+    }
+
+    /**
+     * The rule for PSO_JWT_INTROSPECTION_URI: absolute, https (plain http only for a loopback host outside production), no credentials, and a
+     * literal private/link-local/metadata address only when its host:port is approved in PSO_JWT_INTROSPECTION_PRIVATE_HOSTS.
+     *
+     * @param list<string> $privateHosts
+     */
+    public static function introspectionUriProblem(string $raw, bool $production, array $privateHosts = []): ?string
+    {
+        $u = parse_url($raw);
+        if ($u === false || !isset($u['scheme'], $u['host']) || $u['host'] === '') {
+            return 'must be an absolute URL';
+        }
+        if (isset($u['user']) || isset($u['pass'])) {
+            return 'credentials in the URL are not allowed';
+        }
+        $scheme = strtolower($u['scheme']);
+        $host = strtolower($u['host']);
+        if ($scheme !== 'https' && !($scheme === 'http' && self::loopback($host) && !$production)) {
+            return 'must use https (plain http is accepted only for a loopback host outside production)';
+        }
+        $ip = trim($host, '[]');
+        $port = (int) ($u['port'] ?? ($scheme === 'https' ? 443 : 80));
+        if (filter_var($ip, FILTER_VALIDATE_IP) !== false && \Pso\Security\JwksClient::blocked($ip) && !($scheme === 'https' && in_array("{$host}:{$port}", $privateHosts, true))) {
+            return 'is a private, link-local or otherwise blocked address (approve it with PSO_JWT_INTROSPECTION_PRIVATE_HOSTS = host:port)';
+        }
+        return null;
+    }
+
+    /** @param list<string> $p */
+    private static function integer(string $variable, string $raw, int $default, int $min, int $max, array &$p): int
+    {
+        if ($raw === '') {
+            return $default;
+        }
+        if (preg_match('/^\d{1,9}$/D', trim($raw)) !== 1 || (int) trim($raw) < $min || (int) trim($raw) > $max) {
+            $p[] = "{$variable} must be an integer between {$min} and {$max}";
+            return $default;
+        }
+        return (int) trim($raw);
+    }
+
+    /**
+     * PSO_JWT_REVOCATION_* and PSO_JWT_INTROSPECTION_*: messages name the variable, never a secret value.
+     *
+     * @param array<string, mixed> $e
+     * @param list<string> $p
+     * @return array{0: ?string, 1: int, 2: ?IntrospectionSettings}
+     */
+    private static function tokenChecks(array $e, bool $production, bool $jwtConfigured, array &$p): array
+    {
+        $get = fn (string $k): string => isset($e[$k]) && (string) $e[$k] !== '' ? (string) $e[$k] : '';
+        $revocationFile = $get('PSO_JWT_REVOCATION_FILE') !== '' ? $get('PSO_JWT_REVOCATION_FILE') : null;
+        $reload = self::integer('PSO_JWT_REVOCATION_RELOAD_SECONDS', $get('PSO_JWT_REVOCATION_RELOAD_SECONDS'), 5, 1, 300, $p);
+        if ($revocationFile === null && $get('PSO_JWT_REVOCATION_RELOAD_SECONDS') !== '') {
+            $p[] = 'PSO_JWT_REVOCATION_RELOAD_SECONDS has no effect without PSO_JWT_REVOCATION_FILE';
+        }
+        if ($revocationFile !== null) {
+            if (!$jwtConfigured) {
+                $p[] = 'PSO_JWT_REVOCATION_FILE requires JWT validation (PSO_JWT_ISSUER, PSO_JWT_AUDIENCE, PSO_JWT_JWKS_URI)';
+            }
+            try {
+                \Pso\Security\RevocationList::parseFile($revocationFile);
+            } catch (\InvalidArgumentException $x) {
+                $p[] = "PSO_JWT_REVOCATION_FILE: {$x->getMessage()}";
+            }
+        }
+
+        $uri = $get('PSO_JWT_INTROSPECTION_URI');
+        $others = ['PSO_JWT_INTROSPECTION_CLIENT_ID', 'PSO_JWT_INTROSPECTION_CLIENT_SECRET', 'PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE', 'PSO_JWT_INTROSPECTION_TIMEOUT_MS',
+            'PSO_JWT_INTROSPECTION_CACHE_TTL_SECONDS', 'PSO_JWT_INTROSPECTION_NEGATIVE_CACHE_TTL_SECONDS', 'PSO_JWT_INTROSPECTION_CACHE_MAX_ENTRIES',
+            'PSO_JWT_INTROSPECTION_ON_FAILURE', 'PSO_JWT_INTROSPECTION_CA_FILE', 'PSO_JWT_INTROSPECTION_PRIVATE_HOSTS'];
+        if ($uri === '') {
+            foreach ($others as $k) {
+                if ($get($k) !== '') {
+                    $p[] = "{$k} has no effect without PSO_JWT_INTROSPECTION_URI";
+                }
+            }
+            return [$revocationFile, $reload, null];
+        }
+        $n = count($p);
+        if (!$jwtConfigured) {
+            $p[] = 'PSO_JWT_INTROSPECTION_URI requires JWT validation (PSO_JWT_ISSUER, PSO_JWT_AUDIENCE, PSO_JWT_JWKS_URI)';
+        }
+        $privateHosts = array_map('strtolower', self::list($get('PSO_JWT_INTROSPECTION_PRIVATE_HOSTS')));
+        foreach ($privateHosts as $h) {
+            if (preg_match('/^(\[[0-9a-f:]+\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?):\d{1,5}$/D', $h) !== 1) {
+                $p[] = "PSO_JWT_INTROSPECTION_PRIVATE_HOSTS: \"{$h}\" is not host:port (the port is required; no wildcards, schemes or paths)";
+            }
+        }
+        if (($why = self::introspectionUriProblem($uri, $production, $privateHosts)) !== null) {
+            $p[] = "PSO_JWT_INTROSPECTION_URI: {$why}";
+        }
+        $clientId = $get('PSO_JWT_INTROSPECTION_CLIENT_ID');
+        if ($clientId === '') {
+            $p[] = 'PSO_JWT_INTROSPECTION_CLIENT_ID is required when PSO_JWT_INTROSPECTION_URI is set';
+        }
+        $secret = $get('PSO_JWT_INTROSPECTION_CLIENT_SECRET');
+        $secretFile = $get('PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE');
+        if ($secret !== '' && $secretFile !== '') {
+            $p[] = 'set only one of PSO_JWT_INTROSPECTION_CLIENT_SECRET and PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE';
+        } elseif ($secret === '' && $secretFile === '') {
+            $p[] = 'PSO_JWT_INTROSPECTION_CLIENT_SECRET or PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE is required when PSO_JWT_INTROSPECTION_URI is set';
+        } elseif ($secretFile !== '') {
+            clearstatcache(true, $secretFile);
+            $size = is_file($secretFile) && is_readable($secretFile) ? @filesize($secretFile) : false;
+            $raw = $size !== false && $size <= 4096 ? @file_get_contents($secretFile, false, null, 0, 4097) : false;
+            if ($size !== false && $size > 4096) {
+                $p[] = 'PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE: the file is larger than 4 KiB';
+            } elseif ($size === false || $raw === false) {
+                $p[] = 'PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE: the file does not exist or cannot be read';
+            } elseif (trim($raw) === '') {
+                $p[] = 'PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE: the file is empty';
+            } else {
+                $secret = trim($raw);
+            }
+        }
+        $timeout = self::integer('PSO_JWT_INTROSPECTION_TIMEOUT_MS', $get('PSO_JWT_INTROSPECTION_TIMEOUT_MS'), 2000, 100, 10000, $p);
+        $ttl = self::integer('PSO_JWT_INTROSPECTION_CACHE_TTL_SECONDS', $get('PSO_JWT_INTROSPECTION_CACHE_TTL_SECONDS'), 60, 0, 3600, $p);
+        $negative = self::integer('PSO_JWT_INTROSPECTION_NEGATIVE_CACHE_TTL_SECONDS', $get('PSO_JWT_INTROSPECTION_NEGATIVE_CACHE_TTL_SECONDS'), 300, 0, 3600, $p);
+        $max = self::integer('PSO_JWT_INTROSPECTION_CACHE_MAX_ENTRIES', $get('PSO_JWT_INTROSPECTION_CACHE_MAX_ENTRIES'), 10000, 1, 100000, $p);
+        $onFailure = $get('PSO_JWT_INTROSPECTION_ON_FAILURE') === '' ? IntrospectionSettings::CLOSED : strtolower(trim($get('PSO_JWT_INTROSPECTION_ON_FAILURE')));
+        if (!in_array($onFailure, [IntrospectionSettings::CLOSED, IntrospectionSettings::OPEN], true)) {
+            $p[] = 'PSO_JWT_INTROSPECTION_ON_FAILURE must be closed or open';
+        }
+        $caFile = $get('PSO_JWT_INTROSPECTION_CA_FILE') ?: null;
+        if ($caFile !== null && !is_readable($caFile)) {
+            $p[] = 'PSO_JWT_INTROSPECTION_CA_FILE: the file does not exist or cannot be read';
+        }
+        if (count($p) > $n) {
+            return [$revocationFile, $reload, null];
+        }
+        return [$revocationFile, $reload, new IntrospectionSettings($uri, $clientId, $secret, $timeout, $ttl, $negative, $max, $onFailure, $caFile, $privateHosts)];
+    }
+
     /** @param array<string, string>|null $env */
     public static function fromEnvironment(?array $env = null, ?string $defaultService = null): self
     {
@@ -140,6 +280,11 @@ final class PsoSettings
             }
         } elseif ($production) {
             $p[] = 'PSO_JWT_ISSUER, PSO_JWT_AUDIENCE and PSO_JWT_JWKS_URI must be configured in production';
+        }
+        [$revocationFile, $reloadSeconds, $introspection] = self::tokenChecks($e, $production, $jwt->configured(), $p);
+        if ($revocationFile !== null || $introspection !== null) {
+            $jwt = new JwtSettings($jwt->issuer, $jwt->audience, $jwt->jwksUri, $jwt->algorithms, $jwt->caFile, $jwt->privateHosts, $jwt->rolesClaim,
+                $jwt->clockSkewSeconds, $revocationFile, $reloadSeconds, $introspection);
         }
 
         $mode = strtolower($get('PSO_DISPATCH_TRUST_MODE', 'off'));

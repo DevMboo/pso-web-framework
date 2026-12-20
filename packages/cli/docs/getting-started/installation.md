@@ -2,18 +2,20 @@
 title: Installation
 description: Use the portable Windows distribution or a checkout of the framework's source (Apache License 2.0), install matching Java dependencies, verify files, update and roll back.
 order: 5
-status: partial
+status: implemented
 keywords: [install, portable, Windows, Java, java:install, npm link, update, repair, rollback]
 prerequisites: ["Windows 10/11 x64 for the portable build; Node.js 24 for a source checkout", "JDK 21 or newer for Spring services"]
 related: [downloads/index, getting-started/requirements, spring/maven-bom, infrastructure/release-integrity-and-signing]
 ---
+> [!STATUS]
+> **Distribution:** the Windows files are **not Authenticode-signed** (no code-signing certificate yet), and the `@pso/*` npm packages and `com.pso` Maven artifacts are not on public registries: they come with the release or from a checkout. See [Release integrity and signing](/infrastructure/release-integrity-and-signing).
 
 > [!NOTE]
-> The current release is **PSO Web `0.3.0-rc.1`**; its CLI reports version `0.3.0`. Download it from [Downloads](/downloads/index) (the public release [`v0.3.0-rc.1`](https://github.com/DevMboo/pso-web-framework/releases/tag/v0.3.0-rc.1); its Windows files are **not Authenticode-signed**). The 0.1 alpha releases listed there are historical: do not substitute their files for rc.8.
+> The current release is **PSO Web `0.3.0-rc.1`**; its CLI reports version `0.3.0`. Download it from [Downloads](/downloads/index) (the public release [`v0.3.0-rc.1`](https://github.com/DevMboo/pso-web-framework/releases/tag/v0.3.0-rc.1); its Windows files are **not Authenticode-signed**). The 0.1 alpha and 0.2.0 releases listed there are historical.
 
 ## Option 1: the portable Windows distribution (recommended)
 
-The portable ZIP is the supported form for the current release candidate while the Windows installer is unsigned and unvalidated end to end. It needs Windows 10/11 x64, but bundles a private Node.js runtime: you do **not** install Node.js system-wide. Download `PSO-Web-0.2.0-rc.7-win-x64-portable.zip` and its `SHA256SUMS`, `SHA256SUMS.sig` and `release-signing-key.public.pem` from the [release page](https://github.com/DevMboo/pso-web-releases/releases/tag/v0.2.0-rc.7). Confirm the ZIP's SHA-256 (`77eb495bd93a74c22f65c5af8692a535417f5939d95759dfbd9880d6ffca57d0`) before extraction; see [Downloads](/downloads/index) for verification and security limits. The experimental installer `PSO-Web-0.2.0-rc.7-win-x64.exe` carries the same content but is not validated end to end.
+The portable ZIP is the supported form for the current release candidate while the Windows installer is unsigned and unvalidated end to end. It needs Windows 10/11 x64, but bundles a private Node.js runtime: you do **not** install Node.js system-wide. Download `PSO-Web-0.3.0-rc.1-win-x64-portable.zip` and its `SHA256SUMS`, `SHA256SUMS.sig` and `release-signing-key.public.pem` from the [release page](https://github.com/DevMboo/pso-web-framework/releases/tag/v0.3.0-rc.1). Confirm the ZIP's SHA-256 against `SHA256SUMS` before extraction; [Downloads](/downloads/index) shows the commands and the release key. The experimental installer `PSO-Web-0.3.0-rc.1-win-x64.exe` carries the same content but is not validated end to end.
 
 1. Extract to a writable folder such as `%LOCALAPPDATA%\PSO` or `C:\Tools\pso`. Avoid `Program Files`; no administrator rights are needed.
 2. Run `pso.cmd` from the extracted folder and check the installation:

@@ -2,7 +2,7 @@
 title: Technology logos
 description: Where the technology marks shown in the PSO Web documentation come from, the licence of each mark's SVG, and the trademark notice.
 order: 99
-status: stable
+status: implemented
 keywords: [logos, trademarks, icons, attribution, simple icons, licences]
 related: [reference/documentation-components]
 ---

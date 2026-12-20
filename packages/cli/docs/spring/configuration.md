@@ -2,7 +2,7 @@
 title: Spring configuration reference
 description: Every pso.* key with defaults and environment overrides, the profiles and how misspelled keys are handled.
 order: 3
-status: partial
+status: implemented
 keywords: [application.yml, pso.service, pso.security, pso.limits, pso.http, pso.database, pso.dispatch, profiles, configuration properties]
 related: [spring/service-prefix, spring/security-and-cors, spring/limits, spring/http-client, spring/database-and-h2, spring/dispatch]
 ---
@@ -73,6 +73,7 @@ The autoconfigure artifact runs Spring Boot's configuration processor, so IDEs o
 | SPR009 | H2 in the base, staging or prod configuration |
 | SPR010 / SPR011 | HTTP client: plain http, literal TLS password |
 | SPR013 | `pso.service.prefix` differs from `pso.workspace.json` |
+| SPR016 | token introspection: literal `client-secret`, plain-http `uri`, unknown `on-failure` ([Spring security](/spring/security-and-cors#revocation-and-introspection)) |
 
 ## What a misspelled key looks like (expected)
 

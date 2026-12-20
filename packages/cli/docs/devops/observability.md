@@ -7,7 +7,9 @@ keywords: [telemetry, metrics, tracing, traceparent, opentelemetry, otlp, diagno
 related: [devops/studio, devops/health-and-observability, dispatch/security-and-observability, security/rate-limiting]
 ---
 > [!STATUS]
-> Implemented and verified for the **TypeScript orchestrator** (real traffic, real OTLP collector endpoints, real Redis for the dispatch counters, Studio in a real browser) and for **Spring Boot services** through `pso-observability-starter`. Export uses the **official OpenTelemetry SDK / Micrometer exporters**. Consumer lag and dead-letter depth are **not exported** and therefore not shown. OpenTelemetry **logs** are not exported (logs stay structured JSON with the correlation and trace ids).
+> Implemented and verified for the **TypeScript orchestrator** (real traffic, real OTLP collector endpoints, real Redis for the dispatch counters, Studio in a real browser) and for **Spring Boot services** through `pso-observability-starter`. Export uses the **official OpenTelemetry SDK / Micrometer exporters**.
+>
+> **Not implemented:** export of OpenTelemetry **logs** (logs stay structured JSON with the correlation and trace ids), and the **consumer lag** and **dead-letter depth** of Dispatch (they are not exported, so Studio shows them as unavailable).
 
 Everything below is measured from real requests. A value that cannot be measured is reported as unavailable, never as zero.
 
@@ -34,6 +36,15 @@ The orchestrator implements W3C Trace Context. A valid incoming `traceparent` is
 ## OpenTelemetry export (opt-in)
 
 Nothing leaves the process by default. Setting the standard `OTEL_EXPORTER_OTLP_ENDPOINT` enables a push of **metrics and spans** over OTLP/HTTP (`/v1/metrics`, `/v1/traces`) with the official `@opentelemetry/sdk-metrics`, `sdk-trace-base` and `exporter-*-otlp-*` packages (optional dependencies of `@pso/http`, loaded only when an endpoint is set; a missing package is a start-up error that names it). Spans carry the same trace and span ids that were put in the `traceparent` headers, so the exported tree matches what crossed the wire: server span, then one client span per upstream call.
+
+With trace export on, **Dispatch is traced in the orchestrator too**, with the span names and attributes of the other runtimes (`messaging.system=pso-dispatch`, `messaging.operation.type`, `messaging.destination.name`, `messaging.consumer.group.name`, `messaging.message.id`, `pso.event.type`, `pso.dispatch.attempt`):
+
+| Span | When | Parent |
+|---|---|---|
+| `<channel> publish` (PRODUCER) | `Dispatch.publish` | the `trace` passed to `publish` if any, else the consumer span of the handler that publishes, else the server span of the request being handled, else a new trace |
+| `<channel> process` (CONSUMER, one per attempt) | a `@DispatchConsumer` runs | the context in the envelope's `trace` (a new trace when the message has none) |
+
+The envelope carries the producer span's `traceparent` (and the parent's `tracestate`), so a consumer in any runtime continues the trace. A consumer span records `pso.dispatch.outcome`: `ack`, `retry`, `dead_letter`, `dropped` (dead letters off) or `requeued` (the dead-letter write failed). A failed publication or attempt is an error span with `error.type` set to the error code or exception type, never its message. Payloads and metadata values never become span data. An unsampled parent is propagated with its flag and not exported. Without trace export (`PSO_OTEL_TRACES=false` or no endpoint) the dispatch runtime gets no tracer at all: no span is created and the envelope carries only a `trace` the application passes. A tracing failure never changes delivery. The orchestrator has no transactional outbox, so there is no relay span. Dispatch consumers start shortly before the exporter, so spans that end in that window are not exported.
 
 | Variable | Meaning |
 |---|---|

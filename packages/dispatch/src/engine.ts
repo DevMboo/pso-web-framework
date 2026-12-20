@@ -5,6 +5,7 @@ import { createEnvelope, DispatchError, parseEnvelope, serializeEnvelope, type D
 import { CONSUMER_META, type ConsumeContext, type ConsumerClass, type ConsumerMeta, type EventRegistry } from "./events.ts";
 import { validate } from "./schema.ts";
 import { NO_TRUST, SIGNATURE_HEADER, signMessage, verifyMessage, type DispatchTrust } from "./trust.ts";
+import { consumerSpan, producerSpan, type DispatchTracer, type OpenSpan } from "./tracing.ts";
 
 export interface DispatchSettings {
   /** the service name: becomes the envelope source and the default consumer group */
@@ -74,6 +75,8 @@ interface HandlerReg { type: string; group: string; concurrency: number; require
 export interface RuntimeOptions {
   settings: DispatchSettings; adapter: DispatchAdapter; registry: EventRegistry; idempotency?: IdempotencyStore;
   sleep?: (ms: number) => Promise<void>; log?: (level: "info" | "warn" | "error", msg: string, fields?: Record<string, unknown>) => void;
+  /** producer and consumer spans (see tracing.ts); absent = no tracing at all, the envelope carries only the trace the application passes */
+  tracer?: DispatchTracer;
 }
 
 export class DispatchRuntime extends Dispatch {
@@ -88,6 +91,7 @@ export class DispatchRuntime extends Dispatch {
   private readonly m = emptyMetrics();
   private state: "new" | "started" | "stopped" = "new";
   private readonly trust: DispatchTrust;
+  private tracer: DispatchTracer | undefined;
 
   constructor(o: RuntimeOptions) {
     super();
@@ -96,7 +100,11 @@ export class DispatchRuntime extends Dispatch {
     this.idem = o.idempotency ?? new MemoryIdempotencyStore();
     this.sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.log = o.log ?? (() => undefined);
+    this.tracer = o.tracer;
   }
+
+  /** Sets (or removes) the tracer: the host calls it when its trace export starts. Takes effect for the next publication and attempt. */
+  useTracer(tracer: DispatchTracer | undefined): void { this.tracer = tracer; }
 
   /** Registers an explicit consumer instance. The event must be declared; the class must carry @DispatchConsumer. */
   register(instance: InstanceType<ConsumerClass>): void {
@@ -144,6 +152,15 @@ export class DispatchRuntime extends Dispatch {
 
   override async publish(type: string, payload: unknown, o: PublishInput = {}): Promise<PublishResult> {
     const decl = this.registry.get(type);
+    // the producer span covers validation too (as in the other runtimes); the envelope carries its context
+    const span = this.tracer ? producerSpan(this.tracer, type, decl?.channel ?? "unknown", o.trace) : undefined;
+    try { return await this.send(type, payload, o, span); }
+    catch (e) { span?.fail(e); throw e; }
+    finally { span?.end(); }
+  }
+
+  private async send(type: string, payload: unknown, o: PublishInput, span: OpenSpan | undefined): Promise<PublishResult> {
+    const decl = this.registry.get(type);
     if (!decl) throw new DispatchError("PSO_DISPATCH_UNKNOWN_EVENT", `event "${type}" is not declared in an EVENTS.pso: declare it before publishing`);
     if (decl.publish === false) throw new DispatchError("PSO_DISPATCH_NOT_PUBLISHER", `event "${type}" is declared as consume-only in this service`);
     if (decl.schemaObject) {
@@ -151,7 +168,7 @@ export class DispatchRuntime extends Dispatch {
       if (bad.length) throw new DispatchError("PSO_DISPATCH_SCHEMA", `payload of "${type}" violates its schema: ${bad.slice(0, 5).join("; ")}`);
     }
     const key = o.key ?? (decl.key ? String(decl.key.split(".").reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined), payload) ?? "") || undefined : undefined);
-    const env = createEnvelope({ type, version: decl.version, source: this.settings.source, payload, ...(o.correlationId ? { correlationId: o.correlationId } : {}), ...(o.causationId ? { causationId: o.causationId } : {}), ...(o.id ? { id: o.id } : {}), ...(o.trace ? { trace: o.trace } : {}) });
+    const env = createEnvelope({ type, version: decl.version, source: this.settings.source, payload, ...(o.correlationId ? { correlationId: o.correlationId } : {}), ...(o.causationId ? { causationId: o.causationId } : {}), ...(o.id ? { id: o.id } : {}), ...(span ? { trace: span.carrier } : o.trace ? { trace: o.trace } : {}) });
     const body = Buffer.from(serializeEnvelope(env)); // the canonical bytes every adapter sends: what the signature covers
     if (body.length > this.settings.maxMessageBytes) throw new DispatchError("PSO_DISPATCH_ENVELOPE_TOO_LARGE", `event "${type}" exceeds ${this.settings.maxMessageBytes} bytes`);
     const headers = this.trust.signingKey ? { [SIGNATURE_HEADER]: signMessage(this.trust.signingKey, decl.channel, body) } : undefined;
@@ -205,18 +222,28 @@ export class DispatchRuntime extends Dispatch {
     const max = this.settings.retry.enabled ? this.settings.retry.maxAttempts : 1;
     let attempt = 0, delay = this.settings.retry.initialDelayMs, last = "error";
     const started = Date.now();
+    let lastSpan: OpenSpan | undefined; // the span of the last failed attempt stays open until the message's fate is known
     try {
       while (attempt < max && this.state !== "stopped") {
         attempt++;
         let ok = false;
+        const n = attempt;
+        // one CONSUMER span per attempt, child of the publisher's span; it covers the handler, not the backoff that follows a failure
+        const span = this.tracer ? consumerSpan(this.tracer, env, d.channel, group, n) : undefined;
+        const run = async (): Promise<void> => { for (const h of mine) await h.invoke(env.payload, { envelope: env, attempt: n, group, ...(verifiedSource !== undefined ? { verifiedSource } : {}) }); };
         try {
-          for (const h of mine) await h.invoke(env.payload, { envelope: env, attempt, group, ...(verifiedSource !== undefined ? { verifiedSource } : {}) });
+          await (span ? span.run(run) : run());
           ok = true;
+          if (span) { span.attributes["pso.dispatch.outcome"] = "ack"; span.end(); }
         } catch (e) {
           last = e instanceof Error ? e.name : "error";
           this.m.failed++; t.failed++;
           this.log("warn", "consumer failed", { event: env.type, id: env.id, attempt, error: last });
-          if (attempt < max) { this.m.retried++; await this.sleep(delay); delay = Math.min(this.settings.retry.maxDelayMs, Math.round(delay * this.settings.retry.multiplier)); }
+          span?.fail(e);
+          if (attempt < max) {
+            if (span) { span.attributes["pso.dispatch.outcome"] = "retry"; span.end(); }
+            this.m.retried++; await this.sleep(delay); delay = Math.min(this.settings.retry.maxDelayMs, Math.round(delay * this.settings.retry.multiplier));
+          } else lastSpan = span;
         }
         if (ok) {
           const ms = Date.now() - started;
@@ -228,8 +255,9 @@ export class DispatchRuntime extends Dispatch {
       }
       await this.giveBack(claim, idemKey); // not processed: the id must be claimable again (by a redelivery or a replayed dead letter)
       if (this.state === "stopped" && attempt < max) { await d.nack(); return; } // shutting down mid-retry: let the transport redeliver
-      await this.deadLetter(d, group, attempt, `handler-failed:${last}`);
-    } finally { claim.stop(); }
+      const fate = await this.deadLetter(d, group, attempt, `handler-failed:${last}`);
+      if (lastSpan) lastSpan.attributes["pso.dispatch.outcome"] = fate;
+    } finally { claim.stop(); lastSpan?.end(); }
   }
 
   /**
@@ -284,17 +312,18 @@ export class DispatchRuntime extends Dispatch {
   }
 
   /** Writes the message to <channel>.dlq and only then acknowledges it. If that fails the message stays unacknowledged (redelivered), never lost. */
-  private async deadLetter(d: Delivery, group: string, attempts: number, reason: string): Promise<void> {
-    if (!this.settings.deadLetter.enabled) { this.m.dropped++; this.log("error", "message dropped (dead-letter disabled)", { channel: d.channel, reason }); await d.ack(); return; }
+  private async deadLetter(d: Delivery, group: string, attempts: number, reason: string): Promise<"dead_letter" | "dropped" | "requeued"> {
+    if (!this.settings.deadLetter.enabled) { this.m.dropped++; this.log("error", "message dropped (dead-letter disabled)", { channel: d.channel, reason }); await d.ack(); return "dropped"; }
     try {
       await this.adapter.publishRaw(`${d.channel}.dlq`, d.body, { headers: { "x-pso-reason": reason.slice(0, 200), "x-pso-attempts": String(attempts), "x-pso-group": group, "x-pso-original-channel": d.channel, "x-pso-dead-letter-id": randomUUID() } });
     } catch (e) {
       this.log("error", "dead-letter publish failed; the message stays unacknowledged", { channel: d.channel, error: e instanceof Error ? e.name : "error" });
       await d.nack();
-      return;
+      return "requeued";
     }
     this.m.deadLettered++;
     await d.ack();
+    return "dead_letter";
   }
 
   override async health(): Promise<DispatchHealth> { return this.adapter.health(); }

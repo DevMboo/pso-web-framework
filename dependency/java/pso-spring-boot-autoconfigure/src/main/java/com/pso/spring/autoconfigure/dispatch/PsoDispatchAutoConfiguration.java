@@ -58,6 +58,24 @@ public class PsoDispatchAutoConfiguration {
         }
     }
 
+    /**
+     * The {@code psooutbox} actuator endpoint (list and replay failed outbox rows). Created only with Actuator on the classpath, the outbox
+     * enabled AND the endpoint's access granted explicitly ({@code management.endpoint.psooutbox.access=unrestricted}): it is off by
+     * default, and over HTTP it is reachable only if it is also exposed.
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnProperty(prefix = "pso.dispatch", name = {"enabled", "outbox.enabled"}, havingValue = "true")
+    @ConditionalOnClass(name = {"org.springframework.boot.actuate.endpoint.annotation.Endpoint",
+        "org.springframework.boot.actuate.autoconfigure.endpoint.condition.ConditionalOnAvailableEndpoint", "org.springframework.jdbc.core.JdbcTemplate"})
+    static class OutboxEndpoint {
+        @Bean
+        @ConditionalOnMissingBean
+        @org.springframework.boot.actuate.autoconfigure.endpoint.condition.ConditionalOnAvailableEndpoint
+        PsoOutboxEndpoint psoOutboxEndpoint(Outbox outbox) {
+            return new PsoOutboxEndpoint(outbox);
+        }
+    }
+
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnProperty(prefix = "pso.dispatch", name = "enabled", havingValue = "true")
     static class Enabled {

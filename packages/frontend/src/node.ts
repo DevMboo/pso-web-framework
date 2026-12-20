@@ -510,7 +510,7 @@ export async function feiConfig(dir: string, overrides: { env?: NodeJS.ProcessEn
     performance: { hints: false },
     plugins: [
       ...extra,
-      new rspack.HtmlRspackPlugin({ template: join(dir, "index.html"), publicPath: env.basePath, scriptLoading: "defer", base: env.basePath === "/" ? false : { href: env.basePath } } as Record<string, unknown>),
+      new rspack.HtmlRspackPlugin({ templateContent: feiIndexHtml(dir, env.basePath), publicPath: env.basePath, scriptLoading: "defer", base: env.basePath === "/" ? false : { href: env.basePath } } as Record<string, unknown>),
       ...(production ? [new rspack.SubresourceIntegrityPlugin({ hashFuncNames: ["sha384"] })] : []),
       new rspack.DefinePlugin({ ...defines, ...(fw === "angular" ? ANGULAR_DEFINES(production) : {}), __PSO_DEV__: JSON.stringify(!production), __PSO_FEI__: JSON.stringify(def.name), __PSO_BASE_PATH__: JSON.stringify(env.basePath), __PSO_ALLOW_DEV_TOKEN__: JSON.stringify(!production || overrides.env?.["PSO_ALLOW_DEV_TOKEN"] === "1" || process.env["PSO_ALLOW_DEV_TOKEN"] === "1") }),
       new rspack.CopyRspackPlugin({ patterns: [{ from: join(dir, "public"), noErrorOnMissing: true }] }),
@@ -528,19 +528,46 @@ export async function feiConfig(dir: string, overrides: { env?: NodeJS.ProcessEn
 }
 
 /** The runtime configuration the dev server publishes: remotes are the MEI projects next to this FEI, reached on their dev ports. Never used by a production build. */
+/**
+ * Where the MEIs of a FEI under development may be: the projects of the workspace (pso.workspace.json, whatever their folder), the
+ * standard layout (frontends/modules/mei-*, next to the FEI's folder) and the flat 0.1/0.2 layout (MEIs beside the FEI).
+ */
+function devMeiDirs(feiDir: string): string[] {
+  const dirs: string[] = [];
+  for (let d = resolve(feiDir, ".."), i = 0; i < 6; d = resolve(d, ".."), i++) {
+    const ws = join(d, "pso.workspace.json");
+    if (!existsSync(ws)) { if (resolve(d, "..") === d) break; continue; }
+    try {
+      const frontends = (JSON.parse(readFileSync(ws, "utf8")) as { frontends?: Array<{ kind?: string; path?: string }> }).frontends ?? [];
+      for (const p of frontends) if (p.kind === "mei" && typeof p.path === "string") dirs.push(resolve(d, ...p.path.split("/")));
+    } catch { /* an unreadable workspace file: the folder scan below still applies */ }
+    break;
+  }
+  const parent = resolve(feiDir, "..");
+  for (const base of [parent, join(parent, "modules")]) for (const n of existsSync(base) ? readdirSync(base) : []) dirs.push(join(base, n));
+  return dirs;
+}
+
 export function devRuntimeConfig(dir: string, def: FeiDefinition, env: BuildEnv = buildEnv()): FrontendRuntimeConfig {
   const remotes: FrontendRuntimeConfig["remotes"] = {};
-  const parent = resolve(dir, "..");
   const found = new Map<string, number>();
-  for (const n of existsSync(parent) ? readdirSync(parent) : []) {
-    const f = join(parent, n, MEI_FILE);
+  for (const meiDir of devMeiDirs(dir)) {
+    const f = join(meiDir, MEI_FILE);
     if (!existsSync(f)) continue;
     const m = readDecl(f, "defineMEI").value as MeiDefinition | undefined;
-    if (m?.name) found.set(m.name, m.server?.port ?? DEFAULT_MEI_PORT);
+    if (m?.name && !found.has(m.name)) found.set(m.name, m.server?.port ?? DEFAULT_MEI_PORT);
   }
   for (const mf of def.microfrontends) { const port = found.get(mf.name); if (port) remotes[mf.name] = { devEntry: `http://localhost:${port}/remoteEntry.js` }; }
   void env;
   return { schema: 1, fei: def.name, mode: "development", orchestrator: { basePath: def.orchestrator.basePath ?? "/api" }, remotes, auth: { kind: "dev-token" } };
+}
+
+/**
+ * The FEI's index.html, with a relative favicon link anchored at the base path. Without a <base> element (base path "/"), a relative
+ * href resolves against the current route: on /conversation/general the browser would ask for /conversation/favicon.svg.
+ */
+export function feiIndexHtml(dir: string, basePath: string): string {
+  return readFileSync(join(dir, "index.html"), "utf8").replace(/(<link\b[^>]*\brel="(?:shortcut )?icon"[^>]*\bhref=")(?![a-z][a-z0-9+.-]*:|\/)([^"]+)"/gi, (_m, head: string, href: string) => `${head}${basePath}${href.replace(/^\.\//, "")}"`);
 }
 
 /** The configuration of a MEI: federated remote exposing one module, hashed assets, dev server with CORS for the FEI only. */

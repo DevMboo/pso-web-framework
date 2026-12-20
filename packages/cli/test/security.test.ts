@@ -163,7 +163,9 @@ test("policy shows the effective matrix; audit reports honestly", async () => {
 
   const a = JSON.parse((await pso(root, "security:audit", "--json")).out) as { report: Array<{ tool: string; status: string; detail: string }> };
   assert.equal(a.report.find((r) => r.tool === "npm audit")!.status, "skipped", "no lockfile -> skipped, never 'ok'");
-  assert.match(a.report.find((r) => r.tool === "pom scan")!.detail, /NOT performed/);
+  assert.equal(a.report.find((r) => r.tool === "pom scan")!.status, "ok");
+  // the Maven CVE scan ran (OSV-Scanner installed) or says it could not; it is never silently left out (security-tools.test.ts covers it)
+  assert.ok(["ok", "findings", "unavailable"].includes(a.report.find((r) => r.tool.startsWith("maven cve scan"))!.status));
   const pom = join(root, "users/pom.xml");
   writeFileSync(pom, readFileSync(pom, "utf8").replace("<version>0.1.0</version>", "<version>0.1.0</version>\n  <!-- --><dependencies><dependency><version>1.0-SNAPSHOT</version></dependency></dependencies>"));
   assert.equal((await pso(root, "security:audit")).code, 1);

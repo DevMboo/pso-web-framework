@@ -33,8 +33,7 @@ A new project has dispatch **configured but disabled**: `pso.dispatch.enabled=fa
 
 - Exactly-once processing. Publishing to a broker and committing a database transaction are not atomic; the outbox narrows the gap and consumers deduplicate on the event id.
 - Delayed redelivery. Retries happen in the consumer process while the message stays unacknowledged.
-- A TypeScript outbox, OpenTelemetry export and consumer-lag display in Studio. See [Observability and security](/dispatch/security-and-observability).
-- `pso dispatch:health` (exits with code 2); use `pso dispatch:doctor`.
+- A TypeScript outbox ([by design](/decisions/why-no-typescript-outbox)) and consumer-lag display in Studio. OpenTelemetry metrics and spans are exported: see [Observability and security](/dispatch/security-and-observability).
 
 ## See it run
 

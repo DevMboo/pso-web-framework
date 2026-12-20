@@ -77,7 +77,7 @@ export function expandFacts(md: string, meta: AiMeta): string {
         return entries.map(([n, c]) => `- \`${oneLine(c.usage)}\` — ${CLI_NOTES[n]?.summary ?? c.summary}`).join("\n") || "(no matching commands)";
       }
       case "unsupported":
-        return [`Commands that exist in the specification but are NOT implemented (they exit with code 2; never generate or recommend them): ${NOT_IMPLEMENTED.map((c) => `\`pso ${c}\``).join(", ")}.`, "", "Capabilities that do not exist in this version (do not invent APIs for them):", ...UNSUPPORTED_CAPABILITIES.map((u) => `- ${u}`)].join("\n");
+        return [NOT_IMPLEMENTED.length ? `Commands that exist in the specification but are NOT implemented (they exit with code 2; never generate or recommend them): ${NOT_IMPLEMENTED.map((c) => `\`pso ${c}\``).join(", ")}.` : "Every command of the specification is implemented in this version.", "", "Capabilities that do not exist in this version (do not invent APIs for them):", ...UNSUPPORTED_CAPABILITIES.map((u) => `- ${u}`)].join("\n");
       case "conventions": return arg === "spring" ? kinds(SPRING_CONVENTION) : kinds(NODE_CONVENTION);
       case "diagnostics":
         return meta.diagnostics.map((d) => `- \`${d.code}\` — ${d.message}`).join("\n");

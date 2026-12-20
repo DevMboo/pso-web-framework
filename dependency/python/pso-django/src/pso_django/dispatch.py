@@ -17,7 +17,7 @@ import asyncio
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from django.db import transaction
 from django.utils import timezone as dj_tz
@@ -25,7 +25,7 @@ from django.utils import timezone as dj_tz
 from pso.dispatch.adapter import PublishResult
 from pso.dispatch.runtime import Dispatch, Handler
 from pso.errors import DispatchError
-from pso.outbox import OutboxRow
+from pso.outbox import FailedOutboxRow, OutboxRow, ReplayResult, replay_result
 
 from .apps import service
 from .models import OutboxEvent
@@ -69,6 +69,29 @@ class _Outbox:
         m = _runtime().channel_message(channel, type, payload, id=id)
         self.publish(CHANNELS_EVENT, m, key=channel)
         return m["id"]
+
+    def failed(self, limit: int = 100) -> list[FailedOutboxRow]:
+        """The rows the relay gave up on, oldest first (never the envelope: it holds the payload)."""
+        qs = OutboxEvent.objects.filter(failed_at__isnull=False, published_at__isnull=True).order_by("failed_at")[:limit]
+        return [FailedOutboxRow(r.id, r.channel, r.attempts, r.last_error, r.created_at, r.failed_at)
+                for r in qs.only("id", "channel", "attempts", "last_error", "created_at", "failed_at")]
+
+    def replay_failed(self, ids: Sequence[str] | None = None) -> ReplayResult:
+        """Makes failed rows pending again (``attempts`` 0, error and ``failed_at`` cleared, due now) so ``pso_worker`` publishes them
+        with their original event id. ``ids=None`` replays every failed row; otherwise only those ids, and only if they are failed and
+        unpublished (any other id is reported in ``skipped`` and left untouched). ``manage.py pso_outbox`` is the command."""
+        requested = None if ids is None else list(dict.fromkeys(ids))
+        failed_rows = OutboxEvent.objects.filter(failed_at__isnull=False, published_at__isnull=True)
+        found: list[str] = []
+        with transaction.atomic():
+            if requested is None:
+                found = list(failed_rows.select_for_update().values_list("id", flat=True))
+            else:
+                for i in range(0, len(requested), 500):
+                    found += list(failed_rows.filter(id__in=requested[i : i + 500]).select_for_update().values_list("id", flat=True))
+            for i in range(0, len(found), 500):
+                failed_rows.filter(id__in=found[i : i + 500]).update(attempts=0, last_error=None, failed_at=None, next_attempt_at=dj_tz.now())
+        return replay_result(found, requested)
 
 
 outbox = _Outbox()

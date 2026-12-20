@@ -38,27 +38,34 @@ public static class JwksAccessPolicy
         jwks.Scheme == "https" && privateHosts.Contains($"{jwks.Host.ToLowerInvariant()}:{jwks.Port}");
 
     /// <summary>The HTTP client of the JWKS requests: bounded, no redirects, the private authority when configured, the address policy.</summary>
-    public static HttpClient CreateClient(JwtSettings cfg)
+    public static HttpClient CreateClient(JwtSettings cfg) =>
+        CreateClient(new Uri(cfg.JwksUri), cfg.CaFile, cfg.PrivateHosts, "JWKS", "PSO_JWT_JWKS_CA_FILE", "PSO_JWT_JWKS_PRIVATE_HOSTS", TimeSpan.FromSeconds(5), 512 * 1024);
+
+    /// <summary>
+    /// A client for exactly one configured endpoint (JWKS, token introspection): no redirects, no proxy, the private authority when configured,
+    /// the address policy checked on every connection, a bounded timeout and response size.
+    /// </summary>
+    public static HttpClient CreateClient(Uri endpoint, string? caFile, IEnumerable<string> privateHosts, string label, string caVariable, string privateHostsVariable, TimeSpan timeout, int maxResponseBytes)
     {
-        var jwks = new Uri(cfg.JwksUri);
-        var approved = Approved(jwks, cfg.PrivateHosts);
+        var jwks = endpoint;
+        var approved = Approved(jwks, privateHosts);
         X509Certificate2Collection? anchors = null;
-        if (cfg.CaFile is not null)
+        if (caFile is not null)
         {
             anchors = [];
-            anchors.ImportFromPemFile(cfg.CaFile);
-            if (anchors.Count == 0) throw new PsoConfigurationException([$"PSO_JWT_JWKS_CA_FILE contains no certificate: {cfg.CaFile}"]);
+            anchors.ImportFromPemFile(caFile);
+            if (anchors.Count == 0) throw new PsoConfigurationException([$"{caVariable} contains no certificate: {caFile}"]);
         }
         var handler = new SocketsHttpHandler
         {
-            AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(5), UseProxy = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            AllowAutoRedirect = false, ConnectTimeout = timeout < TimeSpan.FromSeconds(5) ? timeout : TimeSpan.FromSeconds(5), UseProxy = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5),
             ConnectCallback = async (ctx, ct) =>
             {
                 if (!string.Equals(ctx.DnsEndPoint.Host, jwks.Host, StringComparison.OrdinalIgnoreCase) || ctx.DnsEndPoint.Port != jwks.Port)
-                    throw new HttpRequestException("the JWKS request was refused: it does not target the configured endpoint");
+                    throw new HttpRequestException($"the {label} request was refused: it does not target the configured endpoint");
                 var addresses = await Dns.GetHostAddressesAsync(ctx.DnsEndPoint.Host, ct);
                 if (!approved && addresses.Any(Blocked))
-                    throw new HttpRequestException("the JWKS request was refused: the JWKS host is, or resolves to, a private, link-local, metadata or otherwise blocked address (approve it with PSO_JWT_JWKS_PRIVATE_HOSTS = host:port)");
+                    throw new HttpRequestException($"the {label} request was refused: the {label} host is, or resolves to, a private, link-local, metadata or otherwise blocked address (approve it with {privateHostsVariable} = host:port)");
                 var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
                 try { await socket.ConnectAsync(addresses, ctx.DnsEndPoint.Port, ct); return new NetworkStream(socket, ownsSocket: true); }
                 catch { socket.Dispose(); throw; }
@@ -80,7 +87,7 @@ public static class JwksAccessPolicy
                 },
             };
         }
-        return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5), MaxResponseContentBufferSize = 512 * 1024 };
+        return new HttpClient(handler) { Timeout = timeout, MaxResponseContentBufferSize = maxResponseBytes };
     }
 }
 

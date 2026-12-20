@@ -117,10 +117,77 @@ public class PsoProperties {
         public String getRolesClaim() { return rolesClaim; }
         public void setRolesClaim(String rolesClaim) { this.rolesClaim = rolesClaim; }
 
+        /** RFC 7662 token introspection after local validation (opt-in: enabled when {@code uri} is set). */
+        private Introspection introspection = new Introspection();
+        /** Revocation list (opt-in: enabled when {@code file} is set). */
+        private Revocation revocation = new Revocation();
+
+        public Introspection getIntrospection() { return introspection; }
+        public void setIntrospection(Introspection v) { this.introspection = v == null ? new Introspection() : v; }
+        public Revocation getRevocation() { return revocation; }
+        public void setRevocation(Revocation v) { this.revocation = v == null ? new Revocation() : v; }
+
         public boolean isBlank() {
             return isEmpty(jwksUri) && isEmpty(issuer) && isEmpty(audience);
         }
         private static boolean isEmpty(String s) { return s == null || s.isBlank(); }
+    }
+
+    /**
+     * {@code pso.security.jwt.introspection.*}: asks the identity provider whether a token that passed local validation is still
+     * active (RFC 7662). The client secret is a secret: {@code client-secret} takes an environment placeholder
+     * ({@code ${PSO_JWT_INTROSPECTION_CLIENT_SECRET}}), never a literal, or use {@code client-secret-file}.
+     */
+    public static class Introspection {
+        private String uri;
+        private String clientId;
+        private String clientSecret;
+        private String clientSecretFile;
+        private Duration timeout = Duration.ofSeconds(2);
+        private Duration cacheTtl = Duration.ofSeconds(60);
+        private Duration negativeCacheTtl = Duration.ofSeconds(300);
+        private int cacheMaxEntries = 10_000;
+        /** closed (default): an unreachable or failing endpoint rejects the token; open: the locally validated token is accepted. */
+        private String onFailure = "closed";
+        private String caFile;
+        private List<String> privateHosts = new ArrayList<>();
+
+        public boolean isEnabled() { return uri != null && !uri.isBlank(); }
+        public String getUri() { return uri; }
+        public void setUri(String v) { this.uri = v; }
+        public String getClientId() { return clientId; }
+        public void setClientId(String v) { this.clientId = v; }
+        public String getClientSecret() { return clientSecret; }
+        public void setClientSecret(String v) { this.clientSecret = v; }
+        public String getClientSecretFile() { return clientSecretFile; }
+        public void setClientSecretFile(String v) { this.clientSecretFile = v; }
+        public Duration getTimeout() { return timeout; }
+        public void setTimeout(Duration v) { this.timeout = v; }
+        public Duration getCacheTtl() { return cacheTtl; }
+        public void setCacheTtl(Duration v) { this.cacheTtl = v; }
+        public Duration getNegativeCacheTtl() { return negativeCacheTtl; }
+        public void setNegativeCacheTtl(Duration v) { this.negativeCacheTtl = v; }
+        public int getCacheMaxEntries() { return cacheMaxEntries; }
+        public void setCacheMaxEntries(int v) { this.cacheMaxEntries = v; }
+        public String getOnFailure() { return onFailure; }
+        public void setOnFailure(String v) { this.onFailure = v; }
+        public String getCaFile() { return caFile; }
+        public void setCaFile(String v) { this.caFile = v; }
+        public List<String> getPrivateHosts() { return privateHosts; }
+        public void setPrivateHosts(List<String> v) { this.privateHosts = v == null ? new ArrayList<>() : v; }
+        @Override public String toString() { return "Introspection[uri=" + uri + ", clientId=" + clientId + ", clientSecret=" + (clientSecret == null ? "null" : "(set)") + "]"; }
+    }
+
+    /** {@code pso.security.jwt.revocation.*}: a JSON revocation file the operator controls, reloaded when it changes. */
+    public static class Revocation {
+        private String file;
+        private Duration reloadInterval = Duration.ofSeconds(5);
+
+        public boolean isEnabled() { return file != null && !file.isBlank(); }
+        public String getFile() { return file; }
+        public void setFile(String v) { this.file = v; }
+        public Duration getReloadInterval() { return reloadInterval; }
+        public void setReloadInterval(Duration v) { this.reloadInterval = v; }
     }
 
     public static class Cors {

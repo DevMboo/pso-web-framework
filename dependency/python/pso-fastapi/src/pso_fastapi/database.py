@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import ssl
 from datetime import datetime
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Sequence
 
 from fastapi import Request
 from sqlalchemy import DateTime, Integer, String, Text, select, text, update
@@ -18,7 +18,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from pso.dispatch.runtime import Dispatch
 from pso.errors import DispatchError
-from pso.outbox import OutboxRow, utcnow
+from pso.outbox import FailedOutboxRow, OutboxRow, ReplayResult, replay_result, utcnow
 from pso.settings import PsoSettings
 
 
@@ -126,6 +126,32 @@ class SqlAlchemyOutboxStore:
              .order_by(OutboxRecord.created_at).limit(limit).with_for_update(skip_locked=True))
         rows = [OutboxRow(r.id, r.channel, r.event_key, r.envelope, r.attempts) for r in (await s.execute(q)).all()]
         return _Batch(s, rows)
+
+    async def failed(self, limit: int = 100) -> list[FailedOutboxRow]:
+        """The rows the relay gave up on, oldest first (never the envelope: it holds the payload)."""
+        async with self._maker() as s:
+            q = (select(OutboxRecord.id, OutboxRecord.channel, OutboxRecord.attempts, OutboxRecord.last_error, OutboxRecord.created_at, OutboxRecord.failed_at)
+                 .where(OutboxRecord.failed_at.is_not(None), OutboxRecord.published_at.is_(None)).order_by(OutboxRecord.failed_at).limit(limit))
+            return [FailedOutboxRow(r.id, r.channel, r.attempts, r.last_error, r.created_at, r.failed_at) for r in (await s.execute(q)).all()]
+
+    async def replay_failed(self, ids: Sequence[str] | None = None) -> ReplayResult:
+        """Makes failed rows pending again (``attempts`` 0, error and ``failed_at`` cleared, due now) so the relay publishes them with
+        their original event id. ``ids=None`` replays every failed row; otherwise only those ids, and only if they are failed and
+        unpublished (any other id is reported in ``skipped`` and left untouched)."""
+        requested = None if ids is None else list(dict.fromkeys(ids))
+        failed_rows = (OutboxRecord.failed_at.is_not(None), OutboxRecord.published_at.is_(None))
+        found: list[str] = []
+        async with self._maker() as s, s.begin():
+            if requested is None:
+                found = list((await s.execute(select(OutboxRecord.id).where(*failed_rows).with_for_update())).scalars())
+            else:
+                for i in range(0, len(requested), 500):
+                    chunk = requested[i : i + 500]
+                    found += list((await s.execute(select(OutboxRecord.id).where(OutboxRecord.id.in_(chunk), *failed_rows).with_for_update())).scalars())
+            for i in range(0, len(found), 500):
+                await s.execute(update(OutboxRecord).where(OutboxRecord.id.in_(found[i : i + 500]), *failed_rows)
+                                .values(attempts=0, last_error=None, failed_at=None, next_attempt_at=utcnow()))
+        return replay_result(found, requested)
 
 
 async def ping(engine: AsyncEngine) -> tuple[bool, str]:

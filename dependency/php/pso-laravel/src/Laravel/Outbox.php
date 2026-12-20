@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Pso\Dispatch\Dispatcher;
 use Pso\Dispatch\DispatchException;
 use Pso\Dispatch\Envelope;
+use Psr\Log\LoggerInterface;
 
 /**
  * The transactional outbox (table pso_outbox, the one of every runtime). publish() stores the event in the CURRENT database transaction,
@@ -17,9 +18,59 @@ use Pso\Dispatch\Envelope;
  */
 final class Outbox
 {
-    /** @param Closure(): Dispatcher $dispatcher */
-    public function __construct(private readonly Closure $dispatcher)
+    /**
+     * @param Closure(): Dispatcher $dispatcher
+     * @param (Closure(): LoggerInterface)|null $log where the audit line of a replay goes
+     */
+    public function __construct(private readonly Closure $dispatcher, private readonly ?Closure $log = null)
     {
+    }
+
+    /**
+     * The rows the relay gave up on (failed_at set), oldest first. Never the envelope: it holds the payload.
+     * @return list<array{id: string, channel: string, attempts: int, last_error: ?string, created_at: ?string, failed_at: ?string}>
+     */
+    public function failed(int $limit = 100): array
+    {
+        return OutboxMessage::query()->whereNotNull('failed_at')->whereNull('published_at')->orderBy('failed_at')->limit($limit)
+            ->get(['id', 'channel', 'attempts', 'last_error', 'created_at', 'failed_at'])
+            ->map(fn (OutboxMessage $r): array => ['id' => (string) $r->id, 'channel' => (string) $r->channel, 'attempts' => (int) $r->attempts,
+                'last_error' => $r->last_error, 'created_at' => $r->created_at === null ? null : (string) $r->created_at, 'failed_at' => $r->failed_at === null ? null : (string) $r->failed_at])
+            ->all();
+    }
+
+    /**
+     * Makes failed rows pending again (attempts 0, last_error and failed_at cleared, due now) so pso:work publishes them with their original
+     * event id (at least once, as always). $ids null replays every failed row; otherwise only those ids, and only if they are failed and
+     * unpublished: any other id is returned in "skipped" and left untouched. php artisan pso:outbox-replay is the command.
+     * @param list<string>|null $ids
+     * @return array{replayed: list<string>, skipped: list<string>}
+     */
+    public function replayFailed(?array $ids = null): array
+    {
+        $requested = $ids === null ? null : array_values(array_unique(array_map('strval', $ids)));
+        $failedRows = fn () => OutboxMessage::query()->whereNotNull('failed_at')->whereNull('published_at');
+        $found = DB::transaction(function () use ($requested, $failedRows): array {
+            $found = [];
+            if ($requested === null) {
+                $found = $failedRows()->lockForUpdate()->pluck('id')->all();
+            } else {
+                foreach (array_chunk($requested, 500) as $chunk) {
+                    $found = array_merge($found, $failedRows()->whereIn('id', $chunk)->lockForUpdate()->pluck('id')->all());
+                }
+            }
+            foreach (array_chunk($found, 500) as $chunk) {
+                $failedRows()->whereIn('id', $chunk)->update(['attempts' => 0, 'last_error' => null, 'failed_at' => null, 'next_attempt_at' => gmdate('Y-m-d H:i:s')]);
+            }
+            return array_map('strval', $found);
+        });
+        sort($found);
+        $skipped = $requested === null ? [] : array_values(array_diff($requested, $found));
+        sort($skipped);
+        if ($this->log !== null) {
+            ($this->log)()->warning('outbox events replayed by an operator', ['replayed' => $found, 'count' => count($found), 'skipped' => $skipped, 'scope' => $requested === null ? 'all failed' : 'ids']);
+        }
+        return ['replayed' => $found, 'skipped' => $skipped];
     }
 
     /** @return string the event id (consumers deduplicate on it) */

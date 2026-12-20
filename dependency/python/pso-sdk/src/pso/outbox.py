@@ -4,6 +4,11 @@ The application stores the event in the SAME database transaction that changes i
 and marks them published only after the broker acknowledged them. An event is never lost once its transaction committed; it may be
 published more than once (a crash between the acknowledgement and the update), always with the same event id, so consumers
 deduplicate on it. Several relays may run at once: rows are locked with ``FOR UPDATE SKIP LOCKED``, never shared.
+
+A row the relay gave up on (``failed_at`` set after the maximum number of attempts) is kept. Once the cause is fixed an operator REPLAYS
+it: the row becomes pending again (``attempts`` 0, ``last_error`` and ``failed_at`` cleared, due now) and the relay publishes it as usual,
+with the same event id. Only failed, unpublished rows are replayed; anything else is left untouched. Each framework store implements it
+(``replay_failed``) and its admin command calls it.
 """
 
 from __future__ import annotations
@@ -40,6 +45,34 @@ class OutboxRow:
     event_key: str | None
     envelope: str
     attempts: int
+
+
+@dataclass(frozen=True)
+class FailedOutboxRow:
+    """A row the relay gave up on (``failed_at`` set), as an operator sees it: never the envelope (it holds the payload)."""
+    id: str
+    channel: str
+    attempts: int
+    last_error: str | None
+    created_at: datetime | None
+    failed_at: datetime | None
+
+
+@dataclass(frozen=True)
+class ReplayResult:
+    """What an outbox replay did: ``replayed`` rows are pending again; ``skipped`` are requested ids that were not failed (unknown, still
+    pending or already published) and were left untouched."""
+    replayed: list[str]
+    skipped: list[str]
+
+
+def replay_result(found: list[str], requested: list[str] | None) -> ReplayResult:
+    """Builds the result of a replay and writes its audit line (ids and counts only: never a payload)."""
+    replayed = sorted(found)
+    skipped = sorted(set(requested) - set(found)) if requested is not None else []
+    log.warning("outbox events replayed by an operator", extra={"pso": {"replayed": replayed, "count": len(replayed), "skipped": skipped,
+                                                                         "scope": "all failed" if requested is None else "ids"}})
+    return ReplayResult(replayed, skipped)
 
 
 class OutboxStore(Protocol):

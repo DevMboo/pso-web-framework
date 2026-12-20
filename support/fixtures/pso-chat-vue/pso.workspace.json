@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "name": "pso-chat-vue",
+  "services": [
+    {
+      "name": "gateway",
+      "path": "orchestrators/gateway",
+      "runtime": "node",
+      "role": "orchestrator",
+      "port": 3000,
+      "health": "/health/ready"
+    }
+  ],
+  "frontends": [
+    {
+      "name": "fei-chat",
+      "kind": "fei",
+      "path": "frontends/fei-chat",
+      "port": 4200,
+      "framework": "vue"
+    },
+    {
+      "name": "mei-rooms",
+      "kind": "mei",
+      "path": "frontends/modules/mei-rooms",
+      "port": 9000,
+      "framework": "vue"
+    },
+    {
+      "name": "mei-conversation",
+      "kind": "mei",
+      "path": "frontends/modules/mei-conversation",
+      "port": 9001,
+      "framework": "vue"
+    }
+  ]
+}
