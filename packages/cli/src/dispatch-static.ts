@@ -13,7 +13,7 @@ import { springSummary } from "./spring-config.ts";
  * Node: EVENTS.pso.ts (TypeScript AST, never executed) and @DispatchConsumer classes. Nothing is imported or run, and no broker is contacted.
  */
 
-export interface EventInfo { name: string; version: number; channel: string; publish: boolean; compatibility: Compatibility; accepts: number[]; key?: string; schema?: Schema; schemaFile?: string; file: string }
+export interface EventInfo { name: string; version: number; channel: string; publish: boolean; from?: string; compatibility: Compatibility; accepts: number[]; key?: string; schema?: Schema; schemaFile?: string; file: string }
 export interface ConsumerInfo { event: string; target: string; file: string; group?: string }
 export interface Finding { code: string; severity: "error" | "warning" | "info"; message: string; file?: string; hint?: string }
 export interface ServiceDispatch {
@@ -119,7 +119,7 @@ function nodeDispatch(root: string, s: ServiceDecl): ServiceDispatch {
     const problems = definitionProblems({ events: events as never, consumers: [] });
     for (const p of problems) out.findings.push({ code: "PSO_DISPATCH_003", severity: "error", file: at, message: p });
     for (const e of events) {
-      const info: EventInfo = { name: String(e["name"]), version: Number(e["version"]), channel: String(e["channel"]), publish: e["publish"] !== false, compatibility: (e["compatibility"] as Compatibility) ?? "full", accepts: (e["accepts"] as number[]) ?? [], ...(typeof e["key"] === "string" ? { key: e["key"] } : {}), file: at };
+      const info: EventInfo = { name: String(e["name"]), version: Number(e["version"]), channel: String(e["channel"]), publish: e["publish"] !== false, compatibility: (e["compatibility"] as Compatibility) ?? "full", accepts: (e["accepts"] as number[]) ?? [], ...(typeof e["key"] === "string" ? { key: e["key"] } : {}), ...(e["from"] !== undefined ? { from: e["from"] as string } : {}), file: at };
       if (typeof e["schema"] === "string") {
         info.schemaFile = rel(dir, join(md, e["schema"]));
         const sp = join(md, e["schema"]);
@@ -163,7 +163,7 @@ function readEventFiles(dir: string, resources: string, out: ServiceDispatch): v
         if (!existsSync(sp)) { out.findings.push({ code: "PSO_DISPATCH_004", severity: "error", file: at, message: `schema file ${schema} of "${String(e["name"])}" does not exist` }); schema = undefined; }
         else try { schema = JSON.parse(readFileSync(sp, "utf8")) as Schema; } catch { out.findings.push({ code: "PSO_DISPATCH_005", severity: "error", file: schemaFile, message: "the schema file is not valid JSON" }); schema = undefined; }
       }
-      const info: EventInfo = { name: String(e["name"]), version: Number(e["version"]), channel: String(e["channel"]), publish: e["publish"] !== false, compatibility: (e["compatibility"] as Compatibility) ?? "full", accepts: (e["accepts"] as number[]) ?? [], ...(typeof e["key"] === "string" ? { key: e["key"] } : {}), ...(schemaFile ? { schemaFile } : {}), ...(schema && typeof schema === "object" ? { schema } : {}), file: at };
+      const info: EventInfo = { name: String(e["name"]), version: Number(e["version"]), channel: String(e["channel"]), publish: e["publish"] !== false, compatibility: (e["compatibility"] as Compatibility) ?? "full", accepts: (e["accepts"] as number[]) ?? [], ...(typeof e["key"] === "string" ? { key: e["key"] } : {}), ...(e["from"] !== undefined ? { from: e["from"] as string } : {}), ...(schemaFile ? { schemaFile } : {}), ...(schema && typeof schema === "object" ? { schema } : {}), file: at };
       for (const p of definitionProblems({ events: [{ ...info, ...(info.schema ? { schema: info.schema } : {}) } as never] })) out.findings.push({ code: "PSO_DISPATCH_003", severity: "error", file: at, message: p });
       out.events.push(info);
     }
@@ -230,6 +230,17 @@ export function discoverDispatch(root: string, ws: WorkspaceConfig): ServiceDisp
     const g = global.get(e.name);
     if (g && g.channel !== e.channel) d.findings.push({ code: "PSO_DISPATCH_011", severity: "error", file: e.file, message: `event ${e.name} is on channel "${e.channel}" here but on "${g.channel}" in ${g.service}` });
     else if (!g) global.set(e.name, { channel: e.channel, service: d.service });
+  }
+  // event ownership: a consumer that names the publisher (`from`) must name a service that publishes the event, or every message is
+  // refused; a consumer that names none accepts the event from any trusted service, so point at the publisher when there is exactly one
+  const byService = new Map(out.map((d) => [d.service, d]));
+  for (const d of out) for (const e of d.events) {
+    if (e.publish) continue;
+    const publishers = out.filter((x) => x.events.some((y) => y.name === e.name && y.publish)).map((x) => x.service);
+    if (e.from !== undefined) {
+      const owner = byService.get(e.from);
+      if (owner && !owner.events.some((y) => y.name === e.name && y.publish)) d.findings.push({ code: "PSO_DISPATCH_016", severity: "error", file: e.file, message: `${d.service} accepts ${e.name} only from ${e.from}, which does not publish it: every message would be refused`, hint: publishers.length ? `Set "from" to ${publishers.join(" or ")}` : `Declare ${e.name} in ${e.from}` });
+    } else if (publishers.length === 1) d.findings.push({ code: "PSO_DISPATCH_017", severity: "info", file: e.file, message: `${d.service} consumes ${e.name} without naming its publisher: with publisher authentication on, any trusted service may publish it`, hint: `Add "from": "${publishers[0]}" to the declaration` });
   }
   return out;
 }

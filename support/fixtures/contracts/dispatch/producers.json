@@ -1,0 +1,19 @@
+{
+  "description": "Event ownership, checked by every runtime before the signature (producerAllowed / producer_allowed / ProducerAllowed): may the service an envelope names publish this event type? A signature proves who sent a message, not that the sender owns the event. 'self' is the consuming service, 'decl' the consumer's declaration of the event (publish defaults to true, from is optional), 'source' the envelope's source. Every runtime must return 'allowed' for every case.",
+  "cases": [
+    { "name": "another service, no declared publisher", "self": "catalog", "decl": { "publish": false }, "source": "orders", "allowed": true },
+    { "name": "the declared publisher", "self": "catalog", "decl": { "publish": false, "from": "orders" }, "source": "orders", "allowed": true },
+    { "name": "a trusted service that is not the declared publisher", "self": "catalog", "decl": { "publish": false, "from": "orders" }, "source": "billing", "allowed": false },
+    { "name": "this service claims an event it only consumes (its own key must not forge another service's event)", "self": "catalog", "decl": { "publish": false }, "source": "catalog", "allowed": false },
+    { "name": "this service claims an event it only consumes, publisher declared", "self": "catalog", "decl": { "publish": false, "from": "orders" }, "source": "catalog", "allowed": false },
+    { "name": "this service consumes an event it publishes itself", "self": "orders", "decl": {}, "source": "orders", "allowed": true },
+    { "name": "this service publishes the event, another service claims it", "self": "orders", "decl": { "publish": true }, "source": "billing", "allowed": true },
+    { "name": "the comparison is exact (no case folding)", "self": "catalog", "decl": { "publish": false, "from": "orders" }, "source": "Orders", "allowed": false },
+    { "name": "the comparison is exact (no prefix match)", "self": "catalog", "decl": { "publish": false, "from": "orders" }, "source": "orders-service", "allowed": false }
+  ],
+  "invalidDeclarations": [
+    { "name": "from on an event this service publishes", "event": { "name": "orders.placed", "version": 1, "channel": "orders.events", "from": "orders" } },
+    { "name": "from is not a service name", "event": { "name": "orders.placed", "version": 1, "channel": "orders.events", "publish": false, "from": "Orders Service" } },
+    { "name": "from is not a string", "event": { "name": "orders.placed", "version": 1, "channel": "orders.events", "publish": false, "from": 7 } }
+  ]
+}

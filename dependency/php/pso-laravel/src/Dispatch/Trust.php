@@ -57,6 +57,24 @@ final class Trust
         return 'invalid';
     }
 
+    public static function isServiceName(string $s): bool
+    {
+        return strlen($s) <= 100 && preg_match('/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/D', $s) === 1;
+    }
+
+    /**
+     * May the service named by an envelope publish this event type? A signature proves WHO sent a message, not that the sender owns the
+     * event: the declaration names its publisher (from): only that service; the envelope names this service itself: only an event it
+     * publishes; otherwise any service whose signature verifies. Identical in every runtime (support/fixtures/contracts/dispatch/producers.json).
+     */
+    public static function producerAllowed(string $self, EventDecl $decl, string $claimedSource): bool
+    {
+        if ($decl->from !== null) {
+            return $decl->from === $claimedSource;
+        }
+        return $claimedSource !== $self || $decl->publish;
+    }
+
     /**
      * PSO_DISPATCH_SIGNING_KEY and PSO_DISPATCH_TRUST_KEY_<SERVICE> (comma separated while rotating).
      *

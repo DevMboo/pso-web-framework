@@ -20,7 +20,7 @@ export function eventsFileOf(dir: string, runtime: NativeRuntime, service: strin
   return `dispatch/${service}.events.json`;
 }
 
-export interface NativeEventSpec { name: string; version: number; channel: string; key?: string; consumeOnly: boolean; schema: Record<string, unknown> }
+export interface NativeEventSpec { name: string; version: number; channel: string; key?: string; consumeOnly: boolean; from?: string; schema: Record<string, unknown> }
 
 /** Adds the declaration to the service's events file; returns the files to write (relative to the service). */
 export function nativeDispatchEvent(dir: string, runtime: NativeRuntime, service: string, spec: NativeEventSpec): Record<string, string> {
@@ -29,7 +29,7 @@ export function nativeDispatchEvent(dir: string, runtime: NativeRuntime, service
   const doc = existsSync(abs) ? (JSON.parse(readFileSync(abs, "utf8")) as { events: Array<Record<string, unknown>> }) : { events: [] };
   doc.events ??= [];
   if (doc.events.some((e) => e["name"] === spec.name && Number(e["version"]) === spec.version)) throw new CliError(`${spec.name} version ${spec.version} is already declared in ${rel}`, "A published contract is never edited in place: declare the next --version for a change");
-  doc.events.push({ name: spec.name, version: spec.version, channel: spec.channel, ...(spec.key ? { key: spec.key } : {}), compatibility: "full", ...(spec.consumeOnly ? { publish: false } : {}), schema: spec.schema });
+  doc.events.push({ name: spec.name, version: spec.version, channel: spec.channel, ...(spec.key ? { key: spec.key } : {}), compatibility: "full", ...(spec.consumeOnly ? { publish: false } : {}), ...(spec.from ? { from: spec.from } : {}), schema: spec.schema });
   return { [rel]: JSON.stringify(doc, null, 2) + "\n" };
 }
 

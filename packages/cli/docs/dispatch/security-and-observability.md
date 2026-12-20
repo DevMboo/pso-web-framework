@@ -47,6 +47,26 @@ A consumer looks the key up by the source the envelope claims, so a service hold
 
 A refused event is never handled or retried; it goes to `<channel>.dlq` with the reason `PSO_DISPATCH_UNTRUSTED:unsigned`, `:unknown-source` or `:invalid`. Handlers read the authenticated publisher from `ctx.verifiedSource` (Java: `ctx.verifiedSource()`); use it, not `envelope.source`, for authorization. To migrate: give every publisher its key, run consumers in `permissive` until `unverified` stays at zero, then switch to `required`. Several comma separated keys per service allow rotation.
 
+#### Event ownership: who may publish an event type
+
+A valid signature proves which service sent a message, not that this service owns the event type. Without a further check, any service a consumer trusts could publish another service's events (a `billing` key signing an `orders.placed` that names `billing` as its source), and so could a leaked key of the consumer itself. When publisher authentication is on (`permissive`, `required`, or a privileged consumer), every runtime checks ownership first, before the signature:
+
+| The consumer's declaration of the event | The envelope names | Result |
+|---|---|---|
+| `"publish": false, "from": "orders"` | `orders` | checked further (signature) |
+| `"publish": false, "from": "orders"` | any other service, this one included | dead-lettered |
+| `"publish": false`, no `from` | this service itself | dead-lettered: a service never speaks for an event it only consumes |
+| `"publish": false`, no `from` | another service | checked further (any trusted service may publish it) |
+| published by this service (`publish` absent or `true`) | any service | checked further |
+
+Name the publisher of every event a service consumes:
+
+```json evidence="illustrative"
+{ "events": [ { "name": "orders.placed", "version": 1, "channel": "orders.events", "publish": false, "from": "orders" } ] }
+```
+
+In `EVENTS.pso.ts` the same field is `from: "orders"`. `pso make:dispatch-event <event> --consume-only` writes it for you: `--from <service>`, or by default the only workspace service that publishes the event. The comparison is exact: no case folding, no prefix match. A refused event goes to `<channel>.dlq` with the reason `PSO_DISPATCH_UNTRUSTED:not-producer` and counts in `untrusted`. `pso dispatch:validate` reports a `from` that names a workspace service which does not publish the event (`PSO_DISPATCH_016`, an error: every message would be refused) and suggests `from` for a consumed event that exactly one workspace service publishes (`PSO_DISPATCH_017`). `from` is only valid with `publish: false`. The rules are the same in all five runtimes (shared contract data: `support/fixtures/contracts/dispatch/producers.json`).
+
 #### Production policy and privileged consumers
 
 Trust mode `off` is a development default, not a production one. With `PSO_ENV=production` (or `NODE_ENV=production`; Spring: the `prod` / `production` profile, which the generated image sets) a service whose Dispatch is enabled **does not start** with mode `off`: the error names `dispatch.trust.mode` and the keys to set. `required` without any key is refused everywhere.

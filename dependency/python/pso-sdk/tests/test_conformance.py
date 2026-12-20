@@ -17,7 +17,8 @@ from pso.ratelimit import RatePolicy, TokenBuckets, client_address
 from pso.schema import validate
 from pso.security import AuthenticationFailed, JwksCache, JwtVerifier, Principal, allowed
 from pso.settings import JwtSettings
-from pso.trust import DispatchTrust, sign_message, verify_message
+from pso.events import EventDecl, declaration_problems
+from pso.trust import DispatchTrust, producer_allowed, sign_message, verify_message
 
 FIX = Path(__file__).resolve().parents[4] / "support" / "fixtures" / "contracts"
 
@@ -149,3 +150,18 @@ def test_canonical_strings_and_keys_follow_ecmascript() -> None:
     v = {"b": 1, "a": "x\u2028\"\\\n\x01é\U0001F600", "\U0001F600": 1, "￿": 2}
     # JSON.stringify of the same value with keys sorted by Array.prototype.sort (UTF-16 units: U+1F600 < U+FFFF)
     assert canonical.dumps(v, sort_keys=True) == '{"a":"x\u2028\\"\\\\\\n\\u0001é\U0001F600","b":1,"\U0001F600":1,"￿":2}'
+
+
+PRODUCERS = load("dispatch/producers.json")
+
+
+@pytest.mark.parametrize("case", PRODUCERS["cases"], ids=lambda c: c["name"])
+def test_event_ownership(case: dict) -> None:
+    decl = EventDecl("orders.placed", 1, "orders.events", publish=case["decl"].get("publish", True) is not False, from_=case["decl"].get("from"))
+    assert producer_allowed(case["self"], decl, case["source"]) is case["allowed"]
+
+
+@pytest.mark.parametrize("case", PRODUCERS["invalidDeclarations"], ids=lambda c: c["name"])
+def test_invalid_publisher_declarations(case: dict) -> None:
+    assert any("from " in p for p in declaration_problems([case["event"]]))
+    assert declaration_problems([{"name": "orders.placed", "version": 1, "channel": "orders.events", "publish": False, "from": "orders"}]) == []

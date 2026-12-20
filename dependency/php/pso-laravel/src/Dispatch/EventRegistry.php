@@ -67,7 +67,7 @@ final class EventRegistry
                 continue;
             }
             foreach ($items as $e) {
-                $decls[] = new EventDecl($e->name, (int) $e->version, $e->channel, $e->schema ?? null, $e->compatibility ?? 'full', array_map('intval', $e->accepts ?? []), ($e->publish ?? true) !== false, $e->key ?? null);
+                $decls[] = new EventDecl($e->name, (int) $e->version, $e->channel, $e->schema ?? null, $e->compatibility ?? 'full', array_map('intval', $e->accepts ?? []), ($e->publish ?? true) !== false, $e->key ?? null, $e->from ?? null);
             }
         }
         if ($problems) {
@@ -121,6 +121,12 @@ final class EventRegistry
                 foreach (Schema::schemaProblems($e->schema) as $x) {
                     $p[] = "{$at}: {$x}";
                 }
+            }
+            if (property_exists($e, 'from') && (!is_string($e->from) || !Trust::isServiceName($e->from))) {
+                $p[] = "{$at}: from must name a service (lower-case, e.g. orders-service)";
+            }
+            if (property_exists($e, 'from') && ($e->publish ?? true) !== false) {
+                $p[] = "{$at}: from names the publisher of an event this service only consumes: it needs publish: false";
             }
             if ($name !== null && $channel !== null) {
                 if (isset($channels[$name]) && $channels[$name] !== $channel) {

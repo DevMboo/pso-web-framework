@@ -89,6 +89,59 @@ class TrustTests {
     }
 
     @Test
+    void eventOwnershipFixturesSharedByEveryRuntime() throws Exception {
+        JsonNode fx = M.readTree(new File("../../../support/fixtures/contracts/dispatch/producers.json"));
+        assertThat(fx.get("cases").size()).isGreaterThanOrEqualTo(9);
+        for (JsonNode c : fx.get("cases")) {
+            JsonNode d = c.get("decl");
+            Events.Decl decl = new Events.Decl("orders.placed", 1, "orders.events", null, "full", List.of(), !d.has("publish") || d.get("publish").asBoolean(), null,
+                d.has("from") ? d.get("from").asText() : null);
+            assertThat(Trust.producerAllowed(c.get("self").asText(), decl, c.get("source").asText())).as(c.get("name").asText()).isEqualTo(c.get("allowed").asBoolean());
+        }
+        for (JsonNode c : fx.get("invalidDeclarations")) {
+            JsonNode e = c.get("event");
+            Events.Decl decl = new Events.Decl(e.get("name").asText(), e.get("version").asInt(), e.get("channel").asText(), null, "full", List.of(),
+                !e.has("publish") || e.get("publish").asBoolean(), null, e.get("from").isTextual() ? e.get("from").asText() : e.get("from").toString());
+            assertThat(Events.problems(decl)).as(c.get("name").asText()).anyMatch(p -> p.contains("from "));
+        }
+    }
+
+    @Test
+    void eventOwnershipPentestF02() throws Exception {
+        MemoryAdapter bus = new MemoryAdapter();
+        String ch = "orders.events", orders = "orders-key-" + "o".repeat(29), catalog = "catalog-key-" + "c".repeat(28), billing = "billing-key-" + "b".repeat(28);
+        Trust consumerTrust = new Trust(Trust.Mode.REQUIRED, catalog, Map.of("orders", List.of(orders), "billing", List.of(billing)));
+        List<String> undeclared = new CopyOnWriteArrayList<>(), declared = new CopyOnWriteArrayList<>();
+        List<DispatchRuntime> all = new java.util.ArrayList<>();
+        for (String from : new String[] {null, "orders"}) {
+            Events.Registry reg = new Events.Registry();
+            reg.add(new Events.Decl("orders.placed", 1, ch, null, "full", List.of(), false, null, from));
+            DispatchRuntime rt = new DispatchRuntime(new DispatchRuntime.Settings("catalog", 1, 10, true, 2, 1, 2, 1.0, true, Envelope.MAX_BYTES, 24L * 3600_000, 3000), bus, reg, null, M, consumerTrust);
+            List<String> seen = from == null ? undeclared : declared;
+            rt.register("orders.placed", from == null ? "undeclared" : "declared", 0, (JsonNode p, ConsumeContext c) -> seen.add(c.verifiedSource()));
+            all.add(rt);
+        }
+        for (String[] p : new String[][] {{"orders", orders}, {"catalog", catalog}, {"billing", billing}}) {
+            Events.Registry reg = new Events.Registry();
+            reg.add(new Events.Decl("orders.placed", 1, ch, null, "full", List.of(), true, null));
+            all.add(new DispatchRuntime(new DispatchRuntime.Settings(p[0], 1, 10, true, 2, 1, 2, 1.0, true, Envelope.MAX_BYTES, 24L * 3600_000, 3000), bus, reg, null, M, signing(p[1])));
+        }
+        for (DispatchRuntime rt : all) {
+            rt.start();
+        }
+        for (DispatchRuntime rt : all.subList(2, 5)) {
+            rt.publish("orders.placed", Map.of("orderId", "x"));
+        }
+        until(() -> undeclared.size() == 2 && declared.size() == 1 && reasons(bus, ch).size() == 3);
+        assertThat(undeclared).containsExactlyInAnyOrder("orders", "billing");
+        assertThat(declared).containsExactly("orders");
+        assertThat(reasons(bus, ch)).containsOnly("PSO_DISPATCH_UNTRUSTED:not-producer");
+        for (DispatchRuntime rt : all) {
+            rt.stop();
+        }
+    }
+
+    @Test
     void theSignatureVerifiesOnlyWithTheClaimedSourcesKey() {
         byte[] body = "{\"envelopeVersion\":1,\"id\":\"a\"}".getBytes(StandardCharsets.UTF_8);
         String sig = Trust.sign(BILLING, CHANNEL, body);

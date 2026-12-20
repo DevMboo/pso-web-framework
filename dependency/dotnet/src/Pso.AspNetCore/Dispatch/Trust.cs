@@ -42,6 +42,16 @@ public sealed record DispatchTrust(TrustMode Mode, string? SigningKey, IReadOnly
         return "invalid";
     }
 
+    public static bool IsServiceName(string s) => s.Length <= 100 && System.Text.RegularExpressions.Regex.IsMatch(s, "^[a-z][a-z0-9]*(-[a-z0-9]+)*$");
+
+    /// <summary>
+    /// May the service named by an envelope publish this event type? A signature proves WHO sent a message, not that the sender owns the
+    /// event: the declaration names its publisher (From): only that service; the envelope names this service itself: only an event it
+    /// publishes; otherwise any service whose signature verifies. Identical in every runtime (support/fixtures/contracts/dispatch/producers.json).
+    /// </summary>
+    public static bool ProducerAllowed(string self, EventDecl decl, string claimedSource) =>
+        decl.From is not null ? decl.From == claimedSource : claimedSource != self || decl.Publish;
+
     private static string Base64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     private static byte[] FromBase64Url(string s)

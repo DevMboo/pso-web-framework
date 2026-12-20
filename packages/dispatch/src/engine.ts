@@ -4,7 +4,7 @@ import { MemoryIdempotencyStore } from "./adapter.ts";
 import { createEnvelope, DispatchError, parseEnvelope, serializeEnvelope, type DispatchEnvelope } from "./envelope.ts";
 import { CONSUMER_META, type ConsumeContext, type ConsumerClass, type ConsumerMeta, type EventRegistry } from "./events.ts";
 import { validate } from "./schema.ts";
-import { NO_TRUST, SIGNATURE_HEADER, signMessage, verifyMessage, type DispatchTrust } from "./trust.ts";
+import { NO_TRUST, SIGNATURE_HEADER, producerAllowed, signMessage, verifyMessage, type DispatchTrust } from "./trust.ts";
 import { consumerSpan, producerSpan, type DispatchTracer, type OpenSpan } from "./tracing.ts";
 import { attemptOf, delayFor, effectivePolicy, maxAttemptsOf, retryHeaders, retryProblems, retryTiers, type ConsumerRetry, type RetryPolicy } from "./retry.ts";
 
@@ -220,6 +220,14 @@ export class DispatchRuntime extends Dispatch {
     let verifiedSource: string | undefined;
     const privileged = mine.some((h) => h.requireVerified); // such a consumer never runs on a claim, whatever the mode is
     if (this.trust.mode !== "off" || privileged) {
+      // ownership before authenticity: a message whose envelope names a service that does not publish this event type is refused even
+      // when that service's signature is valid (a trusted service, or a leaked key of this one, must not speak for another)
+      if (!producerAllowed(this.settings.source, decl, env.source)) {
+        this.m.untrusted++; this.m.poison++;
+        this.log("warn", "message refused: the claimed publisher does not publish this event", { event: env.type, id: env.id, claimedSource: env.source, ...(decl.from ? { publisher: decl.from } : {}), channel: d.channel });
+        await this.deadLetter(d, group, 0, "PSO_DISPATCH_UNTRUSTED:not-producer");
+        return;
+      }
       const verdict = verifyMessage(this.trust, d.channel, d.body, d.headers[SIGNATURE_HEADER], env.source);
       if (verdict === "verified") verifiedSource = env.source;
       else if (this.trust.mode === "required" || verdict === "invalid" || privileged) {

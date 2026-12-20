@@ -19,11 +19,22 @@ public final class Events {
      * @param publish       may this service publish the event (default true)
      * @param key           dotted payload path used as the partition / ordering key (nullable)
      * @param compatibility backward, forward, full or none
+     * @param from          the service that publishes an event this service only consumes (nullable): with publisher authentication on,
+     *                      a message of this type is handled only when its envelope names that service
      */
-    public record Decl(String name, int version, String channel, JsonNode schema, String compatibility, List<Integer> accepts, boolean publish, String key) {
+    public record Decl(String name, int version, String channel, JsonNode schema, String compatibility, List<Integer> accepts, boolean publish, String key, String from) {
         public Decl {
             accepts = accepts == null ? List.of() : List.copyOf(accepts);
         }
+
+        public Decl(String name, int version, String channel, JsonNode schema, String compatibility, List<Integer> accepts, boolean publish, String key) {
+            this(name, version, channel, schema, compatibility, accepts, publish, key, null);
+        }
+    }
+
+    /** a service name: lower-case words joined by single dashes (the PSO_DISPATCH_TRUST_KEY_&lt;SERVICE&gt; convention) */
+    public static boolean isServiceName(String s) {
+        return s != null && s.length() <= 100 && s.matches("[a-z][a-z0-9]*(-[a-z0-9]+)*");
     }
 
     /** @return problems of a declaration (empty when valid) */
@@ -49,6 +60,12 @@ public final class Events {
         }
         if (d.schema() != null) {
             Schemas.problems(d.schema(), "$").forEach(x -> p.add(at + ": " + x));
+        }
+        if (d.from() != null && !isServiceName(d.from())) {
+            p.add(at + ": from must name a service (lower-case, e.g. orders-service)");
+        }
+        if (d.from() != null && d.publish()) {
+            p.add(at + ": from names the publisher of an event this service only consumes: it needs publish: false");
         }
         return p;
     }

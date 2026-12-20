@@ -62,6 +62,22 @@ export function verifyMessage(trust: DispatchTrust, channel: string, body: Buffe
   return "invalid";
 }
 
+export const isServiceName = (s: string): boolean => /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(s) && s.length <= 100;
+
+/**
+ * May the service named by an envelope publish this event type? A signature proves WHO sent a message, not that the sender owns the
+ * event: without this, any trusted service (or a leaked key of this very service) could publish another service's events.
+ *  - the declaration names its publisher (`from`): only that service;
+ *  - the envelope names this service itself: only an event this service publishes (`publish` is not false);
+ *  - otherwise: any service whose signature verified (the rule before `from` existed).
+ * The same rules in every runtime: support/fixtures/contracts/dispatch/producers.json.
+ */
+export function producerAllowed(self: string, decl: { publish?: boolean; from?: string }, claimedSource: string): boolean {
+  if (decl.from !== undefined) return claimedSource === decl.from;
+  if (claimedSource === self) return decl.publish !== false;
+  return true;
+}
+
 /** `users-service` -> `USERS_SERVICE` (the PSO_UPSTREAM_<NAME> convention) */
 export const envNameOf = (service: string): string => service.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
 

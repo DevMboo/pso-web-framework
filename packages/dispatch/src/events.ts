@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import { DispatchError, isChannelName, isEventName } from "./envelope.ts";
 import { schemaProblems, type Compatibility, type Schema } from "./schema.ts";
+import { isServiceName } from "./trust.ts";
 
 export interface EventDecl {
   /** event type on the wire, e.g. users.created */
@@ -17,6 +18,12 @@ export interface EventDecl {
   accepts?: number[];
   /** may this service publish the event? Default true. Set false for events that are only consumed. */
   publish?: boolean;
+  /**
+   * The service that publishes this event (only for an event this service consumes, `publish: false`). With publisher authentication
+   * on, a message of this type is handled only when its envelope names that service: a validly signed message of ANOTHER trusted
+   * service cannot impersonate the owner of the event type.
+   */
+  from?: string;
   /** dotted payload path used as the partition/ordering key (e.g. "userId") */
   key?: string;
 }
@@ -69,6 +76,8 @@ export function definitionProblems(def: EventsDefinition): string[] {
     if (e?.compatibility !== undefined && !["backward", "forward", "full", "none"].includes(e.compatibility)) p.push(`${at}: unknown compatibility policy`);
     if (e?.accepts !== undefined && (!Array.isArray(e.accepts) || e.accepts.some((v: number) => !Number.isInteger(v) || v < 1 || v >= e.version))) p.push(`${at}: accepts must list older versions`);
     if (e?.schema !== undefined && typeof e.schema !== "string") p.push(...schemaProblems(e.schema).map((x) => `${at}: ${x}`));
+    if (e?.from !== undefined && (typeof e.from !== "string" || !isServiceName(e.from))) p.push(`${at}: from must name a service (lower-case, e.g. orders-service)`);
+    if (e?.from !== undefined && e.publish !== false) p.push(`${at}: from names the publisher of an event this service only consumes: it needs publish: false`);
   }
   const names = new Map<string, string>();
   for (const e of def.events) { const c = names.get(e.name); if (c && c !== e.channel) p.push(`event "${e.name}" is declared on two channels ("${c}" and "${e.channel}")`); names.set(e.name, e.channel); }

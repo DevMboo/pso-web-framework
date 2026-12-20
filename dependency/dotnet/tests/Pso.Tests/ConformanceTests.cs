@@ -64,6 +64,22 @@ public class ConformanceTests
     }
 
     [Fact]
+    public void EventOwnership()
+    {
+        var fx = Load("dispatch/producers.json");
+        Assert.True(fx["cases"]!.AsArray().Count >= 9);
+        foreach (var c in fx["cases"]!.AsArray())
+        {
+            var d = c!["decl"]!.AsObject();
+            var decl = new EventDecl("orders.placed", 1, "orders.events", Publish: d["publish"] is null || (bool)d["publish"]!, From: (string?)d["from"]);
+            Assert.True((bool)c["allowed"]! == DispatchTrust.ProducerAllowed((string)c["self"]!, decl, (string)c["source"]!), (string)c["name"]!);
+        }
+        foreach (var c in fx["invalidDeclarations"]!.AsArray())
+            Assert.Contains(EventRegistry.Problems(new JsonArray(c!["event"]!.DeepClone())), p => p.Contains("from "));
+        Assert.Empty(EventRegistry.Problems(JsonNode.Parse("""[{"name":"orders.placed","version":1,"channel":"orders.events","publish":false,"from":"orders"}]""")!.AsArray()));
+    }
+
+    [Fact]
     public void SchemaCases()
     {
         var f = Load("dispatch/schema-cases.json");

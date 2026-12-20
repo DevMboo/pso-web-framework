@@ -169,6 +169,26 @@ test("static validation: undeclared handlers, bad names and schemas, duplicates,
   writeFileSync(join(o, "src/main/resources/dispatch/orders-service.events.json"), JSON.stringify({ events: [{ name: "users.created", version: 1, channel: "other.channel", publish: false }] }));
   assert.ok(codes(await json(root, "dispatch:validate")).includes("PSO_DISPATCH_011"), "one event lives on one channel everywhere");
 
+  // event ownership (pentest F02): the consumer names the publisher; a wrong or malformed publisher is found before anything runs
+  const consumed = (extra: Record<string, unknown>) => writeFileSync(join(o, "src/main/resources/dispatch/orders-service.events.json"), JSON.stringify({ events: [{ name: "users.created", version: 1, channel: "users.events", publish: false, ...extra }] }));
+  consumed({});
+  assert.ok(codes(await json(root, "dispatch:validate")).includes("PSO_DISPATCH_017"), "a consumed event without a publisher points at the only one");
+  consumed({ from: "users-service" });
+  assert.ok(!codes(await json(root, "dispatch:validate")).some((c) => c === "PSO_DISPATCH_016" || c === "PSO_DISPATCH_017"));
+  consumed({ from: "orders-service" });
+  assert.ok(codes(await json(root, "dispatch:validate")).includes("PSO_DISPATCH_016"), "the named service does not publish the event");
+  consumed({ from: "Users Service" });
+  assert.match(JSON.stringify(await json(root, "dispatch:validate")), /from must name a service/);
+  writeFileSync(evFile, EVENTS_JSON(SCHEMA_V1, { from: "orders-service" }));
+  assert.match(JSON.stringify(await json(root, "dispatch:validate")), /it needs publish: false/);
+  writeFileSync(evFile, EVENTS_JSON(SCHEMA_V1));
+  // the generator names the publisher: the only workspace service that publishes the event, or --from
+  writeFileSync(join(o, "src/main/resources/dispatch/orders-service.events.json"), JSON.stringify({ events: [] }));
+  assert.equal((await pso(root, "make:dispatch-event", "users.created", "--consume-only", "--service", "orders-service", "--fields", "userId:string")).code, 0);
+  assert.deepEqual(JSON.parse(read(o, "src/main/resources/dispatch/orders-service.events.json")).events.map((e: { from?: string; publish?: boolean }) => [e.publish, e.from]), [[false, "users-service"]]);
+  assert.notEqual((await pso(root, "make:dispatch-event", "users.updated", "--service", "orders-service", "--from", "users-service")).code, 0, "--from only with --consume-only");
+  assert.notEqual((await pso(root, "make:dispatch-event", "users.updated", "--consume-only", "--service", "orders-service", "--from", "Users")).code, 0, "--from must name a service");
+
   // enabled without an adapter or provider
   writeFileSync(join(o, "src/main/resources/dispatch/orders-service.events.json"), JSON.stringify({ events: [] }));
   const ymlFile = join(o, "src/main/resources/application.yml");

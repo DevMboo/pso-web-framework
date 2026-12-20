@@ -201,6 +201,15 @@ final class Dispatcher
         $verified = null;
         $privileged = (bool) array_filter($mine, fn ($h) => $h['requireVerified']);
         if ($trust->mode !== 'off' || $privileged) {
+            // ownership before authenticity: a message whose envelope names a service that does not publish this event type is refused
+            // even when that service's signature is valid (a trusted service, or a leaked key of this one, must not speak for another)
+            if (!Trust::producerAllowed($this->source, $decl, $env->source)) {
+                $this->metrics['untrusted']++;
+                $this->metrics['poison']++;
+                $this->log?->warning('message refused: the claimed publisher does not publish this event', ['event' => $env->type, 'id' => $env->id, 'claimedSource' => $env->source, 'publisher' => $decl->from]);
+                $this->deadLetter($d, $group, 0, 'PSO_DISPATCH_UNTRUSTED:not-producer');
+                return;
+            }
             $verdict = $trust->verify($d->channel, $d->body, $d->headers[Trust::HEADER] ?? null, $env->source);
             if ($verdict === 'verified') {
                 $verified = $env->source;

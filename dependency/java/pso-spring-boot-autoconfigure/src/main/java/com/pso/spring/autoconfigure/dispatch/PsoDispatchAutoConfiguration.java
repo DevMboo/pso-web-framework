@@ -111,7 +111,7 @@ public class PsoDispatchAutoConfiguration {
                     try {
                         registry.add(new Events.Decl(e.path("name").asText(), e.path("version").asInt(0), e.path("channel").asText(), schema,
                             e.has("compatibility") ? e.get("compatibility").asText() : "full", accepts, !e.has("publish") || e.get("publish").asBoolean(true),
-                            e.has("key") ? e.get("key").asText() : null));
+                            e.has("key") ? e.get("key").asText() : null, e.has("from") ? e.get("from").asText() : null));
                     } catch (RuntimeException ex) {
                         problems.add(r.getFilename() + ": " + ex.getMessage());
                     }

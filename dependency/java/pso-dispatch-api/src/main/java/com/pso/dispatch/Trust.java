@@ -147,6 +147,23 @@ public record Trust(Mode mode, String signingKey, Map<String, List<String>> keys
         return Verdict.INVALID;
     }
 
+    /**
+     * May the service named by an envelope publish this event type? A signature proves WHO sent a message, not that the sender owns the
+     * event: without this, any trusted service (or a leaked key of this very service) could publish another service's events. The
+     * declaration names its publisher ({@code from}): only that service; the envelope names this service itself: only an event this
+     * service publishes; otherwise any service whose signature verifies. Identical in every runtime
+     * (support/fixtures/contracts/dispatch/producers.json).
+     */
+    public static boolean producerAllowed(String self, Events.Decl decl, String claimedSource) {
+        if (decl.from() != null) {
+            return decl.from().equals(claimedSource);
+        }
+        if (self.equals(claimedSource)) {
+            return decl.publish();
+        }
+        return true;
+    }
+
     /** {@code PSO_DISPATCH_TRUST_KEY_USERS_SERVICE} names the service {@code users-service} (the same convention as the Node runtime). */
     public static Map<String, List<String>> keysFromEnvironment(Map<String, String> env) {
         Map<String, List<String>> out = new LinkedHashMap<>();

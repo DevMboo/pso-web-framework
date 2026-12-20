@@ -12,6 +12,7 @@ import { addNamedImport, addToArrayProperty } from "./ts-edit.ts";
 import { runPlan } from "./commands-http.ts";
 import { requireConsistent, springStructure } from "./project-structure.ts";
 import { makeClientCommand } from "./client-gen.ts";
+import { discoverDispatch } from "./dispatch-static.ts";
 
 /**
  * Generators for the artifacts whose role used to be ambiguous. Each one states what it generates and how the framework uses it:
@@ -243,7 +244,7 @@ const schemaOf = (fields: Field[]): Record<string, unknown> => ({
   properties: Object.fromEntries(fields.map((f) => [f.name, { type: f.optional ? [f.type, "null"] : f.type }])),
 });
 
-interface EventSpec { name: string; version: number; channel: string; key?: string; fields: Field[]; consumeOnly: boolean }
+interface EventSpec { name: string; version: number; channel: string; key?: string; fields: Field[]; consumeOnly: boolean; from?: string }
 
 function eventSpec(ctx: Ctx): EventSpec {
   const name = ctx.positionals[0];
@@ -256,7 +257,31 @@ function eventSpec(ctx: Ctx): EventSpec {
   const fields = parseFields(str(ctx.flags["fields"]));
   const key = str(ctx.flags["key"]);
   if (key !== undefined && !fields.some((f) => f.name === key && !f.optional)) throw new CliError(`--key "${key}" must be one of the required --fields`, "The key orders the events of one entity: it is a field every event carries");
-  return { name, version: Number(versionRaw), channel, ...(key ? { key } : {}), fields, consumeOnly: ctx.flags["consume-only"] === true };
+  const consumeOnly = ctx.flags["consume-only"] === true;
+  const from = publisherOf(ctx, name, consumeOnly);
+  return { name, version: Number(versionRaw), channel, ...(key ? { key } : {}), fields, consumeOnly, ...(from ? { from } : {}) };
+}
+
+/**
+ * The publisher a consumed event accepts (`from`): --from, or the only workspace service that publishes the event. Without it, with
+ * publisher authentication on, any trusted service may publish the event (see dispatch/security-and-observability.md).
+ */
+function publisherOf(ctx: Ctx, name: string, consumeOnly: boolean): string | undefined {
+  const flag = str(ctx.flags["from"]);
+  if (flag !== undefined) {
+    if (!consumeOnly) throw new CliError("--from names the publisher of an event this service only consumes", "Add --consume-only, or drop --from: a service that publishes the event is its publisher");
+    if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(flag) || flag.length > 100) throw new CliError(`Invalid --from "${flag}"`, "Name the publishing service as the workspace names it, e.g. orders-service");
+    return flag;
+  }
+  if (!consumeOnly) return undefined;
+  try {
+    const root = findWorkspaceRoot(ctx.cwd);
+    if (!root) return undefined;
+    const config = loadWorkspace(root).config;
+    if (!config) return undefined;
+    const publishers = discoverDispatch(root, config).filter((d) => d.events.some((e) => e.name === name && e.publish)).map((d) => d.service);
+    return publishers.length === 1 ? publishers[0] : undefined;
+  } catch { return undefined; }
 }
 
 /** orders.placed -> OrdersPlaced / orders-placed */
@@ -292,7 +317,7 @@ function springDispatchEvent(ctx: Ctx, p: Project, spec: EventSpec): number {
   if (doc.events.some((e) => e["name"] === spec.name && Number(e["version"]) === spec.version)) throw new CliError(`${spec.name} version ${spec.version} is already declared in ${rel}`, "A published contract is never edited in place: declare the next --version for a change");
   doc.events.push({
     name: spec.name, version: spec.version, channel: spec.channel, ...(spec.key ? { key: spec.key } : {}), compatibility: "full",
-    ...(spec.consumeOnly ? { publish: false } : {}), schema: schemaOf(spec.fields),
+    ...(spec.consumeOnly ? { publish: false } : {}), ...(spec.from ? { from: spec.from } : {}), schema: schemaOf(spec.fields),
   });
   const cls = `${eventClass(spec.name)}Event`;
   const record = `package ${ev.pkg};
@@ -406,7 +431,7 @@ function nodeDispatchEvent(ctx: Ctx, p: Project, spec: EventSpec): number {
   const schemaRel = `schemas/${eventFile(spec.name)}${spec.version > 1 ? `.v${spec.version}` : ""}.schema.ts`;
   if (read(`${dir}/${schemaRel}`) !== undefined) throw new CliError(`${dir}/${schemaRel} already exists`, "Existing code is never overwritten");
   plan.create[`${dir}/${schemaRel}`] = `// Contract of the PSO Dispatch event "${spec.name}" (version ${spec.version}): what every publisher sends and every consumer accepts.\n// A published version is never changed; declare the next version instead (\`pso dispatch:lock\` records and checks it).\nexport default ${JSON.stringify(schemaOf(spec.fields), null, 2)};\n`;
-  const entry = `{ name: "${spec.name}", version: ${spec.version}, channel: "${spec.channel}"${spec.key ? `, key: "${spec.key}"` : ""}${spec.consumeOnly ? ", publish: false" : ""}, schema: "${schemaRel}" }`;
+  const entry = `{ name: "${spec.name}", version: ${spec.version}, channel: "${spec.channel}"${spec.key ? `, key: "${spec.key}"` : ""}${spec.consumeOnly ? ", publish: false" : ""}${spec.from ? `, from: "${spec.from}"` : ""}, schema: "${schemaRel}" }`;
   try { events = addToArrayProperty(events, "events", entry); }
   catch { throw new CliError(`${eventsRel} has no \`events: [ ... ]\` array literal`, "Declare events as a literal array inside defineEvents({ ... })"); }
   plan[created ? "create" : "update"][eventsRel] = events;
@@ -465,15 +490,15 @@ export const MAKE_COMMANDS: Record<string, Command> = {
   "make:listener": localListener(),
 
   "make:dispatch-event": {
-    usage: "pso make:dispatch-event <event.name> [--service <name>] [--fields \"orderId:string,total:number,note?:string\"] [--key <field>] [--channel <name>] [--version 1] [--consume-only] [--module <dir>] [--dry-run] [--force] [--json]",
-    summary: "Declare a DISTRIBUTED PSO Dispatch event and its payload contract. Spring and the native runtimes: dispatch/*.events.json (Spring also gets a payload record); orchestrator: src/dispatch/<module>/EVENTS.pso.ts and a schema. --consume-only declares an event another service publishes",
+    usage: "pso make:dispatch-event <event.name> [--service <name>] [--fields \"orderId:string,total:number,note?:string\"] [--key <field>] [--channel <name>] [--version 1] [--consume-only [--from <publisher>]] [--module <dir>] [--dry-run] [--force] [--json]",
+    summary: "Declare a DISTRIBUTED PSO Dispatch event and its payload contract. Spring and the native runtimes: dispatch/*.events.json (Spring also gets a payload record); orchestrator: src/dispatch/<module>/EVENTS.pso.ts and a schema. --consume-only declares an event another service publishes; --from (default: the only workspace service that publishes it) is the one service it is accepted from",
     next: "`pso dispatch:validate`, then `pso make:dispatch-handler <event.name>` in the services that consume it",
     run(ctx) {
       const p = resolveProject(ctx);
       const spec = eventSpec(ctx);
       if (isNativeRuntime(p.runtime)) {
         const svc = declOf(ctx, p)?.name ?? p.root.split(/[\\/]/).pop()!;
-        const files = nativeDispatchEvent(p.root, p.runtime as NativeRuntime, svc, { name: spec.name, version: spec.version, channel: spec.channel, ...(spec.key ? { key: spec.key } : {}), consumeOnly: spec.consumeOnly, schema: schemaOf(spec.fields) });
+        const files = nativeDispatchEvent(p.root, p.runtime as NativeRuntime, svc, { name: spec.name, version: spec.version, channel: spec.channel, ...(spec.key ? { key: spec.key } : {}), consumeOnly: spec.consumeOnly, ...(spec.from ? { from: spec.from } : {}), schema: schemaOf(spec.fields) });
         const rows = writeFiles(p.root, files, { dryRun: dry(ctx), force: true });
         emit(ctx, { dryRun: dry(ctx), event: spec.name, version: spec.version, channel: spec.channel, files: rows }, rows.map((r) => `${dry(ctx) ? "[dry-run] " : ""}${r.action.padEnd(10)} ${r.path}`).join("\n")
           + (dry(ctx) ? "" : `\n\nnext: ${spec.consumeOnly ? `pso make:dispatch-handler ${spec.name} --service ${svc}` : `publish it with the service's Dispatch (or its transactional outbox); consumers declare it with --consume-only`}, then pso dispatch:validate`));

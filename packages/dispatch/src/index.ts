@@ -6,5 +6,5 @@ export { Dispatch, DispatchRuntime, DEFAULT_SETTINGS, type DispatchSettings, typ
 export { loadDispatchConfig, describeDispatchConfig, idempotencyOf, parseDuration, DispatchConfigError, type DispatchConfig, type ProviderName, type ConfigIssue } from "./config.ts";
 export * from "./bootstrap.ts";
 export { currentDispatchTrace, type DispatchTracer, type DispatchSpan, type TraceCarrier } from "./tracing.ts";
-export { SIGNATURE_HEADER, TRUST_MODES, NO_TRUST, signMessage, verifyMessage, loadTrustKeys, type DispatchTrust, type TrustMode, type Verdict } from "./trust.ts";
+export { SIGNATURE_HEADER, TRUST_MODES, NO_TRUST, signMessage, verifyMessage, producerAllowed, isServiceName, loadTrustKeys, type DispatchTrust, type TrustMode, type Verdict } from "./trust.ts";
 export { BacklogSampler, hasBacklogProbe, DEFAULT_BACKLOG, type BacklogProbe, type BacklogSnapshot, type BacklogSettings, type ConsumerBacklog, type DeadLetterDepth } from "./backlog.ts";

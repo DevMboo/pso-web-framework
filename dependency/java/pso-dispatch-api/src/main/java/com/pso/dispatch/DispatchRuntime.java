@@ -345,6 +345,15 @@ public final class DispatchRuntime implements PsoDispatch {
         // who published this? env.source() is only a claim; with trust enabled it must be backed by a signature of that service's key
         String verifiedSource = null;
         if (trust.mode() != Trust.Mode.OFF) {
+            // ownership before authenticity: a message whose envelope names a service that does not publish this event type is refused
+            // even when that service's signature is valid (a trusted service, or a leaked key of this one, must not speak for another)
+            if (!Trust.producerAllowed(settings.source(), decl, env.source())) {
+                untrusted.incrementAndGet();
+                poison.incrementAndGet();
+                LOG.warn("message refused: the claimed publisher does not publish this event: event={} id={} claimedSource={} publisher={} channel={}", env.type(), env.id(), env.source(), decl.from(), d.channel());
+                deadLetter(d, group, 0, "PSO_DISPATCH_UNTRUSTED:not-producer");
+                return;
+            }
             Trust.Verdict verdict = trust.verify(d.channel(), d.body(), d.headers() == null ? null : d.headers().get(Trust.HEADER), env.source());
             if (verdict == Trust.Verdict.VERIFIED) {
                 verifiedSource = env.source();

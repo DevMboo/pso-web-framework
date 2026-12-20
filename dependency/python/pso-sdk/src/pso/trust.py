@@ -12,7 +12,10 @@ import hashlib
 import hmac
 import re
 from dataclasses import dataclass, field
-from typing import Literal, Mapping
+from typing import Literal, Mapping, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .events import EventDecl
 
 SIGNATURE_HEADER = "x-pso-signature"
 MIN_KEY_LENGTH = 32
@@ -85,3 +88,16 @@ def load_trust_keys(env: Mapping[str, str], own_source: str, mode: TrustMode, pr
             continue
         add(source, [x.strip() for x in value.split(",") if x.strip()], name)
     return DispatchTrust(mode=mode, signing_key=signing if signing and len(signing) >= MIN_KEY_LENGTH else None, keys={k: tuple(v) for k, v in keys.items()})
+
+
+def is_service_name(s: str) -> bool:
+    return len(s) <= 100 and re.fullmatch(r"[a-z][a-z0-9]*(-[a-z0-9]+)*", s) is not None
+
+
+def producer_allowed(self_source: str, decl: "EventDecl", claimed_source: str) -> bool:
+    """May the service named by an envelope publish this event type? A signature proves WHO sent a message, not that the sender owns
+    the event: the declaration names its publisher (``from``): only that service; the envelope names this service itself: only an event
+    it publishes; otherwise any service whose signature verifies. Identical in every runtime (support/fixtures/contracts/dispatch/producers.json)."""
+    if decl.from_ is not None:
+        return claimed_source == decl.from_
+    return claimed_source != self_source or decl.publish

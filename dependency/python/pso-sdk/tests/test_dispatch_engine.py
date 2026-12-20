@@ -104,3 +104,29 @@ def test_required_trust_refuses_unsigned_and_accepts_signed() -> None:
         await until(lambda: got == ["orders"] and consumer.metrics.untrusted == 1)
         await consumer.stop()
     asyncio.run(main())
+
+
+def test_a_signed_event_from_a_service_that_does_not_publish_it_is_refused() -> None:
+    """pentest F02: the consumer's own key, or another trusted service's key, must not speak for the owner of an event type."""
+    async def main() -> None:
+        keys = {"orders": "o" * 40, "catalog": "c" * 40, "billing": "b" * 40}
+        shared = MemoryAdapter()
+        got: dict[str, list[str | None]] = {"undeclared": [], "declared": []}
+        consumers = []
+        for group, from_ in (("undeclared", None), ("declared", "orders")):
+            reg = EventRegistry()
+            reg.add(EventDecl("orders.placed", 1, "orders", SCHEMA, publish=False, from_=from_))
+            s = DispatchSettings(enabled=True, provider="memory", max_attempts=3, initial_delay_ms=1,
+                                 trust=DispatchTrust("required", keys["catalog"], {"catalog": (keys["catalog"],), "orders": (keys["orders"],), "billing": (keys["billing"],)}))
+            c = Dispatch(source="catalog", settings=s, adapter=shared, registry=reg)
+            c.register("orders.placed", lambda p, ctx, g=group: got[g].append(ctx.verified_source), group=group)
+            await c.start()
+            consumers.append(c)
+        for source, key in keys.items():
+            pub, _ = runtime(source, DispatchTrust("off", key, {}), shared)
+            await pub.publish("orders.placed", {"orderId": source})
+        await until(lambda: sorted(got["undeclared"]) == ["billing", "orders"] and got["declared"] == ["orders"]
+                    and sum(c.metrics.untrusted for c in consumers) == 3)
+        for c in consumers:
+            await c.stop()
+    asyncio.run(main())

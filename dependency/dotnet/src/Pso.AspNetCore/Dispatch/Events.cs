@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace Pso.Dispatch;
 
 /// <summary>One declared event (a <c>dispatch/*.events.json</c> entry, the format of every non-Node runtime).</summary>
-public sealed record EventDecl(string Name, int Version, string Channel, JsonObject? Schema = null, string Compatibility = "full", int[]? Accepts = null, bool Publish = true, string? Key = null)
+public sealed record EventDecl(string Name, int Version, string Channel, JsonObject? Schema = null, string Compatibility = "full", int[]? Accepts = null, bool Publish = true, string? Key = null, string? From = null)
 {
     public int[] AcceptedVersions => Accepts ?? [];
 
@@ -57,7 +57,7 @@ public sealed class EventRegistry
             if (bad.Count > 0) continue;
             foreach (var e in items.OfType<JsonObject>())
                 decls.Add(new EventDecl((string)e["name"]!, (int)Schema.AsDouble(e["version"]!), (string)e["channel"]!, e["schema"]?.DeepClone() as JsonObject, (string?)e["compatibility"] ?? "full",
-                    e["accepts"] is JsonArray a ? a.Select(x => (int)Schema.AsDouble(x!)).ToArray() : null, e["publish"] is not JsonValue pv || pv.GetValueKind() != JsonValueKind.False, (string?)e["key"]));
+                    e["accepts"] is JsonArray a ? a.Select(x => (int)Schema.AsDouble(x!)).ToArray() : null, e["publish"] is not JsonValue pv || pv.GetValueKind() != JsonValueKind.False, (string?)e["key"], (string?)e["from"]));
         }
         if (problems.Count > 0) throw new DispatchException("PSO_DISPATCH_DECLARATION", "invalid event declarations:\n - " + string.Join("\n - ", problems));
         foreach (var d in decls) reg.Add(d);
@@ -84,6 +84,8 @@ public sealed class EventRegistry
             if (e["compatibility"] is JsonNode comp && !new[] { "backward", "forward", "full", "none" }.Contains((string?)comp)) p.Add($"{at}: unknown compatibility policy");
             if (e["accepts"] is JsonNode acc && (acc is not JsonArray aa || aa.Any(v => !Schema.IsInteger(v) || Schema.AsDouble(v!) < 1 || (versionOk && Schema.AsDouble(v!) >= Schema.AsDouble(e["version"]!))))) p.Add($"{at}: accepts must list older versions");
             if (e.ContainsKey("schema")) p.AddRange(Schema.SchemaProblems(e["schema"]).Select(x => $"{at}: {x}"));
+            if (e["from"] is JsonNode fr && (fr is not JsonValue fv || !fv.TryGetValue<string>(out var fromName) || !DispatchTrust.IsServiceName(fromName))) p.Add($"{at}: from must name a service (lower-case, e.g. orders-service)");
+            if (e["from"] is not null && !(e["publish"] is JsonValue pf && pf.GetValueKind() == JsonValueKind.False)) p.Add($"{at}: from names the publisher of an event this service only consumes: it needs publish: false");
             if (name is not null && channel is not null)
             {
                 if (channels.TryGetValue(name, out var prev) && prev != channel) p.Add($"event \"{name}\" is declared on two channels (\"{prev}\" and \"{channel}\")");

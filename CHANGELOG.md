@@ -101,6 +101,13 @@
     relayed: the orchestrator answers its own problem for the same status (5xx becomes 502). JSON errors of a service pass unchanged.
   - a route parameter that decodes to a path separator (`%2F`, `%5C`) or a control character matches no route (404), so
     `/customers/..%2F..%2Factuator%2Fenv` never reaches a service.
+  - Dispatch checks event ownership, not only the signature (all five runtimes). A consumer could be sent an `orders.placed` that
+    named itself (or another trusted service) as the source, signed with that service's own valid key, and handled it as if `orders`
+    had published it. With publisher authentication on, a consumer now refuses an event it only consumes (`publish: false`) when the
+    envelope names the consumer itself, and, when the declaration names the publisher with the new `from` field, any source other
+    than that publisher. The event goes to `<channel>.dlq` with `PSO_DISPATCH_UNTRUSTED:not-producer`. `pso dispatch:validate` reports
+    a `from` that names a service which does not publish the event (`PSO_DISPATCH_016`) and suggests `from` where exactly one service
+    publishes a consumed event (`PSO_DISPATCH_017`). Add `"from": "<publisher>"` to every consumed event to close the gap fully.
 
 ### Fixed (found by the chat fixtures)
 - `pso frontend:dev` gave the shell no microfrontend in the standard layout: the development runtime configuration looked for MEIs

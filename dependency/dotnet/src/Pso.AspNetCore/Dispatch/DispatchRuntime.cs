@@ -143,6 +143,18 @@ public sealed class DispatchRuntime(PsoSettings settings, IDispatchAdapter adapt
         var privileged = mine.Any(h => h.RequireVerified);
         if (_s.Trust.Mode != TrustMode.Off || privileged)
         {
+            // ownership before authenticity: a message whose envelope names a service that does not publish this event type is refused even
+            // when that service's signature is valid (a trusted service, or a leaked key of this one, must not speak for another)
+            if (!DispatchTrust.ProducerAllowed(settings.Service, decl, env.Source))
+            {
+                Interlocked.Increment(ref Metrics.Untrusted); Interlocked.Increment(ref Metrics.Poison);
+                log.LogWarning("message refused: the claimed publisher does not publish this event {Event} {Id} {ClaimedSource} {Publisher}", env.Type, env.Id, env.Source, decl.From);
+                await DeadLetterAsync(d, group, 0, "PSO_DISPATCH_UNTRUSTED:not-producer");
+                return;
+            }
+        }
+        if (_s.Trust.Mode != TrustMode.Off || privileged)
+        {
             var verdict = _s.Trust.Verify(d.Channel, d.Body, d.Headers.GetValueOrDefault(DispatchTrust.Header), env.Source);
             if (verdict == "verified") verified = env.Source;
             else if (_s.Trust.Mode == TrustMode.Required || verdict == "invalid" || privileged)

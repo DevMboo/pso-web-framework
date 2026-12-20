@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  DispatchRuntime, DEFAULT_SETTINGS, EventRegistry, SIGNATURE_HEADER, signMessage, verifyMessage, loadTrustKeys, loadDispatchConfig, describeDispatchConfig, DispatchConfigError,
+  DispatchRuntime, DEFAULT_SETTINGS, EventRegistry, SIGNATURE_HEADER, signMessage, verifyMessage, producerAllowed, definitionProblems, loadTrustKeys, loadDispatchConfig, describeDispatchConfig, DispatchConfigError,
   type ConsumeContext, type DispatchAdapter, type DispatchTrust, type TrustMode,
 } from "../src/index.ts";
 import { MemoryAdapter } from "../src/testing.ts";
@@ -61,6 +61,44 @@ test("signature fixtures shared with Java: both runtimes produce and accept exac
     assert.equal(signMessage(c.key, c.channel, Buffer.from(c.body, "utf8")), c.signature, c.name);
     assert.equal(verifyMessage(trust("required", { "some-service": [c.key] }), c.channel, Buffer.from(c.body, "utf8"), c.signature, "some-service"), "verified", c.name);
   }
+});
+
+test("event ownership fixtures shared by every runtime: who may publish an event type, and which declarations are invalid", () => {
+  const fx = JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "..", "support/fixtures/contracts/dispatch", "producers.json"), "utf8")) as { cases: Array<{ name: string; self: string; decl: { publish?: boolean; from?: string }; source: string; allowed: boolean }>; invalidDeclarations: Array<{ name: string; event: Record<string, unknown> }> };
+  assert.ok(fx.cases.length >= 9);
+  for (const c of fx.cases) assert.equal(producerAllowed(c.self, c.decl, c.source), c.allowed, c.name);
+  for (const c of fx.invalidDeclarations) assert.ok(definitionProblems({ events: [c.event as never] }).some((p) => /from /.test(p)), c.name);
+  assert.deepEqual(definitionProblems({ events: [{ name: "orders.placed", version: 1, channel: "orders.events", publish: false, from: "orders" }] }), []);
+});
+
+test("event ownership (pentest F02): a validly signed message whose source does not publish the event type is refused, unprocessed", async () => {
+  const bus = new MemoryAdapter();
+  const CH = "orders.events";
+  const O = { orders: "orders-key-".padEnd(40, "o"), catalog: "catalog-key-".padEnd(40, "c"), billing: "billing-key-".padEnd(40, "b") };
+  const consumer = (from?: string) => {
+    const registry = new EventRegistry();
+    registry.add({ name: "orders.placed", version: 1, channel: CH, publish: false, ...(from ? { from } : {}) });
+    const rt = new DispatchRuntime({ settings: { source: "catalog", ...DEFAULT_SETTINGS, shutdownTimeoutMs: 3000, trust: { mode: "required", signingKey: O.catalog, keys: new Map([["catalog", [O.catalog]], ["orders", [O.orders]], ["billing", [O.billing]]]) } }, adapter: bus, registry, sleep: async () => undefined, log: () => undefined });
+    const seen: string[] = [];
+    rt.registerFunction("orders.placed", (_p, c: ConsumeContext) => { seen.push(c.verifiedSource!); }, { group: from ? "declared" : "undeclared" });
+    return { rt, seen };
+  };
+  const publisher = (source: string, key: string) => {
+    const registry = new EventRegistry();
+    registry.add({ name: "orders.placed", version: 1, channel: CH });
+    return new DispatchRuntime({ settings: { source, ...DEFAULT_SETTINGS, shutdownTimeoutMs: 3000, trust: { mode: "off", signingKey: key, keys: new Map() } }, adapter: bus, registry, sleep: async () => undefined });
+  };
+  const undeclared = consumer(), declared = consumer("orders");
+  const pubs = [publisher("orders", O.orders), publisher("catalog", O.catalog), publisher("billing", O.billing)];
+  for (const r of [undeclared.rt, declared.rt, ...pubs]) await r.start();
+  for (const p of pubs) await p.publish("orders.placed", { orderId: "x" });
+  // undeclared: the real producer and another trusted service pass, the consumer's OWN key never speaks for orders.placed
+  // declared (from: orders): only orders passes
+  await until(() => undeclared.seen.length === 2 && declared.seen.length === 1 && dlqReasons(bus, CH).length === 3);
+  assert.deepEqual(undeclared.seen.sort(), ["billing", "orders"]);
+  assert.deepEqual(declared.seen, ["orders"]);
+  assert.deepEqual(dlqReasons(bus, CH), ["PSO_DISPATCH_UNTRUSTED:not-producer", "PSO_DISPATCH_UNTRUSTED:not-producer", "PSO_DISPATCH_UNTRUSTED:not-producer"]);
+  for (const r of [undeclared.rt, declared.rt, ...pubs]) await r.stop();
 });
 
 test("authorized publication: a signed message is consumed and the handler learns WHO was verified", async () => {

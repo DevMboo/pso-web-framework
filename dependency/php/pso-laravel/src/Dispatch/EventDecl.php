@@ -20,6 +20,8 @@ final class EventDecl
         public readonly array $accepts = [],
         public readonly bool $publish = true,
         public readonly ?string $key = null,
+        /** the service that publishes an event this service only consumes: with publisher authentication on, the only accepted source */
+        public readonly ?string $from = null,
     ) {
     }
 

@@ -14,6 +14,7 @@ from typing import Any, Iterable
 from .envelope import is_channel_name, is_event_name
 from .errors import DispatchError
 from .schema import schema_problems
+from .trust import is_service_name
 
 COMPATIBILITY = ("backward", "forward", "full", "none")
 
@@ -28,6 +29,8 @@ class EventDecl:
     accepts: tuple[int, ...] = ()
     publish: bool = True
     key: str | None = None
+    #: the service that publishes an event this service only consumes: with publisher authentication on, the only accepted source
+    from_: str | None = None
     file: str | None = field(default=None, compare=False)
 
     def key_of(self, payload: Any) -> str | None:
@@ -66,6 +69,10 @@ def declaration_problems(items: Iterable[dict[str, Any]], where: str = "") -> li
             p.append(f"{at}: accepts must list older versions")
         if "schema" in e:
             p.extend(f"{at}: {x}" for x in schema_problems(e["schema"]))
+        if "from" in e and (not isinstance(e["from"], str) or not is_service_name(e["from"])):
+            p.append(f"{at}: from must name a service (lower-case, e.g. orders-service)")
+        if "from" in e and e.get("publish", True) is not False:
+            p.append(f"{at}: from names the publisher of an event this service only consumes: it needs publish: false")
         if isinstance(name, str) and isinstance(channel, str):
             prev = channels.get(name)
             if prev and prev != channel:
@@ -122,7 +129,7 @@ class EventRegistry:
                 continue
             for e in items:
                 decls.append(EventDecl(name=e["name"], version=e["version"], channel=e["channel"], schema=e.get("schema"), compatibility=e.get("compatibility", "full"),
-                                       accepts=tuple(e.get("accepts", [])), publish=e.get("publish", True) is not False, key=e.get("key"), file=f.name))
+                                       accepts=tuple(e.get("accepts", [])), publish=e.get("publish", True) is not False, key=e.get("key"), from_=e.get("from"), file=f.name))
         if problems:
             raise DispatchError("PSO_DISPATCH_DECLARATION", "invalid event declarations:\n - " + "\n - ".join(problems))
         for x in decls:

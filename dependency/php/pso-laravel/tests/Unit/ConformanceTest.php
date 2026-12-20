@@ -8,6 +8,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Pso\Dispatch\DispatchException;
 use Pso\Dispatch\Envelope;
+use Pso\Dispatch\EventDecl;
+use Pso\Dispatch\EventRegistry;
 use Pso\Dispatch\Schema;
 use Pso\Dispatch\Trust;
 use Pso\Http\Correlation;
@@ -60,6 +62,20 @@ final class ConformanceTest extends TestCase
             $this->assertSame('unsigned', $t->verify($c->channel, $c->body, null, 'fixture-service'));
             $this->assertSame('unknown-source', $t->verify($c->channel, $c->body, $c->signature, 'other'));
         }
+    }
+
+    public function testEventOwnership(): void
+    {
+        $fx = self::fixture('dispatch/producers.json');
+        $this->assertGreaterThanOrEqual(9, count($fx->cases));
+        foreach ($fx->cases as $c) {
+            $decl = new EventDecl('orders.placed', 1, 'orders.events', publish: ($c->decl->publish ?? true) !== false, from: $c->decl->from ?? null);
+            $this->assertSame($c->allowed, Trust::producerAllowed($c->self, $decl, $c->source), $c->name);
+        }
+        foreach ($fx->invalidDeclarations as $c) {
+            $this->assertNotEmpty(array_filter(EventRegistry::problems([$c->event]), fn ($p) => str_contains($p, 'from ')), $c->name);
+        }
+        $this->assertSame([], EventRegistry::problems([(object) ['name' => 'orders.placed', 'version' => 1, 'channel' => 'orders.events', 'publish' => false, 'from' => 'orders']]));
     }
 
     public function testSchemaCases(): void

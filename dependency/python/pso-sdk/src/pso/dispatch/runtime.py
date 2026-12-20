@@ -25,7 +25,7 @@ from ..observability import current_correlation_id, current_traceparent
 from ..tracing import consumer_span, producer_span
 from ..schema import validate
 from ..settings import DispatchSettings
-from ..trust import NO_TRUST, SIGNATURE_HEADER, DispatchTrust, sign_message, verify_message
+from ..trust import NO_TRUST, SIGNATURE_HEADER, DispatchTrust, producer_allowed, sign_message, verify_message
 from .adapter import Delivery, DispatchAdapter, IdempotencyStore, MemoryIdempotencyStore, PublishResult, Subscription, SubscriptionHandle
 from .backlog import BacklogSampler, BacklogSnapshot, has_backlog_probe
 from .retry import RetryPolicy, attempt_of, policy_of, retry_headers
@@ -271,6 +271,14 @@ class Dispatch:
         verified: str | None = None
         privileged = any(h.require_verified for h in mine)
         if self.trust.mode != "off" or privileged:
+            # ownership before authenticity: a message whose envelope names a service that does not publish this event type is refused
+            # even when that service's signature is valid (a trusted service, or a leaked key of this one, must not speak for another)
+            if not producer_allowed(self.source, decl, env.source):
+                self.metrics.untrusted += 1
+                self.metrics.poison += 1
+                log.warning("message refused: the claimed publisher does not publish this event", extra={"pso": {"event": env.type, "id": env.id, "claimedSource": env.source, "publisher": decl.from_}})
+                await self._dead_letter(d, group, 0, "PSO_DISPATCH_UNTRUSTED:not-producer")
+                return
             verdict = verify_message(self.trust, d.channel, d.body, d.headers.get(SIGNATURE_HEADER), env.source)
             if verdict == "verified":
                 verified = env.source
