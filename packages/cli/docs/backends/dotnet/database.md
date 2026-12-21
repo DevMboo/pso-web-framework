@@ -3,7 +3,7 @@ title: ASP.NET Core database
 description: PostgreSQL with Entity Framework Core in a generated ASP.NET Core service - the connection settings, the development database, EF Core migrations and how the reference products CRUD is built.
 order: 3
 keywords: [entity framework core, ef core, npgsql, postgresql, migrations, dotnet ef, DbContext, PSO_DB_HOST, AddPsoDatabase, crud]
-related: [backends/dotnet/overview, backends/dotnet/configuration, backends/dotnet/dispatch, microservices/runtimes]
+related: [backends/dotnet/overview, backends/dotnet/configuration, backends/dotnet/dispatch, backends/runtimes]
 prerequisites: [backends/dotnet/overview]
 ---
 A generated ASP.NET Core service stores its data in PostgreSQL through Entity Framework Core and the Npgsql provider. The reference CRUD needs a database, so `pso create service billing --runtime dotnet` declares `"db": "postgres"` in `pso.workspace.json` (`--db postgres` is the default). That declaration is what tells the infrastructure engine to give the service its own PostgreSQL, user and password secret.

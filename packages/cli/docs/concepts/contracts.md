@@ -3,7 +3,7 @@ title: Contracts
 description: Versioned JSON contracts between services, the route contract that gates exposure, the drift check that keeps both copies honest, and how to evolve a contract safely.
 order: 9
 keywords: [contract, json, semver, drift, PSO_CONTRACT_DRIFT, PSO_CONTRACT_UNKNOWN_SERVICE]
-related: [microservices/service-contracts, getting-started/first-endpoint, orchestrator/routes]
+related: [backends/service-contracts, getting-started/first-endpoint, orchestrator/routes]
 ---
 PSO uses two kinds of contract.
 
@@ -53,7 +53,7 @@ Always change both copies in the same commit (regenerating with `--force` rewrit
 
 ## What contracts are not
 
-They are not an OpenAPI replacement and do not validate bodies at run time; they describe the operations the gateway exposes and let tooling check consistency. Run-time body validation is the job of [DTO validation](/orchestrator/dto-validation) in the gateway and Jakarta Validation in the service.
+They are not an OpenAPI replacement and do not validate bodies at run time; they describe the operations the gateway exposes and let tooling check consistency. Run-time body validation is the job of [DTO validation](/orchestrator/requests/dto-validation) in the gateway and Jakarta Validation in the service.
 
 ## Common mistakes
 
@@ -63,5 +63,5 @@ They are not an OpenAPI replacement and do not validate bodies at run time; they
 
 ## Next steps
 
-- [Service contracts](/microservices/service-contracts)
+- [Service contracts](/backends/service-contracts)
 - [First endpoint](/getting-started/first-endpoint)

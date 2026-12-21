@@ -19,7 +19,7 @@ Consider `GET /products` in a workspace with a TypeScript gateway and a Spring `
 
 ## From a file to an HTTP response
 
-1. The workspace declares `gateway` and `catalog`. A directory alone does not register a service. [Workspace and service registration](/microservices/service-registration) explains the declaration.
+1. The workspace declares `gateway` and `catalog`. A directory alone does not register a service. [Workspace and service registration](/backends/service-registration) explains the declaration.
 2. PSO discovers the gateway route directory by its path and reads its literal declarations. Discovery does not run arbitrary application code. [Path Structure Working](/concepts/path-structure-working) explains what the path means.
 3. `MODULE.pso.ts` makes the controller and its dependencies available. A class existing on disk does not automatically become a provider. [Module composition](/concepts/module-composition) and [dependency injection](/concepts/dependency-injection) show the boundary.
 4. `ROUTES.pso.ts` names the controller action, HTTP method, path, target and access policy. A decorator on a controller is insufficient by itself. [Declarative architecture](/concepts/declarative-architecture) explains why the registry is explicit.

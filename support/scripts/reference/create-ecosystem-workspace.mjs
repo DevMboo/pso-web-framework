@@ -79,7 +79,7 @@ edit("services/inventory/app/Dispatch/BillingProductCreatedHandler.php", (t) => 
 edit("services/billing/src/Billing/Services/ProductService.cs", (t) => t.replace("public sealed class ProductService(BillingDbContext db)", "public sealed class ProductService(BillingDbContext db, Pso.EntityFrameworkCore.IPsoOutbox outbox, Pso.Channels.IPsoChannels channels)")
   .replace("        db.Products.Add(p);\n        await SaveAsync(p.Sku, ct);", "        db.Products.Add(p);\n        outbox.Add(\"billing.product-created\", new { productId = p.Id.ToString(), sku = p.Sku, name = p.Name });\n        Pso.EntityFrameworkCore.PsoOutboxChannelExtensions.AddChannelEvent(outbox, channels, \"products\", \"billing.product-created\", new { productId = p.Id.ToString(), sku = p.Sku, name = p.Name });\n        await SaveAsync(p.Sku, ct);"));
 
-// catalog (Spring Boot): OpenTelemetry export is opt-in through the documented starter (devops/observability)
+// catalog (Spring Boot): OpenTelemetry export is opt-in through the documented starter (operations/observability/observability)
 edit("services/catalog/pom.xml", (t) => t.replace("      <artifactId>pso-http-spring-boot-starter</artifactId>\n    </dependency>", "      <artifactId>pso-http-spring-boot-starter</artifactId>\n    </dependency>\n    <dependency>\n      <groupId>com.pso</groupId>\n      <artifactId>pso-observability-starter</artifactId>\n    </dependency>"));
 
 // catalog (Spring Boot) is also a PRODUCER: when it receives billing's product it stores catalog.product-indexed in its transactional outbox

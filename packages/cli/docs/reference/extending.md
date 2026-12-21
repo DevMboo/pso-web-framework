@@ -3,7 +3,7 @@ title: Extending PSO
 description: Declarative plugins (generators, validation rules and commands registered per workspace, pinned by integrity, never executed during discovery), the incremental discovery cache, and where to add resource kinds, commands and checks to the framework itself.
 order: 40
 keywords: [extend, plugin, pso-plugin.json, plugin:add, plugin:update, plugin:remove, plugin:list, PSO_PLUGIN_RULE, PSO_PLUGIN_INTEGRITY, incremental discovery, PSO_NO_CACHE, custom command, guard, KindSpec, registry, CLI_NOTES]
-related: [decisions/why-no-code-execution-in-discovery, concepts/structural-discovery, orchestrator/guards, orchestrator/middleware-and-filters, concepts/convention-over-configuration]
+related: [concepts/why/why-no-code-execution-in-discovery, concepts/structural-discovery, orchestrator/requests/guards, orchestrator/requests/middleware-and-filters, concepts/convention-over-configuration]
 status: implemented
 ---
 > [!STATUS]
@@ -15,7 +15,7 @@ status: implemented
 
 There are three ways to extend PSO, from the lightest to the heaviest:
 
-- **Application code** extends the runtime through guards, middleware, filters, providers and DTO validators ([guards](/orchestrator/guards), [middleware and filters](/orchestrator/middleware-and-filters), [DTO validation](/orchestrator/dto-validation)). No framework change.
+- **Application code** extends the runtime through guards, middleware, filters, providers and DTO validators ([guards](/orchestrator/requests/guards), [middleware and filters](/orchestrator/requests/middleware-and-filters), [DTO validation](/orchestrator/requests/dto-validation)). No framework change.
 - **A plugin** adds generators, validation rules and commands to one workspace, as data: a folder with a `pso-plugin.json` manifest, registered with `pso plugin:add`. No framework change either.
 - **A framework change** adds resource kinds, built-in commands and documentation pages to PSO's own sources (the last part of this page).
 
@@ -31,7 +31,7 @@ A plugin is a folder: a directory of the workspace (`plugins/audit`) or an npm p
 
 Most plugins need no code: a generator is a template folder and a rule is a pattern.
 
-**What PSO never does with a plugin.** Discovery, `pso validate`, `pso doctor`, `pso plugin:list`, Studio and `pso ai:context` read the manifest and hash the plugin's files; they never import, require or run any of them ([why discovery does not execute code](/decisions/why-no-code-execution-in-discovery)). Nothing is downloaded: an npm plugin is installed by you, with npm, before it is registered. A plugin cannot replace or shadow a built-in command, and it cannot take a built-in command family as its name (a plugin named `deploy` or `make` is refused).
+**What PSO never does with a plugin.** Discovery, `pso validate`, `pso doctor`, `pso plugin:list`, Studio and `pso ai:context` read the manifest and hash the plugin's files; they never import, require or run any of them ([why discovery does not execute code](/concepts/why/why-no-code-execution-in-discovery)). Nothing is downloaded: an npm plugin is installed by you, with npm, before it is registered. A plugin cannot replace or shadow a built-in command, and it cannot take a built-in command family as its name (a plugin named `deploy` or `make` is refused).
 
 ### A complete plugin
 
@@ -324,7 +324,7 @@ A `KindSpec` says which suffix identifies a kind, which directory owns it and ho
 
 ## Next steps
 
-- [Why discovery does not execute application code](/decisions/why-no-code-execution-in-discovery)
+- [Why discovery does not execute application code](/concepts/why/why-no-code-execution-in-discovery)
 - [Structural discovery](/concepts/structural-discovery)
-- [Guards](/orchestrator/guards)
-- [Architecture decisions](/decisions/why-cli-manages-infrastructure)
+- [Guards](/orchestrator/requests/guards)
+- [Architecture decisions](/concepts/why/why-cli-manages-infrastructure)

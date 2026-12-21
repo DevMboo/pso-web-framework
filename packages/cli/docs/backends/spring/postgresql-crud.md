@@ -4,7 +4,7 @@ description: How the generated layered service persists its data - datasource an
 order: 22
 status: implemented
 keywords: [postgresql, spring data jpa, flyway, hikari, crud, repository, entity, specification, transaction, pagination, migration, outbox, database:enable, make:crud]
-related: [architecture/java-microservice, architecture/reference-crud, tutorials/crud-api, backends/spring/database-and-h2, dispatch/outbox, reference/error-standard]
+related: [backends/spring/java-microservice, concepts/structure/reference-crud, tutorials/crud-api, backends/spring/database-and-h2, dispatch/operate/outbox, reference/error-standard]
 ---
 `pso create service catalog` generates a service whose Product CRUD persists in PostgreSQL. This page reads its persistence layer
 file by file, with the code exactly as generated. The same pattern is what `pso make:crud` writes for every new resource.
@@ -145,7 +145,7 @@ concurrent creations: exactly one row), 404 and malformed ids, 401/403, and pagi
 
 | You want | Do |
 |---|---|
-| a complete resource like products | `pso make:crud order --service catalog [--orchestrator] --fields "..."` ([Generators](/architecture/generators)) |
+| a complete resource like products | `pso make:crud order --service catalog [--orchestrator] --fields "..."` ([Generators](/concepts/structure/generators)) |
 | one entity and its repository | `pso make:entity invoice --service catalog`, `pso make:repository invoice --service catalog`, then the table with `pso make:migration create-invoices --service catalog` |
 | a database in a service created with `--template empty` | `pso database:enable postgresql --service billing` (adds the driver, the datasource, Flyway and the schema validation) |
 | JDBC instead of JPA | inject `JdbcTemplate` in the service and keep the same transaction structure; write SQL with `?` parameters |
@@ -171,12 +171,12 @@ public ProductResponse create(CreateProductRequest request) {
 }
 ```
 
-Delivery is at-least-once, so consumers must tolerate a repeated event. Details: [transactional outbox](/dispatch/outbox).
+Delivery is at-least-once, so consumers must tolerate a repeated event. Details: [transactional outbox](/dispatch/operate/outbox).
 
 ## Production considerations
 
 - **Credentials**: environment variables or your secret manager only. The `prod` profile refuses H2.
-- **Pool**: set `DB_POOL_SIZE` from the database limit and the instance count; watch pool wait time in [metrics](/devops/observability).
+- **Pool**: set `DB_POOL_SIZE` from the database limit and the instance count; watch pool wait time in [metrics](/operations/observability/observability).
 - **Migrations**: run on start-up for a single instance; for many instances prefer a one-off migration job before the rollout. Never use `ddl-auto: update`.
 - **Backups and restore tests** are yours; PSO provisions the development database, it does not operate production databases.
 - **Timeouts**: a slow query holds a pooled connection. Add statement timeouts at the database role (`ALTER ROLE catalog_app SET statement_timeout = '5s'`).
@@ -207,7 +207,7 @@ Delivery is at-least-once, so consumers must tolerate a repeated event. Details:
 
 ## Next steps
 
-- [The reference CRUD](/architecture/reference-crud) and [Build a CRUD API](/tutorials/crud-api)
+- [The reference CRUD](/concepts/structure/reference-crud) and [Build a CRUD API](/tutorials/crud-api)
 - [Database selection and H2](/backends/spring/database-and-h2)
-- [Transactional outbox](/dispatch/outbox)
-- Projects that keep the 0.1 layout: [a CRUD by hand in the 0.1 layout](/architecture/manual-crud-0-1)
+- [Transactional outbox](/dispatch/operate/outbox)
+- Projects that keep the 0.1 layout: [a CRUD by hand in the 0.1 layout](/concepts/structure/manual-crud-0-1)

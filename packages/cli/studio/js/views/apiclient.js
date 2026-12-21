@@ -102,7 +102,7 @@ export async function apiClientView(ctx) {
   const historyBox = el("div", {}, historyList(hist.history));
   drawParams(); drawAuth(); drawBody(); drawEndpoints(); drawSaved();
 
-  return Page({ title: "API Client", question: "Send real requests to this workspace's endpoints, through the orchestrator or directly to a service, with real credentials.", docs: { path: "infrastructure/studio-api-client.html", text: "API Client" } },
+  return Page({ title: "API Client", question: "Send real requests to this workspace's endpoints, through the orchestrator or directly to a service, with real credentials.", docs: { path: "studio/infrastructure-and-api-client.html", text: "API Client" } },
     el("p", { class: "callout info" }, icon("shield-check"), "Requests go only to the targets this workspace declares (the API and each shell through the edge, the services as local processes or, when published, directly). TLS is verified against the environment's authority, redirects are not followed, credentials are masked in the history, and the history keeps no bodies."),
     el("div", { class: "client-grid" },
       Panel({ title: "Endpoints", iconName: "route", help: "Discovered from ROUTES.pso.ts and the services' contracts." }, filter, epList),

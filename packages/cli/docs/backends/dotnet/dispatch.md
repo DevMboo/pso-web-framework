@@ -3,7 +3,7 @@ title: ASP.NET Core Dispatch
 description: PSO Dispatch in an ASP.NET Core service - installing a broker provider, declaring events, publishing with IPsoDispatch or the transactional outbox, consuming with IDispatchHandler, and the PSO_DISPATCH_* settings.
 order: 6
 keywords: [dispatch, IPsoDispatch, IDispatchHandler, AddHandler, IPsoOutbox, outbox, events.json, make:dispatch-event, make:dispatch-handler, redis, rabbitmq, kafka]
-related: [dispatch/overview, dispatch/native-runtimes, dispatch/outbox, dispatch/reliability, backends/dotnet/database, backends/dotnet/configuration]
+related: [dispatch/overview, dispatch/native-runtimes, dispatch/operate/outbox, dispatch/operate/reliability, backends/dotnet/database, backends/dotnet/configuration]
 ---
 PSO Dispatch is the workspace's event system. A .NET service publishes and consumes the same envelope, with the same signatures, idempotency, retries and dead letters as the Node, Spring Boot, Laravel and Python services. A .NET consumer can therefore read what a Spring Boot service published, and the reverse ([Dispatch in the native runtimes](/dispatch/native-runtimes)). The runtime is part of `Pso.AspNetCore`, and each broker transport is a separate package.
 
@@ -152,7 +152,7 @@ dotnet Billing.dll pso:outbox failed --limit 100
 dotnet Billing.dll pso:outbox replay --id <event id>     # or --all
 ```
 
-`pso dispatch:outbox --service billing` prints the outbox steps for the service ([outbox](/dispatch/outbox)).
+`pso dispatch:outbox --service billing` prints the outbox steps for the service ([outbox](/dispatch/operate/outbox)).
 
 ## 4. Consume
 
@@ -234,7 +234,7 @@ When `HandleAsync` returns, the message is acknowledged. When it throws, the mes
 | `PSO_DISPATCH_IDEMPOTENCY_STORE` | `redis` with the Redis provider, else `memory` | where processed event ids are remembered (24 h); `memory` is refused in production |
 | `PSO_DISPATCH_IDEMPOTENCY_REDIS_URL` | the Redis URL | a separate Redis for the idempotency store |
 | `PSO_DISPATCH_OUTBOX_ENABLED` | `false` | runs the outbox relay |
-| `PSO_DISPATCH_TRUST_MODE` | `off` | `permissive` or `required`: publisher signatures ([security](/dispatch/security-and-observability)) |
+| `PSO_DISPATCH_TRUST_MODE` | `off` | `permissive` or `required`: publisher signatures ([security](/dispatch/operate/security-and-observability)) |
 | `PSO_DISPATCH_SIGNING_KEY` / `PSO_DISPATCH_TRUST_KEY_<SERVICE>` | none | this service's signing key; the verification key of each publisher |
 | `PSO_DISPATCH_ALLOW_UNAUTHENTICATED` | none | `true` lets production run with `TRUST_MODE=off` (insecure, for migrations) |
 
@@ -252,4 +252,4 @@ With Dispatch enabled, `/health/ready` includes a `dispatch` check on the broker
 ## Next steps
 
 - [Testing](/backends/dotnet/testing#testing-dispatch): the real runtime on the in-memory provider
-- [Dispatch reliability](/dispatch/reliability)
+- [Dispatch reliability](/dispatch/operate/reliability)

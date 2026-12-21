@@ -2,7 +2,7 @@
   "generatedBy": "support/scripts/docs-evidence.mjs apply",
   "note": "Every Verified block of a page must be backed by the listed evidence. Adding a Verified block requires evidence and an update of this file.",
   "pages": {
-    "architecture/manual-crud-0-1": {
+    "concepts/structure/manual-crud-0-1": {
       "verified": 33,
       "evidence": [
         {
@@ -43,7 +43,7 @@
         }
       ]
     },
-    "architecture/reference-crud": {
+    "concepts/structure/reference-crud": {
       "verified": 1,
       "evidence": [
         {
@@ -52,7 +52,7 @@
         }
       ]
     },
-    "architecture/structure-migration": {
+    "concepts/structure/structure-migration": {
       "verified": 1,
       "evidence": [
         {
@@ -106,7 +106,7 @@
         }
       ]
     },
-    "decisions/why-no-code-execution-in-discovery": {
+    "concepts/why/why-no-code-execution-in-discovery": {
       "verified": 1,
       "evidence": [
         {
@@ -115,7 +115,7 @@
         }
       ]
     },
-    "devops/build-and-deploy": {
+    "operations/containers/build-and-deploy": {
       "verified": 1,
       "evidence": [
         {
@@ -124,7 +124,7 @@
         }
       ]
     },
-    "devops/docker": {
+    "operations/containers/docker": {
       "verified": 1,
       "evidence": [
         {
@@ -133,7 +133,7 @@
         }
       ]
     },
-    "dispatch/diagnostics": {
+    "dispatch/operate/diagnostics": {
       "verified": 16,
       "evidence": [
         {
@@ -204,7 +204,7 @@
         }
       ]
     },
-    "infrastructure/deployment": {
+    "operations/containers/deployment": {
       "verified": 1,
       "evidence": [
         {
@@ -213,7 +213,7 @@
         }
       ]
     },
-    "infrastructure/local-development": {
+    "operations/local/local-development": {
       "verified": 1,
       "evidence": [
         {
@@ -222,7 +222,7 @@
         }
       ]
     },
-    "infrastructure/resource-lifecycle": {
+    "operations/engine/resource-lifecycle": {
       "verified": 1,
       "evidence": [
         {
@@ -244,7 +244,7 @@
         }
       ]
     },
-    "microservices/service-contracts": {
+    "backends/service-contracts": {
       "verified": 2,
       "evidence": [
         {
@@ -262,7 +262,7 @@
         }
       ]
     },
-    "orchestrator/dto-validation": {
+    "orchestrator/requests/dto-validation": {
       "verified": 1,
       "evidence": [
         {
@@ -271,7 +271,7 @@
         }
       ]
     },
-    "orchestrator/upstream-clients": {
+    "orchestrator/connections/upstream-clients": {
       "verified": 1,
       "evidence": [
         {
@@ -302,7 +302,7 @@
         }
       ]
     },
-    "security/keys-and-pem": {
+    "security/transport/keys-and-pem": {
       "verified": 2,
       "evidence": [
         {
@@ -311,7 +311,7 @@
         }
       ]
     },
-    "security/rate-limiting": {
+    "security/protection/rate-limiting": {
       "verified": 1,
       "evidence": [
         {
@@ -498,7 +498,7 @@
         }
       ]
     },
-    "security/auditing": {
+    "security/protection/auditing": {
       "verified": 1,
       "evidence": [
         {

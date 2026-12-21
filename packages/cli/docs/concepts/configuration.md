@@ -3,7 +3,7 @@ title: Configuration resolution
 description: Six layers with documented precedence, a typed schema and secrets only as references - how to inspect the effective value of every setting and where each value came from.
 order: 10
 keywords: [config, precedence, env, secret, redaction, config:show, config:validate]
-related: [reference/config, devops/environment-configuration, reference/environment-variables, decisions/dev-or-production-config]
+related: [reference/config, operations/local/environment-configuration, reference/environment-variables, concepts/choices/dev-or-production-config]
 ---
 Precedence, lowest to highest:
 
@@ -101,5 +101,5 @@ The first four rows were reproduced: [Why the orchestrator refuses to start](/re
 
 ## Next steps
 
-- [Environment configuration](/devops/environment-configuration)
-- [Development or production configuration?](/decisions/dev-or-production-config)
+- [Environment configuration](/operations/local/environment-configuration)
+- [Development or production configuration?](/concepts/choices/dev-or-production-config)

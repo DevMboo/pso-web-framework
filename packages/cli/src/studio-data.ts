@@ -389,7 +389,7 @@ export async function dispatchOf(root: string, ws: WorkspaceConfig, probeBrokers
 
 const DOC: Array<[RegExp, string]> = [
   [/^PSO_ROUTE_/, "orchestrator/routes.html"], [/^PSO_MODULE_/, "orchestrator/module.html"], [/^PSO_SEC_/, "security/security-configuration.html"],
-  [/^SEC0/, "security/auditing.html"], [/^PSO_CONFIG/, "concepts/configuration.html"], [/^PSO_/, "reference/diagnostics.html"],
+  [/^SEC0/, "security/protection/auditing.html"], [/^PSO_CONFIG/, "concepts/configuration.html"], [/^PSO_/, "reference/diagnostics.html"],
 ];
 export const docFor = (code: string): string | null => DOC.find(([re]) => re.test(code))?.[1] ?? null;
 
@@ -464,7 +464,7 @@ export function backlogOf(d: Record<string, any> | null | undefined): DispatchBa
   };
 }
 
-/** Deterministic health classification of a real diagnostics snapshot. The rules are documented in docs/devops/studio. */
+/** Deterministic health classification of a real diagnostics snapshot. The rules are documented in docs/studio/overview. */
 export function classifyTelemetry(s: Record<string, any>): { state: "healthy" | "degraded"; reason: string } {
   const reasons: string[] = [];
   if (s.state && s.state !== "ready") reasons.push(`the service reports state "${s.state}"`);

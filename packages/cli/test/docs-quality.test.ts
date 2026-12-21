@@ -124,7 +124,7 @@ test("the CRUD tutorial: generated trees, application.yml and gateway files are 
     assert.equal(readFileSync(join(example, "gateway/src/routes/products", f), "utf8"), readFileSync(join(shop, "gateway/src/routes/products", f), "utf8"), f);
   }
   // 1. every path the tutorial's trees mark as "generated" exists after the commands it names
-  const tutorial = page("architecture/manual-crud-0-1");
+  const tutorial = page("concepts/structure/manual-crud-0-1");
   const trees = [...tutorial.matchAll(/```tree title="([^"]*)"\n([\s\S]*?)```|```tree\n([\s\S]*?)```/g)];
   assert.ok(trees.length >= 4, "the tutorial shows its project structures as trees");
   let checked = 0;
@@ -166,7 +166,7 @@ test("the tutorial's development scripts, compose file and request script are va
   const compose = readFileSync(join(example, "postgres.compose.yml"), "utf8");
   assert.match(compose, /image: postgres:16-alpine/);
   assert.match(compose, /127\.0\.0\.1:5432:5432/, "the database listens on loopback only");
-  const tutorial = page("architecture/manual-crud-0-1");
+  const tutorial = page("concepts/structure/manual-crud-0-1");
   for (const [env, value] of [["POSTGRES_DB", "catalog"], ["POSTGRES_USER", "catalog"], ["POSTGRES_PASSWORD", "catalog-dev"]] as const) assert.match(compose, new RegExp(`${env}: ${value}`));
   assert.ok(tutorial.includes("DB_PASSWORD=catalog-dev") && tutorial.includes("jdbc:postgresql://127.0.0.1:5432/catalog"), "the tutorial's connection variables match the compose file");
   // F-12: the tutorial's infrastructure file is not the file `pso docker:init` generates, and every command names it

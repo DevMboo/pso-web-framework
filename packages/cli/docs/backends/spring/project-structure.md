@@ -3,7 +3,7 @@ title: Java project structure
 description: The mandatory layered structure of a PSO Spring Boot service - application, infrastructure and shared packages - where each kind of class goes, what the generators write, and how 0.1 services are kept.
 order: 3
 keywords: [java, package, layout, layered, application, infrastructure, shared, naming, conventions, make:request, make:entity, make:crud]
-related: [architecture/java-microservice, architecture/generators, architecture/reference-crud, backends/spring/postgresql-crud, architecture/structure-migration]
+related: [backends/spring/java-microservice, concepts/structure/generators, concepts/structure/reference-crud, backends/spring/postgresql-crud, concepts/structure/structure-migration]
 ---
 Every new PSO Spring Boot service uses the **layered** structure. It is the standard, not a suggestion: the generators write into it,
 `pso validate` checks it, and the documentation, examples and AI context assume it. `pso create service <name>` creates it with the
@@ -102,7 +102,7 @@ public record CreateCustomerRequest(@NotBlank @Size(max = 120) String name) {
 
 For a complete resource (entity, the next Flyway migration, repository, records, mapper, transactional service, controller, tests, and
 optionally the orchestrator module) use one command: `pso make:crud <resource> --service <svc> [--orchestrator]`
-([Generators](/architecture/generators)). An entity or a repository needs a database: in a service without one the generators refuse
+([Generators](/concepts/structure/generators)). An entity or a repository needs a database: in a service without one the generators refuse
 and name `pso database:enable postgresql --service <svc>`.
 
 ## Where does this code go?
@@ -133,11 +133,11 @@ and name `pso database:enable postgresql --service <svc>`.
 Services created before 0.2 use a simplified hexagonal layout (`routes/`, `application/`, `ports/`, `adapters/`, `persistence/`,
 `events/`, `contracts/`, `configs/`, `security/`). They keep working, and the generators write into their layout (`make:port` and
 `make:adapter` exist only there). Never add layered packages to such a service: a service with both is refused
-(`PSO_STRUCTURE_MIXED`). [Structure migration](/architecture/structure-migration) plans the move with `pso structure:inspect`;
+(`PSO_STRUCTURE_MIXED`). [Structure migration](/concepts/structure/structure-migration) plans the move with `pso structure:inspect`;
 [Hexagonal architecture](/backends/spring/hexagonal-architecture) describes the 0.1 layout.
 
 ## Next steps
 
-- [Java microservice structure](/architecture/java-microservice): the layers, persistence, validation, errors, tests.
-- [The reference CRUD](/architecture/reference-crud), file by file.
+- [Java microservice structure](/backends/spring/java-microservice): the layers, persistence, validation, errors, tests.
+- [The reference CRUD](/concepts/structure/reference-crud), file by file.
 - [PostgreSQL CRUD](/backends/spring/postgresql-crud)

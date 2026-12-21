@@ -3,7 +3,7 @@ title: Authentication: JWT and JWKS
 description: How the framework-owned jwt guard verifies bearer tokens and how its policy is declared in configuration.
 order: 1
 keywords: [jwt, jwks, authentication, bearer, token, JwtGuard, "@pso/security", security.authentication, PSO_JWT_ISSUER]
-related: [security/security-configuration, security/authorization, security/keys-and-pem, orchestrator/guards]
+related: [security/security-configuration, security/authorization, security/transport/keys-and-pem, orchestrator/requests/guards]
 status: implemented
 ---
 > [!STATUS]
@@ -11,7 +11,7 @@ status: implemented
 >
 > **Not validated:** introspection over https with a private CA (`caFile`) is not exercised by a test in any runtime; the tests use a loopback http server.
 >
-> **By design:** PSO validates tokens and is not an identity provider: it issues no production tokens and stores no passwords (`pso idp:dev` and `pso dev:token` are development tools). Token exchange is covered on [Service identity](/security/service-identity).
+> **By design:** PSO validates tokens and is not an identity provider: it issues no production tokens and stores no passwords (`pso idp:dev` and `pso dev:token` are development tools). Token exchange is covered on [Service identity](/security/transport/service-identity).
 
 Authentication is owned by the `@pso/security` package. A generated orchestrator contains **no JWT code**: the `jwt` guard is provided by the framework and you only declare the policy.
 
@@ -140,11 +140,11 @@ Rules enforced at start-up (nothing listens and no route is active when one fail
 | `PSO_SEC_CUSTOM_GUARD_MISMATCH` | the identity passed to `CustomGuard.create` differs from `customProvider` |
 | `PSO_SEC_PROVIDER` | `provider` is neither `jwt` nor `custom` |
 
-An active custom guard is logged at start-up (`custom authentication is active`, with the provider and environment) and reported by `pso security:check` as `SEC012`. You own token verification: the framework JWT configuration is not required for it. A custom guard can still hand over an identity with `{ allow: true, principal }` so scopes and roles are enforced centrally ([Guards](/orchestrator/guards)); authentication (who) and authorization (what) stay separate. **Migration:** applications that already replaced `jwt.guard.ts` must add the declaration above (and should switch to `CustomGuard.create`); this is a deliberate security correction.
+An active custom guard is logged at start-up (`custom authentication is active`, with the provider and environment) and reported by `pso security:check` as `SEC012`. You own token verification: the framework JWT configuration is not required for it. A custom guard can still hand over an identity with `{ allow: true, principal }` so scopes and roles are enforced centrally ([Guards](/orchestrator/requests/guards)); authentication (who) and authorization (what) stay separate. **Migration:** applications that already replaced `jwt.guard.ts` must add the declaration above (and should switch to `CustomGuard.create`); this is a deliberate security correction.
 
 ## Services validate again
 
-Spring services read the same `PSO_JWT_*` variables and verify the forwarded token themselves ([Security integration](/microservices/security-integration)). The orchestrator forwards the bearer token to upstream services on guarded routes when `security.propagation.forward` is `bearer` (default) and never on public routes; set it to `none` to forward nothing.
+Spring services read the same `PSO_JWT_*` variables and verify the forwarded token themselves ([Security integration](/backends/security-integration)). The orchestrator forwards the bearer token to upstream services on guarded routes when `security.propagation.forward` is `bearer` (default) and never on public routes; set it to `none` to forward nothing.
 
 ## Revocation list and token introspection
 
@@ -244,7 +244,7 @@ invalid security configuration:
 
 ## Not in scope
 
-Token issuing is the identity provider's job (by design). Token exchange is covered on [Service identity](/security/service-identity).
+Token issuing is the identity provider's job (by design). Token exchange is covered on [Service identity](/security/transport/service-identity).
 
 ## What you see (expected)
 
@@ -315,5 +315,5 @@ The approval covers that one endpoint, over https, on exactly that host and port
 
 ## Next steps
 
-- [Keys, PEM and rotation](/security/keys-and-pem)
+- [Keys, PEM and rotation](/security/transport/keys-and-pem)
 - [Protect an API with JWT scopes](/tutorials/authentication)

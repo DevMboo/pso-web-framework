@@ -4,7 +4,7 @@ description: How Tailwind CSS, shared design tokens and cascade layers keep inde
 order: 6
 status: implemented
 keywords: [tailwind, css layers, design tokens, preflight, style isolation, dark mode, performance, bundle size, lazy loading, caching]
-related: [frontend/overview, frontend/releases, frontend/troubleshooting]
+related: [frontend/overview, frontend/ship/releases, frontend/ship/troubleshooting]
 ---
 > [!STATUS]
 > **Implemented and measured** on one development machine over loopback (Chrome, one run each). The numbers below are **measurements of the Commerce fixture**, not guarantees: compression, network latency and cache state of your deployment differ.

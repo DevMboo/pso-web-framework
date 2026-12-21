@@ -112,7 +112,7 @@ test("nothing implemented is still listed as unsupported, and what is listed is 
     ["consumer lag in Studio", has("packages", "dispatch", "src", "backlog.ts"), /consumer-lag display in Studio/i],
     ["client credentials and token exchange", has("packages", "security", "src", "service-tokens.ts"), /token exchange and client-credentials flows\./i],
     ["token revocation and introspection", has("packages", "security", "src", "token-checks.ts"), /token revocation lists and introspection,/i],
-    ["the external validation", has("packages", "cli", "docs", "cloud", "external-validation.md"), /NOT against an external cloud environment/],
+    ["the external validation", has("packages", "cli", "docs", "operations", "servers", "external-validation.md"), /NOT against an external cloud environment/],
   ];
   for (const [what, exists, stale] of implemented) {
     assert.ok(exists, `${what}: expected to be implemented (the check itself is out of date)`);

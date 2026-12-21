@@ -4,7 +4,7 @@ description: Generate a Spring Boot service in the layered structure with the re
 order: 9
 keywords: [spring boot, microservice, maven wrapper, layered, crud, jwt, tests, flyway]
 prerequisites: [A workspace, JDK 21 or newer]
-related: [backends/spring/spring-boot-integration, backends/spring/project-structure, backends/spring/postgresql-crud, devops/logging]
+related: [backends/spring/spring-boot-integration, backends/spring/project-structure, backends/spring/postgresql-crud, operations/observability/logging]
 ---
 ## 1. Command
 
@@ -16,7 +16,7 @@ pso validate
 ```
 
 This page follows the default runtime, Spring Boot. The same command creates the service in the backend chosen at the top of the page;
-the generated reference CRUD, its API and its scopes are the same in each ([Backend runtimes](/microservices/runtimes)).
+the generated reference CRUD, its API and its scopes are the same in each ([Backend runtimes](/backends/runtimes)).
 
 ```bash tech="spring"
 pso create service catalog
@@ -38,7 +38,7 @@ pso create service catalog --runtime fastapi
 pso create service catalog --runtime django
 ```
 
-The service is generated in the [layered structure](/architecture/java-microservice) with the reference Product CRUD and a declared
+The service is generated in the [layered structure](/backends/spring/java-microservice) with the reference Product CRUD and a declared
 PostgreSQL database. `pso create service orders --template empty` creates the same foundations without the example (add `--db postgres`
 for a database).
 
@@ -84,7 +84,7 @@ registered "catalog" in pso.workspace.json (port 8081)
 | `application.yml`, `application-<profile>.yml` | configuration; no default profile on purpose: choose one (`local`, `dev`, `test`, `staging`, `prod`, `h2`) |
 | `src/test/...` | the API tests: real JWT validation and an embedded PostgreSQL with the real migration |
 
-There is no `providers`, `modules` or `.app` directory: those are orchestrator conventions ([why](/architecture/overview#why-two-conventions)).
+There is no `providers`, `modules` or `.app` directory: those are orchestrator conventions ([why](/concepts/structure/overview#why-two-conventions)).
 
 ## 3. The generated controller
 
@@ -134,23 +134,23 @@ starts the service with its PostgreSQL database (and the rest of the workspace) 
 point it at a PostgreSQL database with `DB_URL`, `DB_USER` and `DB_PASSWORD`. The `h2` profile does not apply to a service with
 PostgreSQL: its migrations use PostgreSQL features, and it would still try to reach PostgreSQL.
 
-Without a token the service answers `401` and sets `WWW-Authenticate: Bearer`; the `X-Correlation-ID` header is the id that appears in its logs ([logging](/devops/logging)). With a token carrying `products:write`:
+Without a token the service answers `401` and sets `WWW-Authenticate: Bearer`; the `X-Correlation-ID` header is the id that appears in its logs ([logging](/operations/observability/logging)). With a token carrying `products:write`:
 
 ```bash
 curl -i -X POST http://127.0.0.1:8081/catalog/products -H "authorization: Bearer $TOKEN" -H "content-type: application/json" -d '{"sku":"KB-100","name":"Keyboard","price":"12.50"}'
 ```
 
 *(expected: `201` with a `Location` header and the product with its `id`; clients normally call the orchestrator's `/products` instead,
-see [the reference CRUD](/architecture/reference-crud))*
+see [the reference CRUD](/concepts/structure/reference-crud))*
 
 ## 6. Variations
 
 | You want | Do |
 |---|---|
 | no example | `pso create service orders --template empty` (add `--db postgres` for a database) |
-| another resource | `pso make:crud order --service catalog --orchestrator` ([Generators](/architecture/generators)) |
+| another resource | `pso make:crud order --service catalog --orchestrator` ([Generators](/concepts/structure/generators)) |
 | to run on another port | `pso create service orders --port 8090` |
-| JSON logs | the `prod` and `staging` profiles write structured JSON; see [Logging](/devops/logging) |
+| JSON logs | the `prod` and `staging` profiles write structured JSON; see [Logging](/operations/observability/logging) |
 | messaging | `pso dispatch:install redis --service catalog` ([Dispatch](/dispatch/installation)) |
 | a resource exposed through the gateway | `pso make:resource` ([First endpoint](/getting-started/first-endpoint)) |
 

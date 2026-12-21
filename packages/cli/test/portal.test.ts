@@ -31,9 +31,9 @@ test("the portal builds from the documentation sources and covers every required
   assert.equal(new Set(pages.map((p) => p.id)).size, pages.length);
   for (const id of ["getting-started/introduction", "getting-started/why-pso", "getting-started/installation", "getting-started/requirements", "getting-started/quick-start", "getting-started/first-workspace", "getting-started/first-orchestrator", "getting-started/first-microservice", "getting-started/first-endpoint", "getting-started/running", "getting-started/troubleshooting",
     "concepts/path-structure-working", "concepts/convention-over-configuration", "concepts/declarative-architecture", "concepts/structural-discovery", "concepts/deterministic-manifests", "concepts/module-composition", "concepts/runtime-lifecycle", "concepts/dependency-injection", "concepts/contracts", "concepts/configuration", "concepts/security-by-default",
-    "orchestrator/bootstrap", "orchestrator/module", "orchestrator/routes", "orchestrator/controllers", "orchestrator/services-and-providers", "orchestrator/dtos", "orchestrator/guards", "orchestrator/middleware-and-filters", "orchestrator/request-lifecycle", "orchestrator/upstream-clients",
-    "backends/spring/spring-boot-integration", "backends/spring/persistence", "backends/spring/maven-dependencies", "microservices/service-to-service", "security/authentication", "security/keys-and-pem", "security/tls-and-mtls", "security/rate-limiting", "security/checklist",
-    "dispatch/overview", "dispatch/reliability", "cli/index", "devops/docker", "devops/build-and-deploy", "decisions/why-routes-pso-mandatory", "decisions/why-decorators", "ai-context/overview", "ai-context/builder", "ai-context/assistant-files", "reference/diagnostics", "reference/config", "reference/decorators"]) {
+    "orchestrator/bootstrap", "orchestrator/module", "orchestrator/routes", "orchestrator/controllers", "orchestrator/services-and-providers", "orchestrator/requests/dtos", "orchestrator/requests/guards", "orchestrator/requests/middleware-and-filters", "orchestrator/requests/request-lifecycle", "orchestrator/connections/upstream-clients",
+    "backends/spring/spring-boot-integration", "backends/spring/persistence", "backends/spring/maven-dependencies", "backends/service-to-service", "security/authentication", "security/transport/keys-and-pem", "security/transport/tls-and-mtls", "security/protection/rate-limiting", "security/checklist",
+    "dispatch/overview", "dispatch/operate/reliability", "cli/index", "operations/containers/docker", "operations/containers/build-and-deploy", "concepts/why/why-routes-pso-mandatory", "concepts/why/why-decorators", "ai-context/overview", "ai-context/builder", "ai-context/assistant-files", "reference/diagnostics", "reference/config", "reference/decorators"]) {
     assert.ok(pages.some((p) => p.id === id), `missing page ${id}`);
   }
 });
@@ -103,7 +103,7 @@ test("navigation: every page lists all sections, marks itself current, and prev/
   for (const p of pages.filter((x) => ["orchestrator/routes", "cli/make-route", "dispatch/overview", "ai-context/builder"].includes(x.id))) {
     const html = read(`${p.id}.html`);
     assert.equal((html.match(/aria-current="page"/g) ?? []).length, 1, p.id);
-    for (const s of ["Getting Started", "Core Concepts", "Orchestrator", "Microservices", "Security", "Event Dispatch", "CLI Reference", "DevOps", "Architecture Decisions", "AI Context", "Reference"]) assert.ok(html.includes(`<span>${s}</span>`), `${p.id}: nav ${s}`);
+    for (const s of ["Getting Started", "Tutorials", "Concepts &amp; Architecture", "Orchestrator", "Backends &amp; Microservices", "Security", "Event Dispatch", "PSO Studio", "Run &amp; Deploy", "CLI Reference", "AI Context", "Reference"]) assert.ok(html.includes(`<span>${s}</span>`), `${p.id}: nav ${s}`);
     assert.match(html, /aria-label="On this page"/);
     assert.match(html, /aria-label="Breadcrumb"/);
   }
@@ -166,7 +166,7 @@ test("syntax highlighting, filenames, copy buttons and line highlighting are ren
   const ts = read("orchestrator/module.html");
   assert.match(ts, /class="code-file">src\/modules\/users\/MODULE\.pso\.ts</);
   assert.match(ts, /hljs-title function_|hljs-title class_|hljs-built_in/);
-  const logs = read("devops/logging.html");
+  const logs = read("operations/observability/logging.html");
   assert.match(logs, /class="line log-warn"[^>]*>[^<]*<span class="log-level log-level-warn">WARN<\/span>/);
   assert.match(logs, /class="line log-error"[^>]*>[^<]*<span class="log-level log-level-error">ERROR<\/span>/);
   assert.match(logs, /class="code k-output log"/);
@@ -413,7 +413,7 @@ test("backends: one group per runtime under Backends, in the selector's order, a
   const ids = groups.map((g) => g[1]!);
   assert.deepEqual(ids, order.filter((t) => ids.includes(t)), "groups follow the selector's order");
   assert.equal(groups.find((g) => g[1] === "spring")?.[3], " open", "the current page's group is open");
-  assert.match(html, /<nav class="crumbs"[^>]*>.*<span>Backends<\/span><span aria-hidden="true">\/<\/span><span>Spring Boot<\/span><\/nav>/, "breadcrumb names section and runtime");
+  assert.match(html, /<nav class="crumbs"[^>]*>.*<span>Backends &amp; Microservices<\/span><span aria-hidden="true">\/<\/span><span>Spring Boot<\/span><\/nav>/, "breadcrumb names section and runtime");
   assert.doesNotMatch(html, /data-section="spring"/, "no Spring-only section");
   for (const [from, to] of Object.entries(MOVED)) {
     const stub = read(`${from}.html`);

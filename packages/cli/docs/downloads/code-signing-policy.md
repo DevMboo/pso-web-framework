@@ -3,7 +3,7 @@ title: Code signing policy
 description: How PSO Web release executables are to be Authenticode-signed - current status (not signed yet), what is and is not signed, verifiable builds, manual approval of every signing request, team roles and the privacy policy.
 order: 2
 keywords: [code signing policy, Authenticode, SignPath, signing, approval, roles, installer, uninstaller, verifiable build]
-related: [downloads/privacy-policy, downloads/index, infrastructure/release-integrity-and-signing]
+related: [downloads/privacy-policy, downloads/index, operations/releases/release-integrity-and-signing]
 ---
 
 > [!IMPORTANT]

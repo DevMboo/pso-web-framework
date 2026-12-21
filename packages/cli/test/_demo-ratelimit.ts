@@ -1,4 +1,4 @@
-// Not a test (no .test.ts suffix): produces the real rate-limit transcript quoted in security/rate-limiting.md.
+// Not a test (no .test.ts suffix): produces the real rate-limit transcript quoted in security/protection/rate-limiting.md.
 // Run: node packages/cli/test/_demo-ratelimit.ts
 import { buildGateway } from "./gw-fixture.ts";
 

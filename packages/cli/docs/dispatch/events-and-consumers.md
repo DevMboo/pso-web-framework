@@ -4,7 +4,7 @@ description: EVENTS.pso.ts and @DispatchConsumer in TypeScript, dispatch/*.event
 order: 3
 status: implemented
 keywords: [defineEvents, EVENTS.pso.ts, DispatchConsumer, PsoEventHandler, PsoDispatch, publish, consume]
-related: [dispatch/contracts, dispatch/providers, dispatch/reliability, orchestrator/module]
+related: [dispatch/contracts, dispatch/providers, dispatch/operate/reliability, orchestrator/module]
 ---
 Nothing is inferred and nothing is discovered by running your code: events and consumers are declared, and `pso dispatch:validate` reads the declarations statically.
 
@@ -320,7 +320,7 @@ def placed(order_id: str, customer_id: str, total: float) -> None:
     publish("orders.placed", {"orderId": order_id, "customerId": customer_id, "total": total}, key=order_id)
 ```
 
-In the orchestrator the same two commands write `src/dispatch/<module>/EVENTS.pso.ts`, the schema under `schemas/` and a `@DispatchConsumer` class listed in `consumers`. A published version is never edited: declare the next `--version`. Inside a transaction that also changes data, publish through the transactional outbox ([Outbox](/dispatch/outbox)).
+In the orchestrator the same two commands write `src/dispatch/<module>/EVENTS.pso.ts`, the schema under `schemas/` and a `@DispatchConsumer` class listed in `consumers`. A published version is never edited: declare the next `--version`. Inside a transaction that also changes data, publish through the transactional outbox ([Outbox](/dispatch/operate/outbox)).
 
 A local event, for comparison (it never leaves the service):
 
@@ -333,7 +333,7 @@ pso make:listener order-placed --service orders
 
 - Declare the event first; publishing an undeclared type fails.
 - Channel names and event names are validated (lower-case, dotted or dashed).
-- Handlers must be idempotent: delivery is at-least-once ([Reliability](/dispatch/reliability)).
+- Handlers must be idempotent: delivery is at-least-once ([Reliability](/dispatch/operate/reliability)).
 - Do not construct broker clients in application code; use the API above.
 
 ## What it looks like when it runs
@@ -367,5 +367,5 @@ orders.confirmed@1  channel orders.confirmed.demo62984  gw publishes  schema non
 
 ## Next steps
 
-- [Reliability](/dispatch/reliability)
+- [Reliability](/dispatch/operate/reliability)
 - [Contracts](/dispatch/contracts)

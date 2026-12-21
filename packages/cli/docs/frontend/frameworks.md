@@ -4,7 +4,7 @@ description: A shell (FEI) and its microfrontends (MEI) can each be written with
 order: 3
 status: implemented
 keywords: [react, angular, vue, framework, rspack, module federation, ngc, aot, vue-loader, typescript]
-related: [frontend/overview, frontend/declarations, frontend/styling-and-performance, frontend/security]
+related: [frontend/overview, frontend/declarations, frontend/styling-and-performance, frontend/ship/security]
 ---
 > [!STATUS]
 > **Implemented and verified (0.3.0).** All nine shell/microfrontend combinations were built in production mode and exercised in real Chrome, including Angular component styles under the production Content-Security-Policy (`support/scripts/reference/validate-frontend-matrix.mjs`). The Angular and Vue shells were also validated against the real PSO stack: OpenID Connect with PKCE at Keycloak, session restoration, token refresh, sign-out, CRUD through the orchestrator, RFC 9457 problems, PSO Channels and independent microfrontend releases (`support/scripts/reference/validate-ecosystem.mjs`).

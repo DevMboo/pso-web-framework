@@ -3,7 +3,7 @@ title: Why PSO exists
 description: The problems PSO targets, the design bets it makes, a concrete before and after, and when another approach is the better choice.
 order: 2
 keywords: [motivation, boilerplate, conventions, trade-offs, when not to use]
-related: [getting-started/philosophy, decisions/why-directory-conventions, reference/choosing-an-approach]
+related: [getting-started/philosophy, concepts/why/why-directory-conventions, concepts/choices/choosing-an-approach]
 ---
 Distributed applications repeat the same work in every project: the same folder layout, the same wiring between a gateway and its services, the same security setup, the same Dockerfiles and the same "does it still hang together?" question after every change. PSO turns that repetition into conventions and validation.
 
@@ -67,7 +67,7 @@ PSO does not claim to be faster or better than other frameworks. It makes a spec
 | your team needs runtimes other than Node for the gateway and Spring for services | the generators and validators target exactly these two |
 | you need published, versioned packages today | PSO packages are prepared by scripts but not published; you install from a checkout |
 
-Read [Choosing an approach](/reference/choosing-an-approach) for the comparison, and [Architectural philosophy](/getting-started/philosophy) for the principles behind these bets.
+Read [Choosing an approach](/concepts/choices/choosing-an-approach) for the comparison, and [Architectural philosophy](/getting-started/philosophy) for the principles behind these bets.
 
 ## Next steps
 

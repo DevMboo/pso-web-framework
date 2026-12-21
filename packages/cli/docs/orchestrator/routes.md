@@ -3,7 +3,7 @@ title: ROUTES.pso.ts and routing
 description: The authoritative route registry, the three-way validation and why decorators alone expose nothing.
 order: 4
 keywords: [ROUTES.pso.ts, defineRoutes, routing, validation, PSO_ROUTE_004]
-related: [orchestrator/module, orchestrator/controllers, decisions/why-routes-pso-mandatory, security/secure-routing]
+related: [orchestrator/module, orchestrator/controllers, concepts/why/why-routes-pso-mandatory, security/secure-routing]
 ---
 PSO enforces one invariant at build time and at start-up:
 
@@ -100,6 +100,10 @@ How each kind of request is answered (expected; full bodies on [First endpoint](
 | a method that is decorated but not declared | `404 PSO_HTTP_NOT_FOUND` |
 | a path nobody declared | `404 PSO_HTTP_NOT_FOUND` |
 
+![PSO Studio Routes page listing the six product routes with their controller action, jwt guard, required scope and the active status; GET /products/options is public](@/assets/screenshots/tutorial-routes.png)
+
+*PSO Studio, Routes page, for a generated workspace: the same routes `pso routes:inspect` prints, with the guard and scope of each one.*
+
 ## Variations
 
 | You want | Declare |
@@ -107,7 +111,7 @@ How each kind of request is answered (expected; full bodies on [First endpoint](
 | public read | `security: { public: true }` on a `GET` (the generators refuse public non-GET routes) |
 | a guarded write with its own scope | `security: { guard: "jwt", scopes: ["orders:write"] }` |
 | several guards (all must pass) | `guards: ["jwt", "orders-key"]` |
-| middleware or a filter for one route | `middleware: ["audit"]`, `filters: ["conflict"]` ([guide](/orchestrator/middleware-and-filters)) |
+| middleware or a filter for one route | `middleware: ["audit"]`, `filters: ["conflict"]` ([guide](/orchestrator/requests/middleware-and-filters)) |
 | a versioned path | `version` ("served under /v<version>", as documented in the route entry type; confirm with `pso routes:list` for your route) |
 | the gateway to forward | `metadata: { service: "catalog" }` and an action that calls `Upstream.forward` |
 
@@ -133,7 +137,7 @@ metadata: { service: "catalog" }                              // Upstream.forwar
 metadata: { services: ["customers", "orders", "catalog"] }    // UpstreamClient
 ```
 
-Both are checked the same way: `pso validate` refuses a name that is not a service of the workspace (`PSO_ROUTE_010`), and at run time an action cannot reach a service its route did not declare. `pso make:route ... --compose customers,orders` writes the declaration together with the action ([upstream clients](/orchestrator/upstream-clients)).
+Both are checked the same way: `pso validate` refuses a name that is not a service of the workspace (`PSO_ROUTE_010`), and at run time an action cannot reach a service its route did not declare. `pso make:route ... --compose customers,orders` writes the declaration together with the action ([upstream clients](/orchestrator/connections/upstream-clients)).
 
 ## Canonical syntax and what stays optional
 

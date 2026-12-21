@@ -5,7 +5,7 @@ order: 2
 status: implemented
 keywords: [tutorial, crud, products, postgresql, validation, pagination, filtering, orchestrator, provider, upstream, jwt, spring boot, asp.net core, laravel, fastapi, django]
 prerequisites: [Node 24 or newer, Docker, the pso CLI]
-related: [tutorials/first-application, architecture/reference-crud, architecture/overview, architecture/typescript-orchestrator, architecture/generators, microservices/runtimes]
+related: [tutorials/first-application, concepts/structure/reference-crud, concepts/structure/overview, concepts/structure/typescript-orchestrator, concepts/structure/generators, backends/runtimes]
 ---
 
 Every new PSO workspace starts with a complete, tested Product API: a microservice that owns the data in PostgreSQL, and the
@@ -646,7 +646,7 @@ Read the answers in order:
 *PSO Studio, API Client: a paged, sorted list sent as `bob` (only `products:read`). Studio's history keeps each request with the user, the status and the time, never the token or the body.*
 
 Sorting accepts the fields `/products/options` lists, with `,asc` or `,desc`; `size` is at most 100. Every error is an RFC 9457
-problem with a stable `code`; [the reference CRUD page](/architecture/reference-crud#requests-and-answers) lists all of them.
+problem with a stable `code`; [the reference CRUD page](/concepts/structure/reference-crud#requests-and-answers) lists all of them.
 
 ## 5. A second resource
 
@@ -705,8 +705,8 @@ scopes declared; add the model, the business rules and the queries by following 
 
 ## Next steps
 
-- [The reference CRUD](/architecture/reference-crud): every file, how to remove it, all the recorded answers.
+- [The reference CRUD](/concepts/structure/reference-crud): every file, how to remove it, all the recorded answers.
 - Your backend's data page: [Spring Boot](/backends/spring/postgresql-crud), [ASP.NET Core](/backends/dotnet/database),
   [Laravel](/backends/laravel/database), [FastAPI](/backends/fastapi/database), [Django](/backends/django/database).
-- [Generators](/architecture/generators) and the `--fields` options of `make:crud`.
+- [Generators](/concepts/structure/generators) and the `--fields` options of `make:crud`.
 - [Protect an API with JWT scopes](/tutorials/authentication): the `401` and `403` of this API in detail.

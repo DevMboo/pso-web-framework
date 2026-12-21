@@ -1,5 +1,5 @@
 {
-  "description": "Broker-side delayed redelivery (dispatch retry.mode = delayed). Every runtime that implements it reads this file and must reach the same results. Spec: packages/cli/docs/dispatch/reliability.md.",
+  "description": "Broker-side delayed redelivery (dispatch retry.mode = delayed). Every runtime that implements it reads this file and must reach the same results. Spec: packages/cli/docs/dispatch/operate/reliability.md.",
   "names": [
     {
       "channel": "orders", "group": "billing", "delayMs": 5000, "rabbitmqPrefix": "pso.",

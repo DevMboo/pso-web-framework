@@ -3,7 +3,7 @@ title: Django persistence and migrations
 description: PostgreSQL from the PSO environment, Django migrations, the development database and the reference Product CRUD that a new Django service contains.
 order: 3
 keywords: [django, postgresql, psycopg, migrations, makemigrations, migrate, orm, crud, products, optimistic concurrency, pso_outbox]
-related: [backends/django/overview, backends/django/configuration, backends/django/testing, microservices/runtimes]
+related: [backends/django/overview, backends/django/configuration, backends/django/testing, backends/runtimes]
 ---
 A Django service persists with the Django ORM on PostgreSQL (driver `psycopg` 3). PSO contributes two things: the connection settings, read from the same `PSO_DB_*` variables as every other runtime, and the reference CRUD, which shows the conventions every PSO service follows (database-enforced uniqueness, optimistic concurrency, validated paging). Models, migrations and queries are plain Django.
 

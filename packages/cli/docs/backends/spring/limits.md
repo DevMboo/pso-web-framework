@@ -4,7 +4,7 @@ description: Declarative body, multipart, header, timeout, rate and concurrency 
 order: 12
 status: implemented
 keywords: [limits, body size, multipart, upload, rate limit, concurrency, timeout, 413, 429, 503]
-related: [backends/spring/configuration, security/rate-limiting, security/attack-prevention]
+related: [backends/spring/configuration, security/protection/rate-limiting, security/protection/attack-prevention]
 ---
 ```yaml
 pso:
@@ -33,7 +33,7 @@ The declarative limits are translated into the real Spring Boot properties at th
 
 - It is not DDoS protection: it protects one process from one noisy client. Put a gateway, WAF or load balancer in front for volumetric attacks.
 - The key is the socket's remote address. `X-Forwarded-For` is read **only** when the peer is listed in `requests.trusted-proxies` (IPs or CIDR), and then from the right, so a client cannot choose its identity.
-- The default provider is per instance. For one budget shared across instances add `com.pso:pso-ratelimit-redis-starter` and set `requests.provider: redis`; see [Rate limiting](/security/rate-limiting) for the full model, the failure policy and the settings. A custom `RateLimiter` bean from earlier versions still replaces the client stage unchanged.
+- The default provider is per instance. For one budget shared across instances add `com.pso:pso-ratelimit-redis-starter` and set `requests.provider: redis`; see [Rate limiting](/security/protection/rate-limiting) for the full model, the failure policy and the settings. A custom `RateLimiter` bean from earlier versions still replaces the client stage unchanged.
 
 ## Inbound and outbound
 
@@ -43,7 +43,7 @@ These limits apply to **inbound** HTTP to this service. Outbound calls have thei
 
 - Raising the body limit globally for one upload endpoint.
 - Leaving `per-minute` at the local value in production (`6000` locally, `300` default in `prod`).
-- Counting on in-memory rate limiting with several instances: use the Redis provider ([decision](/decisions/local-or-distributed-rate-limit)).
+- Counting on in-memory rate limiting with several instances: use the Redis provider ([decision](/concepts/choices/local-or-distributed-rate-limit)).
 - Naming a route policy with the service prefix: route policies name the route **without** it.
 
 ## Troubleshooting
@@ -57,5 +57,5 @@ These limits apply to **inbound** HTTP to this service. Outbound calls have thei
 
 ## Next steps
 
-- [Rate limiting](/security/rate-limiting)
+- [Rate limiting](/security/protection/rate-limiting)
 - [Spring configuration](/backends/spring/configuration)

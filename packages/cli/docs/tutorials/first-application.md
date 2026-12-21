@@ -3,7 +3,7 @@ title: Build your first application
 description: Create a workspace with the TypeScript orchestrator and a microservice in your backend (Spring Boot, ASP.NET Core, Laravel, FastAPI or Django), both with the reference Product CRUD; read the code of each layer, start everything with PostgreSQL and Keycloak, and call the API with real tokens.
 order: 1
 keywords: [tutorial, first application, workspace, gateway, service, crud, products, spring boot, asp.net core, laravel, fastapi, django]
-related: [getting-started/requirements, getting-started/running, architecture/overview, architecture/reference-crud, orchestrator/routes, microservices/runtimes]
+related: [getting-started/requirements, getting-started/running, concepts/structure/overview, concepts/structure/reference-crud, orchestrator/routes, backends/runtimes]
 ---
 
 In this tutorial you build a small but complete application: a public API that creates, lists, updates and deletes products,
@@ -32,7 +32,7 @@ client (client) # curl, Studio or your frontend
 
 Install Node.js 24 and Docker ([requirements](/getting-started/requirements)), then install the CLI. Each backend has its own tools,
 but you do not have to install them: when a tool is missing or too old, the CLI runs the same command in a pinned toolchain image
-([tools, installed or in a container](/microservices/runtimes#tools-installed-or-the-pinned-toolchain-image)).
+([tools, installed or in a container](/backends/runtimes#tools-installed-or-the-pinned-toolchain-image)).
 
 | Backend | Its tools, when installed | Without them |
 |---|---|---|
@@ -675,7 +675,7 @@ pso validate
 `orders:read` and `orders:write`, the provider bound to `catalog`, tests and a request collection.
 
 For a Spring Boot service, `make:crud` also writes the service side: entity, Flyway migration (`V2__create_orders.sql`), repository,
-service, controller and tests, like the products ones. Describe the columns with `--fields` ([generators](/architecture/generators)).
+service, controller and tests, like the products ones. Describe the columns with `--fields` ([generators](/concepts/structure/generators)).
 
 For ASP.NET Core, Laravel, FastAPI and Django there is no service-side `make:crud` yet. `make:controller` writes the endpoint with its
 scopes already declared (`Controllers/OrdersController.cs`, `app/Http/Controllers/OrdersController.php`, `app/routers/orders.py` or
@@ -702,7 +702,7 @@ More in [first-run troubleshooting](/getting-started/troubleshooting).
   service still builds and passes `pso test`; it starts with a health test.
 - Create the orchestrator first: its `products` module still starts, `pso validate` warns `PSO_CRUD_UNBOUND`, and `pso create service`
   binds it when the service exists.
-- `pso infra:init --identity pso-dev`: a small development key server signs the tokens instead of Keycloak ([identity providers](/infrastructure/contract)).
+- `pso infra:init --identity pso-dev`: a small development key server signs the tokens instead of Keycloak ([identity providers](/operations/engine/contract)).
 
 ## Clean up
 

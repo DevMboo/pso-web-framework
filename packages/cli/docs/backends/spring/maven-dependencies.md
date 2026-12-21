@@ -4,10 +4,10 @@ description: The Maven Wrapper, the PSO BOM, reproducible builds, the release sc
 order: 14
 status: implemented
 keywords: [maven, snapshot, wrapper, reproducible, sbom, bom, release, file repository]
-related: [backends/spring/maven-bom, devops/build-and-deploy, security/auditing, devops/distribution-and-installation]
+related: [backends/spring/maven-bom, operations/containers/build-and-deploy, security/protection/auditing, operations/releases/distribution-and-installation]
 ---
 > [!STATUS]
-> **Distribution:** the `com.pso` artifacts are not on Maven Central (the group is local until a namespace is owned and registered) and are not GPG-signed: `pso java:install` puts them in your local repository. A CVE scan of Maven dependencies is listed on [Auditing](/security/auditing).
+> **Distribution:** the `com.pso` artifacts are not on Maven Central (the group is local until a namespace is owned and registered) and are not GPG-signed: `pso java:install` puts them in your local repository. A CVE scan of Maven dependencies is listed on [Auditing](/security/protection/auditing).
 
 ## Supported
 
@@ -17,7 +17,7 @@ For the installed `0.3.0-rc.1` distribution, generated services request `com.pso
 - **One BOM.** Generated POMs import `com.pso:pso-bom`, so every PSO starter shares one version (`pso.version`) and Spring Boot's versions stay managed by the parent. See [Maven BOM and SNAPSHOTs](/backends/spring/maven-bom).
 - **A local development workflow.** `pso java:install` builds the PSO artifacts and installs them into `~/.m2`; nothing is copied by hand.
 - **A guard against mutable artifacts.** `pso security:audit` reports `SNAPSHOT` and version-range dependencies in POMs, and `pso deploy` **refuses to deploy a SNAPSHOT build**. Production releases must be immutable.
-- **A release preparation script.** `node support/scripts/release-maven.mjs` (in the framework repository) sets a fixed version on a temporary copy, deploys every module with sources to a **local file repository**, writes SHA-256 sums and a CycloneDX SBOM, and builds a freshly generated service against that repository with an isolated local Maven repository. It never publishes. See [Distribution](/devops/distribution-and-installation).
+- **A release preparation script.** `node support/scripts/release-maven.mjs` (in the framework repository) sets a fixed version on a temporary copy, deploys every module with sources to a **local file repository**, writes SHA-256 sums and a CycloneDX SBOM, and builds a freshly generated service against that repository with an isolated local Maven repository. It never publishes. See [Distribution](/operations/releases/distribution-and-installation).
 
 ## What a release run looks like
 
@@ -36,7 +36,7 @@ PASSED   consumer build           - generated service built against the release 
 ## Not implemented
 
 - Publishing the PSO artifacts to a public repository (the `com.pso` group is local until a namespace is owned and registered). Docker builds that resolve them need a repository the build can reach: point the service at your own repository (file, internal Nexus/Artifactory) or vendor the artifacts.
-- GPG signing of Maven artifacts (needs your key). The SBOM inventories the dependencies; it does not assess them ([`pso security:audit`](/security/auditing) scans them for CVEs with OSV-Scanner when it is installed).
+- GPG signing of Maven artifacts (needs your key). The SBOM inventories the dependencies; it does not assess them ([`pso security:audit`](/security/protection/auditing) scans them for CVEs with OSV-Scanner when it is installed).
 - Dependency locking beyond what Maven provides.
 
 ## Variations
@@ -57,4 +57,4 @@ PASSED   consumer build           - generated service built against the release 
 ## Next steps
 
 - [Maven BOM](/backends/spring/maven-bom)
-- [Build and deploy](/devops/build-and-deploy)
+- [Build and deploy](/operations/containers/build-and-deploy)

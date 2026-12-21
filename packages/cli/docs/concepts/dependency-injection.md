@@ -3,7 +3,7 @@ title: Dependency injection
 description: How providers are declared, resolved and scoped in the orchestrator - the rules of the small container, a worked example, what fails before start-up and why Spring is not wrapped.
 order: 8
 keywords: [di, injectable, provider, constructor, singleton, PSO_MODULE_006, PSO_MODULE_007]
-related: [orchestrator/services-and-providers, orchestrator/dependency-injection, orchestrator/dto-validation, decisions/controller-or-service]
+related: [orchestrator/services-and-providers, orchestrator/dependency-injection, orchestrator/requests/dto-validation, concepts/choices/controller-or-service]
 ---
 The orchestrator has a deliberately small container.
 
@@ -47,7 +47,7 @@ At start-up the container builds `PricingService`, then `OrdersService` with it,
 
 ## Business validators use the same container
 
-A `@Validate(Rules)` class on a DTO is a provider like any other: it is listed in `providers`, constructed by the container, and may depend on other providers. One that is not listed stops the start-up ([DTO validation](/orchestrator/dto-validation)).
+A `@Validate(Rules)` class on a DTO is a provider like any other: it is listed in `providers`, constructed by the container, and may depend on other providers. One that is not listed stops the start-up ([DTO validation](/orchestrator/requests/dto-validation)).
 
 ## Spring
 

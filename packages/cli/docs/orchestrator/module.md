@@ -3,7 +3,7 @@ title: MODULE.pso.ts
 description: Compose a module - its controllers, providers, route registry, imports and exports - with the generators, the rules, the diagnostics you will see and the shapes modules take in practice.
 order: 3
 keywords: [MODULE.pso.ts, defineModule, controllers, providers, imports, exports, PSO_MODULE_003]
-related: [orchestrator/routes, concepts/module-composition, decisions/why-module-pso, orchestrator/services-and-providers]
+related: [orchestrator/routes, concepts/module-composition, concepts/why/why-module-pso, orchestrator/services-and-providers]
 ---
 `MODULE.pso.ts` declares what belongs to a module and explicitly imports its route registry.
 
@@ -14,10 +14,14 @@ related: [orchestrator/routes, concepts/module-composition, decisions/why-module
 | `name` | Must equal the directory name (`kebab-case`). `health` is reserved. |
 | `controllers` | Controller classes of this module. A controller absent here is never registered. |
 | `providers` | Injectable classes available inside the module (services, guards helpers, business validators). |
-| `channels` | `@Channel` classes of [PSO Channels](/orchestrator/channels). Optional; a decorated class that is not listed is never active. |
+| `channels` | `@Channel` classes of [PSO Channels](/orchestrator/connections/channels). Optional; a decorated class that is not listed is never active. |
 | `routes` | Must be the default export of this directory's `ROUTES.pso.ts` (`PSO_MODULE_005` otherwise). |
 | `imports` | Other modules whose `exports` this module may use. |
 | `exports` | Providers other modules may use. |
+
+![PSO Studio Modules page: the products module with one controller, two providers, six routes and a valid declaration](@/assets/screenshots/studio-modules.png)
+
+*PSO Studio, Modules page: each MODULE.pso.ts with what it declares and whether it validates. Imports between modules are drawn as a graph when there are any.*
 
 ## Generate it
 
@@ -69,7 +73,7 @@ export default defineModule({ name: "pricing", controllers: [], providers: [Pric
 export default defineModule({ name: "orders", controllers: [OrdersController], providers: [OrdersService], routes: ordersRoutes, imports: [pricingModule], exports: [] });
 ```
 
-**A module with a business validator** ([DTO validation](/orchestrator/dto-validation)): the validator class goes in `providers`, otherwise start-up refuses.
+**A module with a business validator** ([DTO validation](/orchestrator/requests/dto-validation)): the validator class goes in `providers`, otherwise start-up refuses.
 
 ## Rules
 

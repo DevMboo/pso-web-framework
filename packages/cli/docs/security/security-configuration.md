@@ -68,7 +68,7 @@ Missing issuer or audience, no key source or two key sources, a symmetric or unk
 | `pso security:inspect` | prints the effective settings of every service and where each value comes from | no | nothing |
 | `pso security:doctor` | contacts the key source, compares clocks, verifies a development token, checks certificate dates | yes (`--offline` to skip) | nothing |
 | `pso security:validate` | validates `security.authentication.*` and every Spring service's `pso.security.*` | no | nothing |
-| `pso security:check` | the static audit ([auditing](/security/auditing)) | no | nothing |
+| `pso security:check` | the static audit ([auditing](/security/protection/auditing)) | no | nothing |
 
 Every setting is validated again when the application starts.
 
@@ -162,6 +162,10 @@ OK
 In development without `pso.infra.json` the command serves the development key set on loopback the way `pso dev` does, so the checks see what the orchestrator would see. It never creates a key. Exit `1` when any check fails. A check that could not be performed is `skip` or `warn`, never `ok`.
 
 `config:show` lists every `security.authentication.*` key with its origin. Verified defaults for a new service: `security.authentication.algorithms ["ES256","RS256"]`, `clockToleranceSeconds 5`, `jwks.cacheTtlSeconds 600`, `jwks.timeoutMs 3000`, `provider "jwt"`, `rolesClaim "roles"`, `security.authorization.defaultPolicy "authenticated"`, `security.propagation.forward "bearer"`. (The value of `maxTokenBytes` prints as `***REDACTED***` because its key contains the word *token*; see [configuration](/concepts/configuration).)
+
+![PSO Studio Security page: six routes, five protected with scopes, one public, none without a policy; the authentication configuration is valid for development, with the Keycloak issuer, the audience pso-api, RS256 and the JWKS key source](@/assets/screenshots/tutorial-security.png)
+
+*PSO Studio, Security page: the effective configuration `pso security:inspect` reports, and the policy of every route. No secret value is shown.*
 
 ## Common mistakes
 

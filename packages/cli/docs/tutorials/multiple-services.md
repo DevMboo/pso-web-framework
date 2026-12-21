@@ -3,7 +3,7 @@ title: Connect multiple services
 description: Two services with their own databases behind one orchestrator, in any backend (Spring Boot, ASP.NET Core, Laravel, FastAPI or Django); a typed client generated from a contract so one service calls the other by name, its declaration for local processes and containers, and the checks PSO runs before anything starts.
 order: 4
 keywords: [tutorial, microservices, gateway, service-to-service, make:client, calls, PSO_UPSTREAM, pso.infra.json, spring boot, asp.net core, laravel, fastapi, django]
-related: [tutorials/first-application, microservices/service-to-service, microservices/service-registration, infrastructure/contract, orchestrator/upstream-clients, backends/spring/http-client]
+related: [tutorials/first-application, backends/service-to-service, backends/service-registration, operations/engine/contract, orchestrator/connections/upstream-clients, backends/spring/http-client]
 ---
 
 In this tutorial you split an application into two services that each own their data: `catalog` owns products and `orders` owns
@@ -187,7 +187,7 @@ modules/
 ```
 
 Neither provider has a URL. The orchestrator receives the address of each service from the environment (`PSO_UPSTREAM_CATALOG`,
-`PSO_UPSTREAM_ORDERS`), which `pso dev` and the infrastructure engine write for it ([upstream contract](/orchestrator/upstream-clients)).
+`PSO_UPSTREAM_ORDERS`), which `pso dev` and the infrastructure engine write for it ([upstream contract](/orchestrator/connections/upstream-clients)).
 
 ## 3. A contract for catalog
 
@@ -509,7 +509,7 @@ class OrdersViewSet(viewsets.ViewSet):
 `catalog` checks the caller's token again, so `orders` needs a token that `catalog` accepts: forward the caller's (`bearer=` in
 every client, `forward-bearer: true` in Spring Boot) or give `orders` credentials of its own (`PSO_UPSTREAM_CATALOG_AUTH`,
 `pso.http.client.services.catalog.auth`). The choice and its consequences are in
-[service-to-service communication](/microservices/service-to-service).
+[service-to-service communication](/backends/service-to-service).
 
 ## 5. Tell orders where catalog is
 
@@ -654,7 +654,7 @@ picks up the authority, and the address is one more variable you set for the con
 The address, prefix and TLS variables belong to PSO: setting them in `environment` is refused. How `orders` authenticates and
 retries is yours: `PSO_UPSTREAM_CATALOG_AUTH`, `_AUTH_SCOPE`, `_RETRY_*` and `_CIRCUIT_*` may be set there. When `catalog` requires
 mutual TLS (`"catalog": { "mtls": true }`), PSO issues `orders` a client certificate of its own, `orders-client`, never the
-orchestrator's, and adds `_TLS_CERT_FILE` and `_TLS_KEY_FILE` ([calls between services](/infrastructure/contract#calls-between-services)).
+orchestrator's, and adds `_TLS_CERT_FILE` and `_TLS_KEY_FILE` ([calls between services](/operations/engine/contract#calls-between-services)).
 
 ## 6. Check it without running anything
 
@@ -884,7 +884,7 @@ the client gave a failure, all with the request's `correlationId`:
 - Reading start-up order as a dependency order, without declaring `dependsOn`.
 - Creating every service with the reference CRUD: only one service should own `/products`.
 - Making a chain of synchronous calls (`orders` → `catalog` → `pricing` → ...). Each hop adds latency and a way to fail; when `orders`
-  only needs to *know* that a product changed, use an event ([HTTP or Dispatch?](/decisions/http-or-dispatch)).
+  only needs to *know* that a product changed, use an event ([HTTP or Dispatch?](/concepts/choices/http-or-dispatch)).
 
 ## Variations
 

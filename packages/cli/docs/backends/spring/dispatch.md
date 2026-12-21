@@ -4,7 +4,7 @@ description: The pso.dispatch.* settings, the provider starters and the Spring B
 order: 50
 status: implemented
 keywords: [dispatch, pso.dispatch, redis, rabbitmq, kafka, outbox, idempotency, pso-dispatch-api, PsoEventHandler]
-related: [dispatch/overview, dispatch/reliability, dispatch/outbox, backends/spring/configuration]
+related: [dispatch/overview, dispatch/operate/reliability, dispatch/operate/outbox, backends/spring/configuration]
 ---
 Every generated service carries the dispatch settings, **disabled**:
 
@@ -30,7 +30,7 @@ With these defaults no broker is contacted, no consumer starts, no topic is crea
 | `retry.delays` | empty | explicit delays after attempt 1, 2, ... (`5s,30s,5m`; the last one repeats); empty = `initial-delay * multiplier^(n-1)`, capped by `max-delay`. Used by the delayed mode only |
 | `dead-letter.enabled` | `true` | exhausted and poison messages go to `<channel>.dlq` |
 | `idempotency.retention` | `24h` | how long processed ids are remembered |
-| `outbox.enabled` and `outbox.*` | `false` | [transactional outbox](/dispatch/outbox) |
+| `outbox.enabled` and `outbox.*` | `false` | [transactional outbox](/dispatch/operate/outbox) |
 | `redis.*`, `rabbitmq.*`, `kafka.*` | environment references | the provider block written by the installer |
 
 ### Delayed redelivery (`retry.mode: delayed`)
@@ -56,17 +56,17 @@ Validation at start-up (`PSO_DISPATCH_RETRY`): `mode` must be `inline` or `delay
 
 ## Start-up validation
 
-`enabled=true` without a provider, without the matching starter on the classpath, with a different installed provider, or with no declared events stops the service with a message naming the fix (for example `pso dispatch:install redis`). Invalid declarations list every problem and start nothing. In production (the `prod` / `production` profile, or `PSO_ENV=production`) `pso.dispatch.trust.mode=off` also stops the service unless `pso.dispatch.allow-unauthenticated=true` declares the legacy mode ([publisher authentication](/dispatch/security-and-observability)).
+`enabled=true` without a provider, without the matching starter on the classpath, with a different installed provider, or with no declared events stops the service with a message naming the fix (for example `pso dispatch:install redis`). Invalid declarations list every problem and start nothing. In production (the `prod` / `production` profile, or `PSO_ENV=production`) `pso.dispatch.trust.mode=off` also stops the service unless `pso.dispatch.allow-unauthenticated=true` declares the legacy mode ([publisher authentication](/dispatch/operate/security-and-observability)).
 
 With `enabled=false` (the generated default) nothing connects. `PsoDispatch` and, for code that injects it, `Outbox` are placeholders: the service starts, and publishing or storing an event fails with `PSO_DISPATCH_DISABLED`, so a transaction that tried to store an event rolls back instead of losing it. With dispatch enabled there is no placeholder outbox: code that needs `Outbox` while `pso.dispatch.outbox.enabled` is false fails at start-up.
 
 ## API
 
-`pso-dispatch-api` provides `PsoDispatch` (publish, health, metrics), `@PsoEventHandler`, `ConsumeContext` and the shared envelope and schema validator; it has no broker client on its classpath. Events are declared in `src/main/resources/dispatch/*.events.json` ([Declaring events](/dispatch/events-and-consumers)). The delivery guarantee is at-least-once; exactly-once is not claimed ([Reliability](/dispatch/reliability)).
+`pso-dispatch-api` provides `PsoDispatch` (publish, health, metrics), `@PsoEventHandler`, `ConsumeContext` and the shared envelope and schema validator; it has no broker client on its classpath. Events are declared in `src/main/resources/dispatch/*.events.json` ([Declaring events](/dispatch/events-and-consumers)). The delivery guarantee is at-least-once; exactly-once is not claimed ([Reliability](/dispatch/operate/reliability)).
 
 ## What a Spring consumer does at run time
 
-The same envelope, retry, dead-letter and acknowledgement rules as the TypeScript runtime (the verified transcript is the [walkthrough](/dispatch/walkthrough), which uses a TypeScript consumer for speed). The Spring side adds the transactional outbox ([outbox](/dispatch/outbox)) and publishes the same counters as Micrometer meters.
+The same envelope, retry, dead-letter and acknowledgement rules as the TypeScript runtime (the verified transcript is the [walkthrough](/dispatch/walkthrough), which uses a TypeScript consumer for speed). The Spring side adds the transactional outbox ([outbox](/dispatch/operate/outbox)) and publishes the same counters as Micrometer meters.
 
 ## The tests of a service with Dispatch enabled
 
@@ -113,11 +113,11 @@ class OrdersPlacedBrokerTests {
 
 ## Common mistakes
 
-- A handler that mixes a database write and a broker publish without the outbox ([decision](/decisions/outbox-or-direct-publish)).
+- A handler that mixes a database write and a broker publish without the outbox ([decision](/concepts/choices/outbox-or-direct-publish)).
 - Declaring the event in YAML but forgetting to install a provider starter.
 - Treating `@PsoEventHandler` methods as request handlers: they run on consumer threads, without a request context or an authenticated user.
 
 ## Next steps
 
 - [Walkthrough](/dispatch/walkthrough)
-- [Outbox](/dispatch/outbox)
+- [Outbox](/dispatch/operate/outbox)

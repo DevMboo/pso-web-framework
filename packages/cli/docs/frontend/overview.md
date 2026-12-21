@@ -4,7 +4,7 @@ description: How PSO Web structures a browser application as one application she
 order: 1
 status: implemented
 keywords: [fei, mei, microfrontend, module federation, application shell, react, rspack, tailwind, orchestrator]
-related: [frontend/getting-started, frontend/declarations, frontend/security, concepts/declarative-architecture]
+related: [frontend/getting-started, frontend/declarations, frontend/ship/security, concepts/declarative-architecture]
 ---
 > [!STATUS]
 > **Implemented and verified** with unit tests and real-browser runs (Chrome) against a multi-service sample application: a local Compose backend, and a cloud workload on a remote VM reached through an authenticated SSH tunnel. Frontends are deployed by PSO's own cloud engine as static resources (see "Deploying a shell and microfrontends with the cloud engine"), or published to a site root by `pso frontend:publish`; both use the same release functions. **Not validated:** a deployment of the frontends to the external cloud virtual machine.

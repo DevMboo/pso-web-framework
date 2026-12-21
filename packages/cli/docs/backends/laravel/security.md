@@ -3,9 +3,9 @@ title: Laravel security
 description: How pso/laravel validates bearer tokens, enforces scopes and roles before a Form Request runs, answers with RFC 9457 problems, sets security headers, and what it does for CORS, TLS and service identity.
 order: 4
 keywords: [laravel, jwt, jwks, pso.auth, pso.scopes, pso.roles, deny by default, problem details, rfc 9457, cors, mtls, frankenphp]
-related: [backends/laravel/configuration, backends/laravel/http-client, microservices/security-integration, security/authentication, security/authorization, security/service-identity, reference/error-standard]
+related: [backends/laravel/configuration, backends/laravel/http-client, backends/security-integration, security/authentication, security/authorization, security/transport/service-identity, reference/error-standard]
 ---
-A Laravel service is the final authority on who may use its API. The orchestrator checks the token first, and the service **checks it again**, because a request can reach it by another path (another service, a misrouted proxy, a test client). `pso/laravel` implements the checks every PSO runtime shares, so the rules below are the same as in Spring Boot, ASP.NET Core and Python services ([security integration](/microservices/security-integration)).
+A Laravel service is the final authority on who may use its API. The orchestrator checks the token first, and the service **checks it again**, because a request can reach it by another path (another service, a misrouted proxy, a test client). `pso/laravel` implements the checks every PSO runtime shares, so the rules below are the same as in Spring Boot, ASP.NET Core and Python services ([security integration](/backends/security-integration)).
 
 ## Deny by default
 
@@ -157,9 +157,9 @@ CORS is a browser rule, not authentication: a listed origin still needs a valid 
 
 ## TLS, mutual TLS and service identity
 
-`php artisan pso:serve` configures FrankenPHP from the PSO certificate files: `PSO_TLS_CERT_FILE` and `PSO_TLS_KEY_FILE` turn on TLS 1.2 and 1.3; `PSO_TLS_CLIENT_CA_FILE` asks for client certificates, verified when given, and `PSO_TLS_CLIENT_AUTH=require` makes them mandatory. The infrastructure engine sets these for containers when the service is declared with mutual TLS ([TLS and mTLS](/security/tls-and-mtls)). `php artisan serve` under `pso dev` is plain HTTP.
+`php artisan pso:serve` configures FrankenPHP from the PSO certificate files: `PSO_TLS_CERT_FILE` and `PSO_TLS_KEY_FILE` turn on TLS 1.2 and 1.3; `PSO_TLS_CLIENT_CA_FILE` asks for client certificates, verified when given, and `PSO_TLS_CLIENT_AUTH=require` makes them mandatory. The infrastructure engine sets these for containers when the service is declared with mutual TLS ([TLS and mTLS](/security/transport/tls-and-mtls)). `php artisan serve` under `pso dev` is plain HTTP.
 
-A service that calls another one authenticates as itself with OAuth client credentials or token exchange, configured per upstream ([HTTP client](/backends/laravel/http-client#service-credentials)). On the receiving side such a token is validated like any other, and its scopes decide access. Nothing is trusted because of the caller's network address ([service identity](/security/service-identity)).
+A service that calls another one authenticates as itself with OAuth client credentials or token exchange, configured per upstream ([HTTP client](/backends/laravel/http-client#service-credentials)). On the receiving side such a token is validated like any other, and its scopes decide access. Nothing is trusted because of the caller's network address ([service identity](/security/transport/service-identity)).
 
 ## Common mistakes
 

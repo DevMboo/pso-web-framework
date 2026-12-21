@@ -3,7 +3,7 @@ title: Convention over configuration
 description: The directory and naming rules PSO enforces for each runtime, why they are enforced and not suggested, what the diagnostics look like, and where explicit configuration begins.
 order: 2
 keywords: [conventions, directories, naming, suffix, PSO_MISPLACED_RESOURCE, PSO_BAD_NAME]
-related: [concepts/path-structure-working, decisions/why-directory-conventions, concepts/structural-discovery]
+related: [concepts/path-structure-working, concepts/why/why-directory-conventions, concepts/structural-discovery]
 ---
 Conventions are enforced, not suggested: a file with a known suffix in the wrong place is `PSO_MISPLACED_RESOURCE`, a badly named file is `PSO_BAD_NAME`.
 
@@ -11,7 +11,7 @@ Conventions are enforced, not suggested: a file with a known suffix in the wrong
 
 If a convention is only advice, tools must handle every variation, and each variation is a place for the structure to stop meaning anything. If it is enforced, every PSO project looks the same, `pso validate` can answer "is this wired correctly?" without running anything, and a new developer finds `guards` in `guards`.
 
-The cost is real: you cannot invent your own layout. The trade is described in [Why directory conventions](/decisions/why-directory-conventions).
+The cost is real: you cannot invent your own layout. The trade is described in [Why directory conventions](/concepts/why/why-directory-conventions).
 
 ## Node.js orchestrator
 

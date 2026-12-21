@@ -3,7 +3,7 @@ title: FastAPI configuration
 description: The environment variables a FastAPI service reads through the PSO SDK, their defaults and limits, the service prefix, request limits and how development differs from production.
 order: 2
 keywords: [fastapi, configuration, environment variables, PSO_ENV, PSO_SERVICE_PREFIX, settings, pso.settings, rate limit, body limit, production]
-related: [backends/fastapi/overview, backends/fastapi/security, backends/fastapi/database, reference/environment-variables, infrastructure/local-development]
+related: [backends/fastapi/overview, backends/fastapi/security, backends/fastapi/database, reference/environment-variables, operations/local/local-development]
 ---
 A FastAPI service has no PSO configuration file. Everything comes from environment variables, read once by `Pso.from_environment()` through `pso.settings.load_settings()`. The names are the neutral contract every non-Spring runtime reads, so the infrastructure engine, `pso dev` and your platform configure a FastAPI service exactly as they configure an ASP.NET Core or Django one.
 
@@ -76,7 +76,7 @@ Each group has its own page with its variables:
 | `PSO_UPSTREAM_<NAME>*`, `PSO_OAUTH_*` | [HTTP client](/backends/fastapi/http-client) |
 | `PSO_DISPATCH_*` | [Dispatch](/backends/fastapi/dispatch) |
 | `PSO_TLS_CERT_FILE`, `PSO_TLS_KEY_FILE`, `PSO_TLS_CLIENT_CA_FILE`, `PSO_TLS_CLIENT_AUTH` | [Security](/backends/fastapi/security#inbound-tls-and-mutual-tls) |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `PSO_OTEL_TRACES`, `PSO_OTEL_LOGS` | [Observability](/devops/observability) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `PSO_OTEL_TRACES`, `PSO_OTEL_LOGS` | [Observability](/operations/observability/observability) |
 | `PSO_WORKERS`, `PSO_SHUTDOWN_GRACE_SECONDS` | read by `python -m pso_fastapi.serve` only ([Overview](/backends/fastapi/overview#running-it)) |
 
 `OTEL_EXPORTER_OTLP_PROTOCOL` must be `http/protobuf` in the Python SDK: gRPC and `http/json` are refused at start-up.
@@ -126,4 +126,4 @@ Because this module imports `pso` from `app.main`, include it at the end of `app
 
 - Reading `os.environ` in application code instead of `pso.settings`.
 - Hard-coding the prefix in route paths.
-- Writing a database password into `.env` files that are committed. Development secrets belong to the infrastructure contract, provisioned with `pso infra:apply` ([Secrets](/security/secrets)).
+- Writing a database password into `.env` files that are committed. Development secrets belong to the infrastructure contract, provisioned with `pso infra:apply` ([Secrets](/security/transport/secrets)).

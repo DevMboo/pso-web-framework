@@ -3,7 +3,7 @@ title: FastAPI services
 description: What PSO gives a FastAPI service, the files `pso create service --runtime fastapi` writes, where your code goes and how the service runs in development and in containers.
 order: 1
 keywords: [fastapi, python, pso-sdk, pso-fastapi, uv, uvicorn, sqlalchemy, alembic, service, runtime, asgi]
-related: [backends/fastapi/configuration, backends/fastapi/database, backends/fastapi/security, backends/fastapi/http-client, backends/fastapi/dispatch, backends/fastapi/testing, microservices/runtimes]
+related: [backends/fastapi/configuration, backends/fastapi/database, backends/fastapi/security, backends/fastapi/http-client, backends/fastapi/dispatch, backends/fastapi/testing, backends/runtimes]
 prerequisites: [A PSO workspace (pso create workspace), uv 0.13 or newer, or Docker for the pinned toolchain image]
 ---
 > [!STATUS]
@@ -157,4 +157,4 @@ Ready:
 - **`--template empty`** leaves out the product router, schema, model, service, the `0002` revision and their tests; `app/main.py` and `migrations/env.py` do not mention them. The service starts, keeps the `pso_outbox` revision, and `pso test` runs `test_health.py`.
 - **No database at level 0.** Without `pso.infra.json`, `pso dev` gives the service no `PSO_DB_*` settings (it says so at start, as above), so every products request answers `500` and the log names `pso_sessions`. Use `--with-dependencies` ([Database](/backends/fastapi/database)). The name and the prefix come from the workspace in every mode.
 - A route without `require(...)`, `principal` or `public` stops the application at start-up. This is deliberate ([Security](/backends/fastapi/security)).
-- What no runtime of this version generates is listed in [Runtimes: limits](/microservices/runtimes#limits-and-what-is-not-supported).
+- What no runtime of this version generates is listed in [Runtimes: limits](/backends/runtimes#limits-and-what-is-not-supported).

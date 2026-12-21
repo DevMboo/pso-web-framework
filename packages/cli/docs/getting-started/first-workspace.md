@@ -3,7 +3,7 @@ title: First workspace
 description: Create the pso.workspace.json that declares your services - fields, validation rules, how to adopt existing projects, and what to do when it is wrong.
 order: 7
 keywords: [workspace, pso.workspace.json, init, ports, dependsOn]
-related: [concepts/path-structure-working, getting-started/first-orchestrator, microservices/service-registration]
+related: [concepts/path-structure-working, getting-started/first-orchestrator, backends/service-registration]
 ---
 A workspace is a folder with a `pso.workspace.json`. It is the registry of your system in development: which services exist, which port each uses and what depends on what. Services are **declared** here; PSO never discovers them by scanning directories.
 
@@ -128,4 +128,4 @@ Recovery is always the same: fix the file, run `pso validate`, read the first di
 
 - [First orchestrator](/getting-started/first-orchestrator)
 - [First microservice](/getting-started/first-microservice)
-- [Service registration](/microservices/service-registration)
+- [Service registration](/backends/service-registration)

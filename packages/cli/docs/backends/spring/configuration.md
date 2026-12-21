@@ -36,7 +36,7 @@ pso security:validate      # focuses on JWT, CORS, rules, prefix, database and d
 | `pso.limits.concurrency.max-requests` | `0` (unlimited) | |
 | `pso.dispatch.enabled` / `provider` | `false` / `none` | [dispatch](/backends/spring/dispatch) |
 | `pso.database.provider` | `none` | `none`, `h2`, `postgresql` ([database](/backends/spring/database-and-h2)) |
-| `pso.channels.enabled` / `dispatch-event` / `max-payload` | `false` / `channels.publish` / `32KB` | publishing to [Channels](/orchestrator/channels) over Dispatch |
+| `pso.channels.enabled` / `dispatch-event` / `max-payload` | `false` / `channels.publish` / `32KB` | publishing to [Channels](/orchestrator/connections/channels) over Dispatch |
 | `pso.storage.provider` | unset (storage off) | `local`, `s3`, `azure`; the whole `pso.storage.*` group is on [Storage](/backends/spring/storage) |
 | `pso.observability.correlation.enabled` / `header` | `true` / `X-Correlation-ID` | |
 
@@ -116,5 +116,5 @@ An unknown `pso.*` key is a start-up error, so a security setting cannot be sile
 
 ## Next steps
 
-- [Development or production configuration?](/decisions/dev-or-production-config)
+- [Development or production configuration?](/concepts/choices/dev-or-production-config)
 - [Environment variables](/reference/environment-variables)

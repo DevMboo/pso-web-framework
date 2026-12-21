@@ -15,4 +15,4 @@
 - Cloud descriptors were never applied to a cluster or account.
 - Maven dependencies are inventoried (SBOM) but not scanned for vulnerabilities.
 - No licence selected (`licensing-status.md`); no security contact defined (`security-policy.md`).
-- The transactional outbox is Spring only by design (see the decision record `decisions/why-no-typescript-outbox`).
+- The transactional outbox is Spring only by design (see the decision record `concepts/why/why-no-typescript-outbox`).

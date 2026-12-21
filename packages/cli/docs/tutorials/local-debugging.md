@@ -3,7 +3,7 @@ title: Diagnose a local workspace
 description: Find why a request fails in a fixed order - declaration, process, policy - with the checks, health endpoints, logs and test runners of each backend (Spring Boot, ASP.NET Core, Laravel, FastAPI, Django), and real output of each.
 order: 7
 keywords: [tutorial, debugging, validate, diagnostics, studio, health, logs, correlation id, pso test, dev:env, spring boot, asp.net core, laravel, fastapi, django]
-related: [getting-started/troubleshooting, devops/studio, reference/troubleshooting, devops/logging, testing/running, tutorials/first-application]
+related: [getting-started/troubleshooting, studio/overview, reference/troubleshooting, operations/observability/logging, testing/running, tutorials/first-application]
 ---
 
 When an endpoint fails, find out in this order: is the **declaration** valid, is the **process** running and healthy, and does the
@@ -220,7 +220,7 @@ gateway-1  | {"ts":"2026-12-20T20:14:10.223Z","level":"warn","msg":"authorizatio
 | `404` | look at `instance` | `/catalog/...` means the service answered (wrong id or path in the service); otherwise the orchestrator has no such route: `pso routes:list` |
 | `409`, `422` | the service | the business rule or validation in the body; the service's log line has the same `correlationId` |
 | `413`, `431` | the edge or the orchestrator | body or header size limit |
-| `502`, `503`, `504` | the orchestrator, about the service | `pso services:health`, then the service's log ([request lifecycle](/orchestrator/request-lifecycle)) |
+| `502`, `503`, `504` | the orchestrator, about the service | `pso services:health`, then the service's log ([request lifecycle](/orchestrator/requests/request-lifecycle)) |
 
 ## 4. The code
 

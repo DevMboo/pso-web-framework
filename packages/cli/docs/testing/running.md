@@ -4,7 +4,7 @@ description: pso test runs every project with its native runner and reports one 
 order: 3
 status: implemented
 keywords: [pso test, exit codes, json, junit, html, coverage, threshold, failed, filter, watch, ci, history, timeout, cancellation]
-related: [testing/overview, testing/diagnostics, testing/studio, testing/installation]
+related: [testing/overview, testing/diagnostics, studio/testing-center, testing/installation]
 ---
 `pso test` is one command for every project of the workspace. It runs each project with its own runner (Maven Surefire, `dotnet test`, PHPUnit, pytest, `node:test`), reads the structured report the runner writes, and prints one result.
 

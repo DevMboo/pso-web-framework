@@ -3,7 +3,7 @@ title: Controllers
 description: Decorated classes that implement endpoints - the decorators, what an action may return or throw, the real answers for each case, and how a controller relates to the registry and to services.
 order: 5
 keywords: [controller, decorators, HttpError, Param, Query, Body, return value, status codes]
-related: [orchestrator/routes, orchestrator/dto-validation, orchestrator/services-and-providers, decisions/controller-or-service, reference/error-standard]
+related: [orchestrator/routes, orchestrator/requests/dto-validation, orchestrator/services-and-providers, concepts/choices/controller-or-service, reference/error-standard]
 ---
 :::include file="examples/users/controllers/users.controller.ts" title="src/modules/users/controllers/users.controller.ts"
 
@@ -14,10 +14,10 @@ related: [orchestrator/routes, orchestrator/dto-validation, orchestrator/service
 | `@Get("/")`, `@Post("/")`, `@Put`, `@Patch`, `@Delete` | method | HTTP method and path relative to the prefix |
 | `@Param("id")`, `@Query("page")` | parameter | path / query value (a string; add a second argument such as `{ type: "integer", min: 1 }` to convert and check it) |
 | `@Body()` | parameter | JSON body as parsed (size-limited, no schema validation) |
-| `@Body(CreateUserDto)` | parameter | JSON body validated against a `@Dto` class before the action runs ([guide](/orchestrator/dto-validation)) |
+| `@Body(CreateUserDto)` | parameter | JSON body validated against a `@Dto` class before the action runs ([guide](/orchestrator/requests/dto-validation)) |
 | `@Req()`, `@Res()` | parameter | Node request / response (used with `Upstream.forward`) |
 
-A controller **describes** actions. Whether one is reachable is decided by `ROUTES.pso.ts` ([why](/decisions/why-routes-pso-mandatory)).
+A controller **describes** actions. Whether one is reachable is decided by `ROUTES.pso.ts` ([why](/concepts/why/why-routes-pso-mandatory)).
 
 ## What an action returns, and what the client gets
 
@@ -56,7 +56,7 @@ Two rules follow. **The text of an `HttpError` is returned to the client**, so w
 
 ## Forwarding to a service
 
-Inject `Upstream` and forward; the service must equal the route's `metadata.service`. The action does not consume the body when it forwards. See [Remote service clients](/orchestrator/upstream-clients).
+Inject `Upstream` and forward; the service must equal the route's `metadata.service`. The action does not consume the body when it forwards. See [Remote service clients](/orchestrator/connections/upstream-clients).
 
 ## Variations
 
@@ -66,7 +66,7 @@ Inject `Upstream` and forward; the service must equal the route's `metadata.serv
 | an action that answers by itself with a validated body | `@Body(CreateOrderDto) body: CreateOrderDto` |
 | typed query parameters | `@Query("page", { type: "integer", min: 1, default: 1 }) page: number` |
 | the verified caller | `@CurrentPrincipal()` from `@pso/security` |
-| a specific error status | `throw new HttpError(409, "duplicate")` (or let a [filter](/orchestrator/middleware-and-filters) shape it) |
+| a specific error status | `throw new HttpError(409, "duplicate")` (or let a [filter](/orchestrator/requests/middleware-and-filters) shape it) |
 
 The method decorators `@Put`, `@Patch` and `@Delete` use the same registration rule as `@Get` and `@Post`. A write action must be listed in `ROUTES.pso.ts` with its full path, method, action name and security policy. To activate the example `remove()` above, add its route with `pso make:route users remove --method DELETE --path /:id` (guarded by default).
 
@@ -76,7 +76,7 @@ If an action answers `404`, run `pso routes:list` before debugging its body. If 
 
 ## Common mistakes
 
-- Putting business logic in the controller ([controller or service?](/decisions/controller-or-service)).
+- Putting business logic in the controller ([controller or service?](/concepts/choices/controller-or-service)).
 - Throwing `HttpError` with an internal message.
 - Expecting `@Body() dto: CreateUserDto` to validate: pass the class to the decorator.
 - Adding `@Get` and expecting the endpoint to exist.
@@ -91,5 +91,5 @@ pso make:route users findAll --method GET --path / --public
 ## Next steps
 
 - [Routing](/orchestrator/routes)
-- [Validate request bodies](/orchestrator/dto-validation)
+- [Validate request bodies](/orchestrator/requests/dto-validation)
 - [Services and providers](/orchestrator/services-and-providers)

@@ -3,7 +3,7 @@ title: Architectural philosophy
 description: Structure declares, modules compose, contracts validate, the framework executes - each principle shown in a concrete behavior you can reproduce, with its cost.
 order: 3
 keywords: [philosophy, principles, deny by default, static discovery, determinism]
-related: [concepts/path-structure-working, decisions/why-directory-conventions, concepts/security-by-default, concepts/declarative-architecture]
+related: [concepts/path-structure-working, concepts/why/why-directory-conventions, concepts/security-by-default, concepts/declarative-architecture]
 ---
 > **Structure declares. Modules compose. Contracts validate. The framework executes.**
 
@@ -89,7 +89,7 @@ They are not a promise that your application is correct. They make one kind of m
 
 ## Next steps
 
-- The reasoning and trade-offs of each choice: [Architecture decisions](/decisions/why-directory-conventions)
+- The reasoning and trade-offs of each choice: [Architecture decisions](/concepts/why/why-directory-conventions)
 - Apply it: [Quick start](/getting-started/quick-start)
 
 ## Common mistakes

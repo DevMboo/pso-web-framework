@@ -3,7 +3,7 @@ title: FastAPI persistence and migrations
 description: PostgreSQL through async SQLAlchemy 2 and asyncpg, the PSO_DB_* settings, Alembic migrations, the development database and what the generated Product CRUD does.
 order: 3
 keywords: [fastapi, postgresql, sqlalchemy, asyncpg, alembic, migrations, session, PSO_DB, crud, optimistic concurrency, outbox table]
-related: [backends/fastapi/overview, backends/fastapi/configuration, backends/fastapi/dispatch, infrastructure/local-development, dispatch/outbox]
+related: [backends/fastapi/overview, backends/fastapi/configuration, backends/fastapi/dispatch, operations/local/local-development, dispatch/operate/outbox]
 prerequisites: [A FastAPI service created with the CRUD template (the default)]
 ---
 A FastAPI service stores its data in its own PostgreSQL database. The stack is the one a Python developer expects: SQLAlchemy 2 in asyncio mode, the `asyncpg` driver and Alembic migrations. PSO adds the engine's configuration from the environment, a request-scoped session dependency, a readiness check and the transactional outbox table. It adds no repository layer and no schema generation at start-up.
@@ -157,7 +157,7 @@ pso infra:init
 pso dev --service billing --with-dependencies
 ```
 
-The database runs in a container published on `127.0.0.1`, and `.infra/env/<env>/billing.env` gives the process `PSO_DB_HOST`, `PSO_DB_PORT`, `PSO_DB_NAME`, `PSO_DB_USER` and the password as a secret reference, resolved into the process only ([Local development](/infrastructure/local-development)). `pso dev:env --service billing` shows which of them arrived.
+The database runs in a container published on `127.0.0.1`, and `.infra/env/<env>/billing.env` gives the process `PSO_DB_HOST`, `PSO_DB_PORT`, `PSO_DB_NAME`, `PSO_DB_USER` and the password as a secret reference, resolved into the process only ([Local development](/operations/local/local-development)). `pso dev:env --service billing` shows which of them arrived.
 
 ## Tests
 

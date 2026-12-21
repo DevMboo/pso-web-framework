@@ -3,10 +3,10 @@ title: Make an event follow a database commit
 description: Add PSO Dispatch and the transactional outbox to the generated Product API of a service in your backend (Spring Boot, ASP.NET Core, Laravel, FastAPI or Django), publish products.created in the same transaction as the product, prove it with the service's own tests, and learn how the relay, failures and replays behave.
 order: 6
 keywords: [tutorial, outbox, transactional outbox, pso_outbox, transaction, relay, replay, idempotency, spring boot, asp.net core, laravel, fastapi, django, dispatch:outbox]
-related: [dispatch/outbox, dispatch/reliability, tutorials/event-driven, decisions/outbox-or-direct-publish, architecture/reference-crud]
+related: [dispatch/operate/outbox, dispatch/operate/reliability, tutorials/event-driven, concepts/choices/outbox-or-direct-publish, concepts/structure/reference-crud]
 ---
 > [!STATUS]
-> **By design:** there is no TypeScript outbox ([why](/decisions/why-no-typescript-outbox)): an event that follows a database commit
+> **By design:** there is no TypeScript outbox ([why](/concepts/why/why-no-typescript-outbox)): an event that follows a database commit
 > is published by the service that owns the database. Delivery stays at least once, as with any outbox.
 
 A product is saved, and other services must learn about it through a `products.created` event. The obvious code saves, then
@@ -744,14 +744,14 @@ not replayed (not failed: unknown, pending or already published): 5d1f9a8e-7b44-
 The ids are examples. A replay sets `attempts` back to 0 and clears `last_error` and `failed_at`. It does not touch the stored
 envelope, so the relay publishes the row with its **original** event id. An id that is not failed is reported and left as it is, and
 the command then ends with a non-zero exit code. Run the query of step 6 again: the row is pending, then published after the next
-pass. [Replay failed rows](/dispatch/outbox#replay-failed-rows) has every option, `--all` included.
+pass. [Replay failed rows](/dispatch/operate/outbox#replay-failed-rows) has every option, `--all` included.
 
 ## Variations and decisions
 
 | Question | Answer |
 |---|---|
-| must the event be atomic with my data? | yes: the outbox. No: a direct publish is simpler ([outbox or direct publish?](/decisions/outbox-or-direct-publish)) |
-| the orchestrator needs this | it has no outbox, by design ([why](/decisions/why-no-typescript-outbox)): publish the event from the service that owns the data |
+| must the event be atomic with my data? | yes: the outbox. No: a direct publish is simpler ([outbox or direct publish?](/concepts/choices/outbox-or-direct-publish)) |
+| the orchestrator needs this | it has no outbox, by design ([why](/concepts/why/why-no-typescript-outbox)): publish the event from the service that owns the data |
 | who consumes `products.created`? | any service that declares it with `--consume-only --from catalog` ([Publish and consume an event](/tutorials/event-driven)) |
 | duplicates | possible after a crash between the acknowledgement and the update; consumers deduplicate on the event id |
 | my own `DbContext` (ASP.NET Core) | add `modelBuilder.AddPsoOutbox()` and an EF Core migration, as the `dispatch:outbox` hint says |

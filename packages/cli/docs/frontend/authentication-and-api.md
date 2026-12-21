@@ -4,7 +4,7 @@ description: How the shell signs users in and keeps the session, how every reque
 order: 5
 status: implemented
 keywords: [authentication, pkce, oidc, jwt, session, api client, fetch, problem details, contracts, channels, websocket, csrf, token]
-related: [frontend/security, frontend/routing-and-middleware, security/authentication, concepts/contracts]
+related: [frontend/ship/security, frontend/routing-and-middleware, security/authentication, concepts/contracts]
 ---
 > [!STATUS]
 > **Implemented and verified.** The API client, session handling, PKCE flow, contract generation and the Channels manager are verified by unit tests. In a real browser: the client, a pasted development token, orchestrator requests, a real `order.updated` Channels event, and **Authorization Code with PKCE against a real Keycloak** (22 of 22 checks: sign-in, the token accepted by the orchestrator, authorization enforced independently of the interface, sign-out). The infrastructure engine provisions that Keycloak for local environments (`pso infra:init`).
@@ -125,7 +125,7 @@ The shell owns one WebSocket connection. `channels.subscribe("order.<id>", handl
 
 ### Typed event payloads
 
-The event payloads come from the same place as the HTTP types: what the orchestrator declares. A channel whose `@Channel` lists its server events with a `@Dto` class each (`events: { "order.updated": OrderEventDto }`, written by `pso make:channel ... --event <type> --fields ...`, see [Channels](/orchestrator/channels)) is part of the contract; the server already validates every payload against that DTO before it delivers it. `pso frontend:contracts` reads those declarations statically (nothing is executed) and adds to `contract.generated.ts` the event DTOs, a `ChannelEvents` table (channel pattern, event type, payload) and `createChannels(channels)`:
+The event payloads come from the same place as the HTTP types: what the orchestrator declares. A channel whose `@Channel` lists its server events with a `@Dto` class each (`events: { "order.updated": OrderEventDto }`, written by `pso make:channel ... --event <type> --fields ...`, see [Channels](/orchestrator/connections/channels)) is part of the contract; the server already validates every payload against that DTO before it delivers it. `pso frontend:contracts` reads those declarations statically (nothing is executed) and adds to `contract.generated.ts` the event DTOs, a `ChannelEvents` table (channel pattern, event type, payload) and `createChannels(channels)`:
 
 ```typescript evidence="illustrative" title="src/models/contract.generated.ts (excerpt)"
 export interface OrderEventDto {

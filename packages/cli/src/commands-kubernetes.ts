@@ -130,7 +130,7 @@ export async function kubeCommand(cmd: string, ctx: Ctx, d: KubeDeps): Promise<n
   const rec = e.cloud.store.connection(e.conn); const declKube = e.decl.connection.provider === "kubernetes";
   if (!declKube && rec?.provider !== "kubernetes") return undefined;
   if (declKube && rec && rec.provider !== "kubernetes") throw new CliError(`${e.decl.environment} declares a Kubernetes connection but "${e.conn}" is an SSH connection`);
-  if (!declKube) throw new CliError(`"${e.conn}" is a Kubernetes connection but ${e.decl.environment} declares connection.provider "${e.decl.connection.provider}"`, 'Set connection: { provider: "kubernetes", credentials: "' + e.conn + '" } (see cloud/kubernetes)');
+  if (!declKube) throw new CliError(`"${e.conn}" is a Kubernetes connection but ${e.decl.environment} declares connection.provider "${e.decl.connection.provider}"`, 'Set connection: { provider: "kubernetes", credentials: "' + e.conn + '" } (see operations/servers/kubernetes)');
   if (!rec) throw new CliError(`no connection named "${e.conn}"`, "Add it with pso connection:add <name> --provider kubernetes --context <context> --namespace <namespace>");
   if (GUIDANCE[cmd]) return notHere(cmd);
   if (e.overrides.length) throw new CliError("--branch/--tag/--commit do not apply to a Kubernetes release (the images file is the release)");

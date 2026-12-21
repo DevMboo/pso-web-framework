@@ -3,7 +3,7 @@ title: Module composition
 description: How MODULE.pso.ts, ROUTES.pso.ts and controllers compose one HTTP module, how modules share providers, and the one invariant the framework enforces.
 order: 6
 keywords: [module, composition, defineModule, imports, exports, ROUTES.pso.ts]
-related: [orchestrator/module, orchestrator/routes, decisions/why-module-pso, orchestrator/services-and-providers]
+related: [orchestrator/module, orchestrator/routes, concepts/why/why-module-pso, orchestrator/services-and-providers]
 ---
 A module is a directory under `src/modules/` with three kinds of file. None is enough alone. Think of the directory as a boundary: composition says what belongs together, the route registry says what callers may reach, and the controller performs the work.
 
@@ -13,7 +13,7 @@ A module is a directory under `src/modules/` with three kinds of file. None is e
 | `ROUTES.pso.ts` | Declaration | Which endpoints are exposed, under which security policy? |
 | `*.controller.ts` | Implementation | What does each endpoint do? |
 
-The following files are the complete `users` example in this repository. They are a **concept example**: to run them you also need a workspace and the registered `users-key` guard shown in [Guards](/orchestrator/guards). The important detail is the `remove` action at the end of the controller.
+The following files are the complete `users` example in this repository. They are a **concept example**: to run them you also need a workspace and the registered `users-key` guard shown in [Guards](/orchestrator/requests/guards). The important detail is the `remove` action at the end of the controller.
 
 :::include file="examples/users/MODULE.pso.ts" title="src/modules/users/MODULE.pso.ts"
 
@@ -75,4 +75,4 @@ The excerpts show only the relationship, not complete files. For imports, provid
 ## Next steps
 
 - [Module](/orchestrator/module) and [Routing](/orchestrator/routes)
-- [Why `MODULE.pso.ts`](/decisions/why-module-pso)
+- [Why `MODULE.pso.ts`](/concepts/why/why-module-pso)

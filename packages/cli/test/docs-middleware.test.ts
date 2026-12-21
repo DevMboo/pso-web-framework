@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { pso, randomPort } from "./helpers.ts";
 import { buildGateway, type Gw } from "./gw-fixture.ts";
 
-/** The middleware and filter examples of orchestrator/middleware-and-filters.md, run for real. */
+/** The middleware and filter examples of orchestrator/requests/middleware-and-filters.md, run for real. */
 const gateways: Gw[] = [];
 after(() => { for (const g of gateways) g.dispose(); });
 

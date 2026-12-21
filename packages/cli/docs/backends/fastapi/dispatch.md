@@ -3,7 +3,7 @@ title: FastAPI Dispatch
 description: PSO Dispatch in a FastAPI service - installing a provider, declaring events, publishing directly or through the transactional outbox, generated consumers that run in the ASGI lifespan, retries, idempotency and configuration.
 order: 6
 keywords: [fastapi, dispatch, events, publish, consumer, handler, outbox, redis, rabbitmq, kafka, make:dispatch-event, make:dispatch-handler, ConsumeContext, idempotency]
-related: [dispatch/overview, dispatch/native-runtimes, dispatch/outbox, dispatch/reliability, backends/fastapi/database, backends/fastapi/testing]
+related: [dispatch/overview, dispatch/native-runtimes, dispatch/operate/outbox, dispatch/operate/reliability, backends/fastapi/database, backends/fastapi/testing]
 ---
 PSO Dispatch carries **distributed** events between services: a FastAPI service publishes the same canonical envelope, signed the same way, as a Spring Boot or Node service, and consumes theirs. Everything happens inside the ASGI application: consumers and the outbox relay start in `pso.lifespan` and stop gracefully with it, so a FastAPI service needs no separate worker process (Django and Laravel do). The runtime is `pso.dispatch.Dispatch` from `pso-sdk`; the cross-runtime picture is on [Dispatch in the native runtimes](/dispatch/native-runtimes).
 
@@ -143,7 +143,7 @@ python -m pso_fastapi.outbox replay --id <event id>
 python -m pso_fastapi.outbox replay --all
 ```
 
-A replayed row keeps its event id, so consumers that deduplicate see it once ([Outbox](/dispatch/outbox)).
+A replayed row keeps its event id, so consumers that deduplicate see it once ([Outbox](/dispatch/operate/outbox)).
 
 ## 4. Consume in another service
 
@@ -188,7 +188,7 @@ A handler that returns acknowledges the event; one that raises is retried, then 
 |---|---|---|
 | `PSO_DISPATCH_ENABLED` / `PSO_DISPATCH_PROVIDER` | from `dispatch/pso.dispatch.json`, else `false` | `redis`, `rabbitmq`, `kafka`; `memory` is a test transport, refused in production |
 | `PSO_DISPATCH_RETRY_*`: `MAX_ATTEMPTS`, `INITIAL_DELAY_MS` | `3`, `1000` | attempts include the first |
-| `PSO_DISPATCH_RETRY_MODE` / `PSO_DISPATCH_RETRY_DELAYS` | `inline` / empty | `delayed` hands retries to the broker ([Reliability](/dispatch/reliability)) |
+| `PSO_DISPATCH_RETRY_MODE` / `PSO_DISPATCH_RETRY_DELAYS` | `inline` / empty | `delayed` hands retries to the broker ([Reliability](/dispatch/operate/reliability)) |
 | `PSO_DISPATCH_IDEMPOTENCY_STORE` | `redis` with the Redis provider, else `memory` | `memory` is refused in production |
 | `PSO_DISPATCH_TRUST_MODE` | `off` | `permissive` or `required`, with `PSO_DISPATCH_SIGNING_KEY` (publisher) and `PSO_DISPATCH_TRUST_KEY_<SERVICE>` (consumer) |
 | `PSO_DISPATCH_OUTBOX_ENABLED` | `false` | starts the relay |

@@ -4,7 +4,7 @@ description: How the distributed and source-checkout CLIs select matching PSO Ja
 order: 13
 status: implemented
 keywords: [bom, pso-bom, snapshot, java:install, maven, version, release, dependencyManagement]
-related: [backends/spring/overview, backends/spring/maven-dependencies, devops/docker]
+related: [backends/spring/overview, backends/spring/maven-dependencies, operations/containers/docker]
 ---
 Generated services import one bill of materials and then declare starters without individual versions. The **installed `0.2.0-rc.8` CLI** sets `pso.version` to `0.2.0-rc.8`; the **framework checkout** reads the current `dependency/java/pom.xml`, which is `0.3.0-SNAPSHOT` in this checkout. The CLI selects a matching Java version instead of adopting whichever artifacts happen to be on the machine:
 
@@ -44,7 +44,7 @@ Production builds must use an immutable version: set `pso.version` to a release,
 
 ## Containers
 
-`docker:init` builds a Spring service inside a Docker build, where your local `~/.m2` is not visible. Use `pso docker:init --vendor` to copy the matching artifacts into the service for its image build, or provide a Maven repository the build can reach. Container builds with vendored artifacts are covered by the [Docker workflow](/devops/docker); the PSO artifacts are not on Maven Central.
+`docker:init` builds a Spring service inside a Docker build, where your local `~/.m2` is not visible. Use `pso docker:init --vendor` to copy the matching artifacts into the service for its image build, or provide a Maven repository the build can reach. Container builds with vendored artifacts are covered by the [Docker workflow](/operations/containers/docker); the PSO artifacts are not on Maven Central.
 
 ## Common mistakes
 
@@ -55,4 +55,4 @@ Production builds must use an immutable version: set `pso.version` to a release,
 ## Next steps
 
 - [Maven dependencies](/backends/spring/maven-dependencies)
-- [Build and deploy](/devops/build-and-deploy)
+- [Build and deploy](/operations/containers/build-and-deploy)

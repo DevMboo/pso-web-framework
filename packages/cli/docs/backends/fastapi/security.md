@@ -3,7 +3,7 @@ title: FastAPI security
 description: Deny-by-default access rules as FastAPI dependencies, JWT validation in the PSO SDK, scopes and roles, problem responses, security headers, CORS, inbound TLS and service identity.
 order: 4
 keywords: [fastapi, security, jwt, jwks, require, principal, public, scopes, roles, problem details, rfc 9457, cors, tls, mtls, deny by default]
-related: [backends/fastapi/configuration, backends/fastapi/http-client, microservices/security-integration, security/authentication, security/authorization, security/service-identity]
+related: [backends/fastapi/configuration, backends/fastapi/http-client, backends/security-integration, security/authentication, security/authorization, security/transport/service-identity]
 ---
 Security in a FastAPI service is three FastAPI dependencies and one rule: **every route declares who may call it, or the application does not start**. The token itself is validated by the PSO SDK (`pso.security`) with PyJWT and `cryptography`; PSO implements no cryptographic primitive.
 
@@ -80,7 +80,7 @@ Every token must be signed by a key from the JWKS with an allowed algorithm, hav
 - **Some but not all, or an invalid value:** the service does not start.
 - **`PSO_ENV=production` without them:** the service does not start.
 
-`pso dev` in a workspace without `pso.infra.json` supplies a development identity, and `pso dev:token --scopes products:read` signs a token for it. With an infrastructure contract the identity provider of the environment is used ([Security integration](/microservices/security-integration)).
+`pso dev` in a workspace without `pso.infra.json` supplies a development identity, and `pso dev:token --scopes products:read` signs a token for it. With an infrastructure contract the identity provider of the environment is used ([Security integration](/backends/security-integration)).
 
 ### Revocation and introspection
 
@@ -163,7 +163,7 @@ CORS is a browser rule, not authentication: a listed origin still needs a valid 
 
 ## Inbound TLS and mutual TLS
 
-`python -m pso_fastapi.serve` (the image's server) serves TLS when `PSO_TLS_CERT_FILE` and `PSO_TLS_KEY_FILE` are set, and requires client certificates signed by `PSO_TLS_CLIENT_CA_FILE` when `PSO_TLS_CLIENT_AUTH=require`. The infrastructure engine sets them for containers, mutual TLS when the service is declared with it ([TLS and mTLS](/security/tls-and-mtls)). The development reloader serves plain HTTP.
+`python -m pso_fastapi.serve` (the image's server) serves TLS when `PSO_TLS_CERT_FILE` and `PSO_TLS_KEY_FILE` are set, and requires client certificates signed by `PSO_TLS_CLIENT_CA_FILE` when `PSO_TLS_CLIENT_AUTH=require`. The infrastructure engine sets them for containers, mutual TLS when the service is declared with it ([TLS and mTLS](/security/transport/tls-and-mtls)). The development reloader serves plain HTTP.
 
 ## Service identity
 

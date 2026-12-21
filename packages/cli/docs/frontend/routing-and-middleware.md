@@ -4,7 +4,7 @@ description: How the shell resolves and authorizes a destination before loading 
 order: 4
 status: implemented
 keywords: [routing, react router, angular router, vue router, middleware, pipeline, usePsoContext, injectPsoContext, context contract, guards, redirect, not found, access denied]
-related: [frontend/declarations, frontend/authentication-and-api, frontend/security, frontend/overview]
+related: [frontend/declarations, frontend/authentication-and-api, frontend/ship/security, frontend/overview]
 ---
 > [!STATUS]
 > **Implemented and verified**: pipeline and routing logic by unit tests; the behavior (redirect with `returnTo`, hidden navigation, access denied before loading, back and forward, refresh on nested routes, MEI to MEI without reloading the shell) by real-browser runs.

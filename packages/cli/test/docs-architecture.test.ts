@@ -53,7 +53,7 @@ test("structure migration: structure:inspect prints the documented plan for a 0.
   assert.equal((await pso(ws, "create", "orchestrator", "gateway", "--structure", "legacy")).code, 0);
   assert.equal((await pso(ws, "create", "service", "catalog", "--structure", "legacy")).code, 0);
   assert.equal((await pso(ws, "make:resource", "product", "--service", "catalog", "--route", "/products", "--scopes", "products:read")).code, 0);
-  const blocks = transcripts(doc("architecture/structure-migration"));
+  const blocks = transcripts(doc("concepts/structure/structure-migration"));
   assert.deepEqual([...blocks.keys()], ["structure:inspect --service gateway"]);
   const r = await pso(ws, "structure:inspect", "--service", "gateway");
   assert.equal(r.code, 0);

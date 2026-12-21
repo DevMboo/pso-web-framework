@@ -18,9 +18,9 @@ export const DOCS = {
   dispatch: "dispatch/overview.html",
   config: "concepts/configuration.html",
   diagnostics: "reference/diagnostics.html",
-  logs: "security/auditing.html",
-  services: "microservices/service-to-service.html",
-  observability: "devops/docker.html",
+  logs: "security/protection/auditing.html",
+  services: "backends/service-to-service.html",
+  observability: "operations/containers/docker.html",
 };
 export const cliDoc = (cmd) => `cli/${cmd.replace(/^pso\s+/, "").split(/\s+/)[0].replace(/:/g, "-")}.html`;
 

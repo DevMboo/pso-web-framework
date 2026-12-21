@@ -81,7 +81,7 @@ test("claims that the code has since made false do not appear: no stale 'not imp
 test("every PSO decorator used in the DTO validation documents is really exported by @pso/http", async () => {
   const http = (await import("@pso/http")) as Record<string, unknown>;
   const missing: string[] = [];
-  for (const rel of ["orchestrator/dto-validation.md", "orchestrator/dtos.md"]) {
+  for (const rel of ["orchestrator/requests/dto-validation.md", "orchestrator/requests/dtos.md"]) {
     for (const m of read(join(root, "packages/cli/docs", rel)).matchAll(/@([A-Z][A-Za-z]+)\(/g)) {
       if (!(m[1]! in http)) missing.push(`${rel}: @${m[1]}`);
     }

@@ -3,7 +3,7 @@ title: Privacy policy
 description: What PSO Web transfers over the network and when - nothing unless you ask for it - what it changes on your machine, and the third-party services your own configuration can involve.
 order: 3
 keywords: [privacy, telemetry, network, data, installer, update, osv-scanner, opentelemetry]
-related: [downloads/code-signing-policy, downloads/index, infrastructure/release-integrity-and-signing]
+related: [downloads/code-signing-policy, downloads/index, operations/releases/release-integrity-and-signing]
 ---
 
 PSO Web consists of the `pso` command-line tool, the orchestrator and Spring Boot runtime libraries it generates projects with, Studio,

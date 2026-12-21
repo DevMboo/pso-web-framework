@@ -30,7 +30,7 @@ export async function frontendView(ctx) {
   const orphans = meis.filter((m) => !feis.some((fe) => fe.name === m.host));
   const tree = el("ul", { class: "plain", "aria-label": "Frontend dependency graph" }, ...(feis.length ? feis.map(shellTree) : [el("li", {}, "(no FEI)")]), ...orphans.map((m) => el("li", {}, Badge(`${m.name}: host ${m.host} is not a FEI`, "bad"))));
 
-  return Page({ title: "Frontend", question: "How is the distributed frontend (FEI and MEIs) put together, and is it consistent?", docs: { path: "frontend/studio.html", text: "Frontend in Studio" },
+  return Page({ title: "Frontend", question: "How is the distributed frontend (FEI and MEIs) put together, and is it consistent?", docs: { path: "studio/frontend.html", text: "Frontend in Studio" },
     actions: [Button({ label: "Re-validate", iconName: "refresh-cw", onclick: async () => { const r = await api.frontend({ fresh: 1 }); const e = r.diagnostics.filter((x) => x.severity === "error").length; toast(e ? `${e} error(s)` : "Frontend declarations are valid", e ? "bad" : "ok"); ctx.rerender(); } })] },
     ops.enabled ? null : el("p", { class: "callout info" }, icon("shield-check"), "Read-only, like the rest of local Studio: it shows the declarations and which development servers answer. Start Studio with `pso studio --frontend-ops` to validate, build, start and stop development servers and publish or roll back to the local site from this page; remote deployment is the Cloud section."),
     ops.enabled ? operationsPanel(ctx, d, ops, (s) => relBox.replaceChildren(releasesPanel(s))) : null,

@@ -4,7 +4,7 @@ description: pso dispatch:install, dispatch:outbox and dispatch:remove, what the
 order: 5
 status: implemented
 keywords: [dispatch:install, dispatch:remove, dispatch:outbox, dry-run, idempotent, enable]
-related: [dispatch/overview, dispatch/providers, dispatch/outbox, decisions/why-dispatch-optional]
+related: [dispatch/overview, dispatch/providers, dispatch/operate/outbox, concepts/why/why-dispatch-optional]
 ---
 Dispatch is installed per service, on request. Generated projects never include a broker adapter.
 
@@ -34,7 +34,7 @@ When `enabled=true` the service validates everything before it listens: provider
 
 ## Optional outbox
 
-`pso dispatch:outbox --service <name>` (Spring services with PostgreSQL and an installed provider) adds the `pso_outbox` Flyway migration once and sets `pso.dispatch.outbox.enabled=true`. See [Outbox](/dispatch/outbox).
+`pso dispatch:outbox --service <name>` (Spring services with PostgreSQL and an installed provider) adds the `pso_outbox` Flyway migration once and sets `pso.dispatch.outbox.enabled=true`. See [Outbox](/dispatch/operate/outbox).
 
 ## Command overview
 

@@ -8,6 +8,8 @@
 //   application  the workspace of "Build your first application" (catalog + gateway, Keycloak, users ana and bob:products:read)
 //   services     the workspace of "Call another service" (catalog, orders and gateway)
 //   events       the workspace of "Event-driven" (Dispatch installed, events declared)
+//   studio       the other Studio pages, on the workspace of "application"
+//   frontend     a workspace with a shell (FEI) and microfrontends (MEI)
 //
 // Run from the repository root after `npx tsc -b packages/cli`. Chrome or Edge must be installed.
 import { mkdirSync } from "node:fs";
@@ -20,7 +22,7 @@ const flag = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? ar
 const workspace = flag("workspace");
 const set = flag("set");
 const output = resolve(flag("out") ?? "packages/cli/portal/assets/screenshots");
-if (!workspace || !set) { console.error("usage: capture-tutorial-screenshots.mjs --workspace <dir> --set application|services|events [--out <dir>]"); process.exit(2); }
+if (!workspace || !set) { console.error("usage: capture-tutorial-screenshots.mjs --workspace <dir> --set application|services|events|studio|frontend [--out <dir>]"); process.exit(2); }
 
 const VIEWPORT = { width: 1440, height: 900 };
 let browser, studio, page;
@@ -108,6 +110,16 @@ const SETS = {
     await page.waitForTimeout(3000);
     await page.locator(".log-view").evaluate((el) => { el.scrollTop = el.scrollHeight; });
     await shot("tutorial-services-orders-log.png", "text=Log");
+  },
+  async studio() {
+    for (const [view, file] of [["services", "studio-services.png"], ["infrastructure", "studio-infrastructure.png"], ["certificates", "studio-certificates.png"], ["hosts", "studio-hosts.png"], ["diagnostics", "studio-diagnostics.png"], ["observability", "studio-observability.png"], ["testing", "studio-testing.png"], ["modules", "studio-modules.png"]]) {
+      await open(view);
+      await shot(file);
+    }
+  },
+  async frontend() {
+    await open("frontend");
+    await shot("studio-frontend.png");
   },
   async events() {
     await open("dispatch");

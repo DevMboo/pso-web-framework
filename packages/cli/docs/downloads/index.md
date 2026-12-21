@@ -4,7 +4,7 @@ description: Download PSO Web (0.3.0-rc.1) for Windows x64 - the recommended por
 order: 1
 status: implemented
 keywords: [downloads, PSO Web 0.3.0-rc.1, portable, installer, Windows x64, checksum, SHA-256, Ed25519, update, rollback]
-related: [getting-started/installation, getting-started/requirements, infrastructure/release-integrity-and-signing, reference/migration]
+related: [getting-started/installation, getting-started/requirements, operations/releases/release-integrity-and-signing, reference/migration]
 ---
 > [!STATUS]
 > **Distribution:** the Windows installer and the portable ZIP are **not Authenticode-signed**, and the installer flow has not been validated end to end on other Windows versions or under corporate application control. `SHA256SUMS` and the packages are signed with the project's Ed25519 release key (below).
@@ -94,7 +94,7 @@ transfers over the network (nothing unless you ask for it).
   by an update, a rollback or removal of the folder; migrate them separately ([migration](/reference/migration)).
 
 Do not disable or bypass Smart App Control, SmartScreen, Defender or organizational policy. If your system blocks the files, ask
-your administrator or wait for a signed release. See [Release integrity and signing](/infrastructure/release-integrity-and-signing).
+your administrator or wait for a signed release. See [Release integrity and signing](/operations/releases/release-integrity-and-signing).
 
 ## Troubleshooting a download
 

@@ -7,7 +7,7 @@ import { pso, tmp } from "./helpers.ts";
 
 const dirs: string[] = [];
 after(() => { for (const d of dirs) { try { rmSync(d, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); } catch { /* OS reaps temp */ } } });
-const page = readFileSync(resolve(import.meta.dirname, "..", "docs", "dispatch", "diagnostics.md"), "utf8").replaceAll("\r\n", "\n");
+const page = readFileSync(resolve(import.meta.dirname, "..", "docs", "dispatch", "operate", "diagnostics.md"), "utf8").replaceAll("\r\n", "\n");
 
 // The real brokers: the PSO_TEST_* variables when set, otherwise this test session's own containers (labelled, on ports the operating
 // system assigned). No address is assumed: a run without brokers reports the broker test as skipped, never as passed.

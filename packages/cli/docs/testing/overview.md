@@ -4,7 +4,7 @@ description: One testing experience for every PSO project type (Spring Boot, ASP
 order: 1
 status: implemented
 keywords: [testing, pso test, junit, xunit, pytest, phpunit, node:test, coverage, diagnostics, studio, categories, aaa]
-related: [testing/installation, testing/running, testing/libraries, testing/frontend, testing/generators, testing/diagnostics, testing/studio]
+related: [testing/installation, testing/running, testing/libraries, testing/frontend, testing/generators, testing/diagnostics, studio/testing-center]
 ---
 > [!STATUS]
 > **Implemented in 0.3.0 and verified** on all eleven project types (Spring Boot, ASP.NET Core, Laravel, FastAPI, Django, the orchestrator, and a FEI and a MEI in React, Angular and Vue): templates, `pso testing:install` on an existing 0.3.0 workspace, `pso test`, `pso make:test`, coverage, reports and the Studio Testing Center. The limits are listed at the end of this page.

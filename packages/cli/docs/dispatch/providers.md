@@ -4,7 +4,7 @@ description: The three independent provider adapters, their capabilities, and ho
 order: 4
 status: implemented
 keywords: [redis streams, rabbitmq, kafka, redpanda, providers, adapter, capabilities, migration]
-related: [dispatch/overview, dispatch/installation, dispatch/reliability, dispatch/local-and-production]
+related: [dispatch/overview, dispatch/installation, dispatch/operate/reliability, dispatch/operate/local-and-production]
 ---
 Each provider is a separate adapter implementing one stable contract (`DispatchAdapter`) that also reports **capabilities**, so documentation, `pso dispatch:providers` and Studio state what each transport really guarantees. A service installs one provider (`pso dispatch:install`). The core packages contain no broker client.
 
@@ -63,7 +63,7 @@ kafka
   note:        A message being retried blocks later messages of its partition. Exactly-once processing is NOT provided.
 ```
 
-Choosing between them: [Redis Streams, RabbitMQ or Kafka?](/decisions/redis-rabbitmq-or-kafka).
+Choosing between them: [Redis Streams, RabbitMQ or Kafka?](/concepts/choices/redis-rabbitmq-or-kafka).
 
 ## Common mistakes
 
@@ -80,9 +80,9 @@ Choosing between them: [Redis Streams, RabbitMQ or Kafka?](/decisions/redis-rabb
 | RabbitMQ refuses to publish | no consumer group has declared the queue yet (unroutable) | the provider's note in `pso dispatch:providers` | start a consumer first |
 | a Kafka partition stops advancing | the message being retried blocks later ones of its partition | the dead-letter topic `<channel>.dlq` | fix the handler |
 
-Verified outputs for the connection checks of all three providers are in [Checking Dispatch and what its errors mean](/dispatch/diagnostics).
+Verified outputs for the connection checks of all three providers are in [Checking Dispatch and what its errors mean](/dispatch/operate/diagnostics).
 
 ## Next steps
 
-- [Reliability](/dispatch/reliability)
-- [Local and production](/dispatch/local-and-production)
+- [Reliability](/dispatch/operate/reliability)
+- [Local and production](/dispatch/operate/local-and-production)

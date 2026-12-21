@@ -82,7 +82,7 @@ node support/scripts/build-sdks.mjs   # the .NET, PHP and Python development kit
 ```
 
 `support/tools/dev-bin` contains `pso-dev` launchers that run this checkout without shadowing an installed `pso`
-([installed and development CLI](https://devmboo.github.io/pso-web-docs/devops/installed-and-development-cli.html)).
+([installed and development CLI](https://devmboo.github.io/pso-web-docs/operations/local/installed-and-development-cli.html)).
 
 ## Tests
 

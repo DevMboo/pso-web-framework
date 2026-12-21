@@ -3,7 +3,7 @@ title: Structural discovery
 description: How PSO finds and classifies resources without executing your code - what it reads, what it reports, how to prove it never runs anything, and the limits of reading syntax.
 order: 4
 keywords: [discovery, static, ast, classification, inspect, PSO_MISPLACED_RESOURCE]
-related: [concepts/deterministic-manifests, decisions/why-no-code-execution-in-discovery, concepts/convention-over-configuration]
+related: [concepts/deterministic-manifests, concepts/why/why-no-code-execution-in-discovery, concepts/convention-over-configuration]
 ---
 :::diagram name="discovery"
 
@@ -49,7 +49,7 @@ Add a line at the top of a controller that would kill any process that ran it:
 throw new Error("boom");
 ```
 
-Run `pso validate`: it still works, because the file was parsed, not run. The reproduction, with a file that would also write a marker if executed, is on [Why discovery never executes code](/decisions/why-no-code-execution-in-discovery). Now add a file that discovery must object to:
+Run `pso validate`: it still works, because the file was parsed, not run. The reproduction, with a file that would also write a marker if executed, is on [Why discovery never executes code](/concepts/why/why-no-code-execution-in-discovery). Now add a file that discovery must object to:
 
 ```text evidence="expected"
 ERROR   PSO_MODULE_001 gateway: Module declaration missing.
@@ -81,5 +81,5 @@ At start-up `bootstrap()` loads the compiled `MODULE.pso.js` and `ROUTES.pso.js`
 
 ## Next steps
 
-- [Why discovery never executes code](/decisions/why-no-code-execution-in-discovery)
+- [Why discovery never executes code](/concepts/why/why-no-code-execution-in-discovery)
 - [Convention over configuration](/concepts/convention-over-configuration)

@@ -3,7 +3,7 @@ title: "Walkthrough: publish, consume, retry, dead-letter"
 description: A real run of Dispatch over Redis Streams - install, declare, validate, start, a successful event, a handler that fails three times, a poison message - with the commands, the broker's contents, the logs and the metrics, and what each means.
 order: 2
 keywords: [dispatch, walkthrough, redis, consumer, retry, dead letter, poison, acknowledgement, metrics, telemetry]
-related: [dispatch/overview, dispatch/reliability, dispatch/events-and-consumers, tutorials/event-driven, decisions/redis-rabbitmq-or-kafka]
+related: [dispatch/overview, dispatch/operate/reliability, dispatch/events-and-consumers, tutorials/event-driven, concepts/choices/redis-rabbitmq-or-kafka]
 ---
 Everything below was captured from one run on a Windows machine against a real Redis 7 container, with a generated orchestrator as the consumer. The consumer reacts to `orders.placed` and publishes `orders.confirmed`. Event ids, channel names (they contain a per-run suffix) and timings belong to that run.
 
@@ -158,9 +158,9 @@ Read it: one event published (`orders.confirmed`), one successfully consumed, th
 
 ## Next steps
 
-- [Reliability](/dispatch/reliability)
+- [Reliability](/dispatch/operate/reliability)
 - [Events and consumers](/dispatch/events-and-consumers)
-- [Redis Streams, RabbitMQ or Kafka?](/decisions/redis-rabbitmq-or-kafka)
+- [Redis Streams, RabbitMQ or Kafka?](/concepts/choices/redis-rabbitmq-or-kafka)
 
 ## Common mistakes
 

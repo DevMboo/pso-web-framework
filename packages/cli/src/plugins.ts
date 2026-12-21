@@ -16,7 +16,7 @@ import { NOT_IMPLEMENTED } from "./unimplemented.ts";
  *
  * A plugin is registered explicitly in `pso.workspace.json` (`plugins`, written by `pso plugin:add`) with the version and an integrity
  * hash of all its files. Discovery, validation, Studio and AI context generation read the manifest and hash the files; they never
- * import, require or execute anything from a plugin (see decisions/why-no-code-execution-in-discovery). Nothing is fetched from the
+ * import, require or execute anything from a plugin (see concepts/why/why-no-code-execution-in-discovery). Nothing is fetched from the
  * network: an npm plugin is installed by the user with npm first.
  */
 

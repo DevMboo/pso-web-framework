@@ -3,9 +3,9 @@ title: Django security
 description: How a Django service validates bearer tokens, decides access with scopes and roles, answers with RFC 9457 problems and refuses an unsafe configuration, as pso-django implements it.
 order: 4
 keywords: [django, drf, jwt, jwks, scopes, roles, permissions, Public, require, PsoJwtAuthentication, problem details, system checks, cors, mtls]
-related: [backends/django/configuration, microservices/security-integration, security/authentication, security/authorization, security/service-identity, reference/error-standard]
+related: [backends/django/configuration, backends/security-integration, security/authentication, security/authorization, security/transport/service-identity, reference/error-standard]
 ---
-A Django service validates every token itself, even behind the orchestrator. The orchestrator's check is an early filter on the public entry point. The service is the owner of its data, so it decides with the same rules wherever the request comes from ([security integration](/microservices/security-integration)).
+A Django service validates every token itself, even behind the orchestrator. The orchestrator's check is an early filter on the public entry point. The service is the owner of its data, so it decides with the same rules wherever the request comes from ([security integration](/backends/security-integration)).
 
 The integration has three parts, all configured by the generated settings:
 
@@ -156,8 +156,8 @@ To open a view, use `Public` on that view; never change the default.
 
 ## Transport and service identity
 
-- **TLS and mutual TLS to the service** come from `PSO_TLS_CERT_FILE`, `PSO_TLS_KEY_FILE`, `PSO_TLS_CLIENT_CA_FILE` and `PSO_TLS_CLIENT_AUTH=require`; gunicorn (`pso_django.serve`) applies them. The infrastructure engine mounts the certificates ([TLS and mTLS](/security/tls-and-mtls)).
-- **Calls from the service** can carry the service's own token (client credentials or token exchange) per upstream, through `pso.http.SyncServiceClient` ([HTTP client](/backends/django/http-client#service-credentials), [service identity](/security/service-identity)).
+- **TLS and mutual TLS to the service** come from `PSO_TLS_CERT_FILE`, `PSO_TLS_KEY_FILE`, `PSO_TLS_CLIENT_CA_FILE` and `PSO_TLS_CLIENT_AUTH=require`; gunicorn (`pso_django.serve`) applies them. The infrastructure engine mounts the certificates ([TLS and mTLS](/security/transport/tls-and-mtls)).
+- **Calls from the service** can carry the service's own token (client credentials or token exchange) per upstream, through `pso.http.SyncServiceClient` ([HTTP client](/backends/django/http-client#service-credentials), [service identity](/security/transport/service-identity)).
 
 ## CORS
 

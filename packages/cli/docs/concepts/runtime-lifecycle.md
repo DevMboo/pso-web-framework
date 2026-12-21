@@ -3,7 +3,7 @@ title: Runtime lifecycle
 description: Resource states and start/stop ordering in PSO Core and pso dev - what happens when a service fails to start, how rollback works, and and what the orchestrator does on shutdown.
 order: 7
 keywords: [lifecycle, states, rollback, start, stop, graceful shutdown, SIGTERM]
-related: [devops/development-environment, getting-started/running, orchestrator/bootstrap, concepts/structural-discovery]
+related: [operations/local/development-environment, getting-started/running, orchestrator/bootstrap, concepts/structural-discovery]
 ---
 PSO Core has a lifecycle manager used by `pso dev` and available to extensions.
 
@@ -84,5 +84,5 @@ Between "the listener is bound" and "the application reports ready", the orchest
 
 ## Next steps
 
-- [Development environment](/devops/development-environment)
+- [Development environment](/operations/local/development-environment)
 - [Bootstrap](/orchestrator/bootstrap)

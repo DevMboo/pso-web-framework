@@ -54,7 +54,7 @@ try {
 
   // ---------------------------------------------------------------- documentation and assistant guidance shipped with the release
   const docs = join(install, "versions", state.current, "node_modules", "@pso", "cli", "docs");
-  const pages = ["infrastructure/remote-hosts.md", "infrastructure/identity-reconciliation.md", "infrastructure/release-integrity-and-signing.md", "infrastructure/migration.md", "devops/installed-and-development-cli.md", "ai-context/scopes/infrastructure.md"];
+  const pages = ["operations/servers/remote-hosts.md", "operations/engine/identity-reconciliation.md", "operations/releases/release-integrity-and-signing.md", "operations/engine/migration.md", "operations/local/installed-and-development-cli.md", "ai-context/scopes/infrastructure.md"];
   check("the installed release carries the 0.2.0 documentation pages", pages.every((p) => existsSync(join(docs, ...p.split("/")))), pages.filter((p) => !existsSync(join(docs, ...p.split("/")))).join(","));
   check("the assistant (LLM) scope covers identity, remote hosts, migration and installed vs development CLI", /infra:identity/.test(readFileSync(join(docs, "ai-context", "scopes", "infrastructure.md"), "utf8")) && /pso-dev/.test(readFileSync(join(docs, "ai-context", "scopes", "infrastructure.md"), "utf8")));
   const outDocs = join(work, "site");

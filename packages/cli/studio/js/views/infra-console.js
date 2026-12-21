@@ -59,7 +59,7 @@ export async function infrastructureView(ctx) {
       { key: "action", label: "Next", render: (r) => (r.action === "none" ? "-" : r.action) }, { key: "description", label: "What", render: (r) => el("span", {}, r.description, r.reasons.length ? el("div", { class: "muted small" }, r.reasons.join("; ")) : null, r.warnings.length ? el("div", { class: "small warn" }, r.warnings.join("; ")) : null) }],
     rows, pageSize: 20 }))),
     Panel({ title: "From the CLI", iconName: "terminal" }, el("div", { class: "stack" }, CommandHint(`pso infra:plan --env ${d.environment}`), CommandHint(`pso infra:apply --env ${d.environment}`), CommandHint(`pso infra:validate --env ${d.environment} --probe`), CommandHint(`pso infra:inspect --env ${d.environment}`))));
-  return Page({ title: "Infrastructure", question: "What does this environment need, who owns each resource, and is everything present and valid?", docs: { path: "infrastructure/overview.html", text: "Infrastructure engine" }, actions: [picker] }, out);
+  return Page({ title: "Infrastructure", question: "What does this environment need, who owns each resource, and is everything present and valid?", docs: { path: "operations/engine/overview.html", text: "Infrastructure engine" }, actions: [picker] }, out);
 }
 
 function findings(v) {
@@ -84,7 +84,7 @@ export async function containersView(ctx) {
   const opBtn = (action, names) => confirmAction({ action, target: names.length ? names.join(",") : d.environment, label: action === "up" ? (names.length ? "Start" : "Start all") : action === "restart" ? "Restart" : action === "stop" ? "Stop" : "Stop all", variant: action === "up" ? "" : "ghost", onrun: async (confirm) => { const r = await api.containerOp({ action, env: d.environment, services: names, confirm }); toast(r.ok ? `${action}: done` : `${action} failed (exit ${r.exitCode})`, r.ok ? "ok" : "bad"); ctx.rerender(); } });
   const sel = el("select", { "aria-label": "Container" }, d.order.map((n) => el("option", { value: n }, n)));
   const one = el("div", { class: "stack" });
-  return Page({ title: "Containers", question: "Which containers run, in what order, and are they healthy?", docs: { path: "infrastructure/containers.html", text: "Container engine" }, actions: [picker] },
+  return Page({ title: "Containers", question: "Which containers run, in what order, and are they healthy?", docs: { path: "operations/containers/containers.html", text: "Container engine" }, actions: [picker] },
     d.docker.ok ? null : el("p", { class: "callout bad" }, icon("circle-x"), `Docker is not usable: ${d.docker.reason}`),
     d.generated ? null : el("p", { class: "callout warn" }, icon("triangle-alert"), "The compose file of this environment has not been generated yet: Infrastructure > Apply, or pso infra:apply."),
     Panel({ title: "Topology (dependency order)", iconName: "container" }, DataTable({ caption: "Containers", columns: [
@@ -105,7 +105,7 @@ export async function hostsView(ctx) {
   const { env, picker } = await envPicker(ctx);
   const d = await api.hosts(env);
   if (d.error) return Page({ title: "Hosts" }, el("p", { class: "callout bad" }, d.error));
-  return Page({ title: "Hosts", question: "Under which names is each frontend, the API and the identity provider reached, and how do the components reach each other?", docs: { path: "infrastructure/hosts-and-environments.html", text: "Hosts and environments" }, actions: [picker] },
+  return Page({ title: "Hosts", question: "Under which names is each frontend, the API and the identity provider reached, and how do the components reach each other?", docs: { path: "operations/engine/hosts-and-environments.html", text: "Hosts and environments" }, actions: [picker] },
     el("p", { class: "callout info" }, icon("globe"), d.note),
     Panel({ title: "Public hosts", iconName: "globe" }, DataTable({ caption: "Public hosts", columns: [{ key: "host", label: "Host", render: (r) => code(r.host) }, { key: "role", label: "Serves" }, { key: "url", label: "URL", render: (r) => code(r.url) }], rows: d.hosts })),
     Panel({ title: "Service addresses", iconName: "network", help: "Containers reach each other by service name on the private network, never through localhost (a container's localhost is itself). Local processes (pso dev) use the loopback address." },
@@ -120,7 +120,7 @@ export async function certificatesView(ctx) {
   if (d.error) return Page({ title: "Certificates and secrets" }, el("p", { class: "callout bad" }, d.error));
   const certs = d.rows.filter((r) => r.kind === "ca" || r.kind === "certificate"), secrets = d.rows.filter((r) => r.kind === "secret" || r.kind === "signing-key");
   const rotate = (r) => envs.opsEnabled && r.owner === "pso" && d.kind === "development" ? confirmAction({ action: "rotate", target: r.id, label: "Rotate", variant: "ghost", onrun: async (confirm) => { const x = await api.infraOp({ action: "rotate", env: d.environment, resource: r.id, confirm }); toast(`rotated ${r.id}${x.restart.length ? `; restart ${x.restart.join(", ")}` : ""}`); ctx.rerender(); } }) : null;
-  return Page({ title: "Certificates and secrets", question: "Which keys, certificates and secrets does this environment use, who supplies them, and when do they expire?", docs: { path: "infrastructure/security-and-certificates.html", text: "Security model" }, actions: [picker] },
+  return Page({ title: "Certificates and secrets", question: "Which keys, certificates and secrets does this environment use, who supplies them, and when do they expire?", docs: { path: "operations/engine/security-and-certificates.html", text: "Security model" }, actions: [picker] },
     el("p", { class: "callout info" }, icon("lock"), "Private keys and secret values are never sent to this page: certificates are identified by fingerprint, names and dates, secrets by their source and length."),
     Panel({ title: "Authorities and certificates", iconName: "key-round" }, DataTable({ caption: "Certificates", columns: [
       { key: "id", label: "Certificate", render: (r) => code(r.id) }, { key: "status", label: "Status", render: (r) => statusBadge(r.status) }, { key: "owner", label: "Owner" },
@@ -137,7 +137,7 @@ export async function deploymentView(ctx) {
   if (!envs.declared) return Page({ title: "Deployment" }, notDeclared("No environments declared"));
   const d = await api.deployment(env);
   if (d.error) return Page({ title: "Deployment" }, el("p", { class: "callout bad" }, d.error));
-  return Page({ title: "Deployment", question: "What would deploying this environment do, what is missing, and which releases exist?", docs: { path: "infrastructure/deployment.html", text: "Deployment" }, actions: [picker] },
+  return Page({ title: "Deployment", question: "What would deploying this environment do, what is missing, and which releases exist?", docs: { path: "operations/containers/deployment.html", text: "Deployment" }, actions: [picker] },
     Panel({ title: `Plan: ${d.environment} (${d.kind}) to ${d.target}`, iconName: "rocket" },
       el("ol", { class: "plain-list" }, d.steps.map((s) => el("li", {}, s))),
       d.blockers.length ? el("div", { class: "callout bad" }, el("strong", {}, "Blocked"), el("ul", {}, d.blockers.map((b) => el("li", {}, b)))) : el("p", {}, Badge("no blocker", "ok")),

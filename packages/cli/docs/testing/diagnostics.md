@@ -4,7 +4,7 @@ description: The PSO_TEST_* diagnostic codes, what each failure carries (project
 order: 7
 status: implemented
 keywords: [PSO_TEST_ASSERTION_FAILED, diagnostics, structured diff, redaction, location, expected, actual, stack trace, junit, trx]
-related: [testing/running, testing/libraries, testing/studio, reference/diagnostics]
+related: [testing/running, testing/libraries, studio/testing-center, reference/diagnostics]
 ---
 Every failure `pso test` reports has a `PSO_TEST_*` code and the same fields, whatever the runner. The values come from what the runner reported in its structured output; a field the runner did not report is listed as *not reported* instead of being guessed.
 

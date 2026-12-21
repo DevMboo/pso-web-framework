@@ -264,7 +264,7 @@ function eventSpec(ctx: Ctx): EventSpec {
 
 /**
  * The publisher a consumed event accepts (`from`): --from, or the only workspace service that publishes the event. Without it, with
- * publisher authentication on, any trusted service may publish the event (see dispatch/security-and-observability.md).
+ * publisher authentication on, any trusted service may publish the event (see dispatch/operate/security-and-observability.md).
  */
 function publisherOf(ctx: Ctx, name: string, consumeOnly: boolean): string | undefined {
   const flag = str(ctx.flags["from"]);

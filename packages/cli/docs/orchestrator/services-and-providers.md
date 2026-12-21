@@ -3,7 +3,7 @@ title: Services and providers
 description: Injectable classes that hold logic belonging to the orchestrator - how to create them, inject them into controllers and into each other, share them between modules, and what should not live in them.
 order: 6
 keywords: [service, provider, injectable, make:service, constructor injection, exports, imports, PSO_MODULE_006, PSO_MODULE_007]
-related: [concepts/dependency-injection, orchestrator/dependency-injection, orchestrator/module, orchestrator/dto-validation]
+related: [concepts/dependency-injection, orchestrator/dependency-injection, orchestrator/module, orchestrator/requests/dto-validation]
 ---
 ## What a provider is
 
@@ -22,7 +22,7 @@ A controller should read the request and return a result. If it also composes se
 | composing calls to several upstream services into one public response | domain rules and persistence: they belong to the microservice that owns the data |
 | mapping or shaping data for the public API | anything that needs a database of its own (the orchestrator has none) |
 | rules the orchestrator itself owns (for example, which fields the public API exposes) | secrets handling: read them through configuration, never hard-code them |
-| a [business validator](/orchestrator/dto-validation) that needs another provider | request parsing: that is the controller's job |
+| a [business validator](/orchestrator/requests/dto-validation) that needs another provider | request parsing: that is the controller's job |
 
 ## 1. Create one
 
@@ -105,7 +105,7 @@ export default defineModule({ name: "billing", controllers: [], providers: [], r
 
 ## 5. The built-in `Upstream`
 
-Calling another service is the one dependency you never declare: add `private readonly upstream: Upstream` to a constructor and use `forward(...)`. Unknown services and failures turn into `502`, `503` or `504` problems ([upstream clients](/orchestrator/upstream-clients)).
+Calling another service is the one dependency you never declare: add `private readonly upstream: Upstream` to a constructor and use `forward(...)`. Unknown services and failures turn into `502`, `503` or `504` problems ([upstream clients](/orchestrator/connections/upstream-clients)).
 
 ## What happens when it starts
 
@@ -216,4 +216,4 @@ It is application configuration, read when the module is first imported. Framewo
 
 - [Dependency injection (concept)](/concepts/dependency-injection) and [in the orchestrator](/orchestrator/dependency-injection)
 - [Module composition](/concepts/module-composition)
-- [Validate request bodies](/orchestrator/dto-validation) (business validators are providers)
+- [Validate request bodies](/orchestrator/requests/dto-validation) (business validators are providers)

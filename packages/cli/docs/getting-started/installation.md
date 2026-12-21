@@ -5,10 +5,10 @@ order: 5
 status: implemented
 keywords: [install, portable, Windows, Java, java:install, npm link, update, repair, rollback]
 prerequisites: ["Windows 10/11 x64 for the portable build; Node.js 24 for a source checkout", "JDK 21 or newer for Spring services"]
-related: [downloads/index, getting-started/requirements, backends/spring/maven-bom, infrastructure/release-integrity-and-signing]
+related: [downloads/index, getting-started/requirements, backends/spring/maven-bom, operations/releases/release-integrity-and-signing]
 ---
 > [!STATUS]
-> **Distribution:** the Windows files are **not Authenticode-signed** (no code-signing certificate yet), and the `@pso/*` npm packages and `com.pso` Maven artifacts are not on public registries: they come with the release or from a checkout. See [Release integrity and signing](/infrastructure/release-integrity-and-signing).
+> **Distribution:** the Windows files are **not Authenticode-signed** (no code-signing certificate yet), and the `@pso/*` npm packages and `com.pso` Maven artifacts are not on public registries: they come with the release or from a checkout. See [Release integrity and signing](/operations/releases/release-integrity-and-signing).
 
 > [!NOTE]
 > The current release is **PSO Web `0.3.0-rc.1`**; its CLI reports version `0.3.0`. Download it from [Downloads](/downloads/index) (the public release [`v0.3.0-rc.1`](https://github.com/DevMboo/pso-web-framework/releases/tag/v0.3.0-rc.1); its Windows files are **not Authenticode-signed**). The 0.1 alpha and 0.2.0 releases listed there are historical.
@@ -28,7 +28,7 @@ The portable ZIP is the supported form for the current release candidate while t
 
 3. Optionally add that folder's `bin` directory to your **user** PATH, open a new terminal, and check `Get-Command pso -All`. A development `npm link` can otherwise take precedence over the installed command.
 
-The ZIP writes no registry entries and does not alter a system Node.js installation. The bundled `node.exe` is Authenticode-signed by the OpenJS Foundation; the PSO ZIP and scripts are **not** publisher-authenticated. Do not disable or bypass Windows or organizational application-control protections. See [Release integrity and signing](/infrastructure/release-integrity-and-signing).
+The ZIP writes no registry entries and does not alter a system Node.js installation. The bundled `node.exe` is Authenticode-signed by the OpenJS Foundation; the PSO ZIP and scripts are **not** publisher-authenticated. Do not disable or bypass Windows or organizational application-control protections. See [Release integrity and signing](/operations/releases/release-integrity-and-signing).
 
 ### Matching Java artifacts
 
@@ -68,7 +68,7 @@ npm link
 pso doctor
 ```
 
-Alternatively run `node path/to/pso-web-framework/packages/cli/bin/pso.js` without linking. A checkout also has `dependency/java/`; there `pso java:install` builds and installs its `0.3.0-SNAPSHOT` artifacts, which are distinct from the installed release artifacts. Rebuild the checkout after source changes, and remove the global link with `npm unlink -g @pso/cli` when finished. [Installed versus development CLI](/devops/installed-and-development-cli) explains how to identify which `pso` is running.
+Alternatively run `node path/to/pso-web-framework/packages/cli/bin/pso.js` without linking. A checkout also has `dependency/java/`; there `pso java:install` builds and installs its `0.3.0-SNAPSHOT` artifacts, which are distinct from the installed release artifacts. Rebuild the checkout after source changes, and remove the global link with `npm unlink -g @pso/cli` when finished. [Installed versus development CLI](/operations/local/installed-and-development-cli) explains how to identify which `pso` is running.
 
 ## Start a workspace
 
@@ -80,7 +80,7 @@ pso create orchestrator gateway
 pso validate
 ```
 
-New projects use the [layered Java service](/architecture/java-microservice) and [modular TypeScript orchestrator](/architecture/typescript-orchestrator), with a functional Product CRUD example. Add `--template empty` to a `create service` or `create orchestrator` command for the same structure without the example. Existing 0.1 projects keep their legacy structure; use [Structure compatibility and migration](/architecture/structure-migration) to plan any change.
+New projects use the [layered Java service](/backends/spring/java-microservice) and [modular TypeScript orchestrator](/concepts/structure/typescript-orchestrator), with a functional Product CRUD example. Add `--template empty` to a `create service` or `create orchestrator` command for the same structure without the example. Existing 0.1 projects keep their legacy structure; use [Structure compatibility and migration](/concepts/structure/structure-migration) to plan any change.
 
 ## Troubleshooting the installation
 

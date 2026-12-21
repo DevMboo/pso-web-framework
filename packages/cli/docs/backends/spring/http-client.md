@@ -4,10 +4,10 @@ description: Secure outbound HTTP to named services: destination policy, timeout
 order: 40
 status: implemented
 keywords: [PsoHttpClient, http client, outbound, retry, tls, mtls, timeout, RestClient, pso-http-spring-boot-starter]
-related: [backends/spring/configuration, microservices/service-to-service, backends/spring/security-and-cors]
+related: [backends/spring/configuration, backends/service-to-service, backends/spring/security-and-cors]
 ---
 > [!STATUS]
-> **By design:** destinations are the services you declare (an environment-specific `base-url`), not a discovery registry. A circuit breaker is listed on [Service-to-service communication](/microservices/service-to-service), client credentials on [Service identity](/security/service-identity).
+> **By design:** destinations are the services you declare (an environment-specific `base-url`), not a discovery registry. A circuit breaker is listed on [Service-to-service communication](/backends/service-to-service), client credentials on [Service identity](/security/transport/service-identity).
 
 ```java
 @Service
@@ -107,7 +107,7 @@ pso:
 | a body that is an `InputStream` or `InputStreamResource` | never: a stream cannot be sent twice |
 | any 4xx, 500, TLS failures, policy and size errors | never |
 
-The wait before attempt *n*+1 is random between 0 and `min(max-backoff, backoff × 2^(n-1))` (exponential backoff with full jitter); a `Retry-After` on the retried 502/503/504 answer replaces it. `retry.deadline` (default 10s) bounds the whole call: a retry whose wait would end after it is not started and the last failure is thrown. `max-attempts` is 1 to 5; `max-backoff` must not be lower than `backoff` (at most 1m): an invalid value stops start-up. These are the rules of the orchestrator and of the .NET, Laravel and Python service clients too ([upstream clients](/orchestrator/upstream-clients#retries-and-circuit-breaker)).
+The wait before attempt *n*+1 is random between 0 and `min(max-backoff, backoff × 2^(n-1))` (exponential backoff with full jitter); a `Retry-After` on the retried 502/503/504 answer replaces it. `retry.deadline` (default 10s) bounds the whole call: a retry whose wait would end after it is not started and the last failure is thrown. `max-attempts` is 1 to 5; `max-backoff` must not be lower than `backoff` (at most 1m): an invalid value stops start-up. These are the rules of the orchestrator and of the .NET, Laravel and Python service clients too ([upstream clients](/orchestrator/connections/upstream-clients#retries-and-circuit-breaker)).
 
 ## Circuit breaker
 
@@ -126,12 +126,12 @@ Certificate and host name validation are never disabled. A `trust-store` adds pr
 ## Rotation, identity and audience
 
 - **Rotation without restart.** The trust store and key store files are checked (at most once per second); when one changes the HTTP client is rebuilt and new connections use the new material. A corrupt or half-written replacement is ignored and the previous material keeps serving (a warning is logged).
-- **`tls.server-name`.** The normal host name check always runs. When this is set the server certificate must **also** carry that name as a DNS or IP subject alternative name. It can only make verification stricter. (The Node orchestrator's `serverName` replaces the name used for verification instead; see [Service identity](/security/service-identity).)
+- **`tls.server-name`.** The normal host name check always runs. When this is set the server certificate must **also** carry that name as a DNS or IP subject alternative name. It can only make verification stricter. (The Node orchestrator's `serverName` replaces the name used for verification instead; see [Service identity](/security/transport/service-identity).)
 - **`audience`.** With `forward-bearer: true` the caller's token is forwarded only if its `aud` claim includes the value; a token without audience is not forwarded. Whatever the settings, a token is never sent over plain `http` to a non-loopback host.
 
 ## Generated clients
 
-`pso make:client <service> --service <this-service>` writes a typed client from the other service's contract: one record per schema in `infrastructure/client/<service>/` and a `@Component` with one method per operation in `infrastructure/client/<Service>Client.java`, built on `PsoHttpClient` ([generated clients](/microservices/service-to-service#generated-clients)). The base URL of that service, including its endpoint prefix, comes from `pso.http.client.services.<service>.base-url` as for any call.
+`pso make:client <service> --service <this-service>` writes a typed client from the other service's contract: one record per schema in `infrastructure/client/<service>/` and a `@Component` with one method per operation in `infrastructure/client/<Service>Client.java`, built on `PsoHttpClient` ([generated clients](/backends/service-to-service#generated-clients)). The base URL of that service, including its endpoint prefix, comes from `pso.http.client.services.<service>.base-url` as for any call.
 
 ## Not implemented
 
@@ -242,5 +242,5 @@ public class CustomerLookup {
 
 ## Next steps
 
-- [Service-to-service communication](/microservices/service-to-service)
-- [Service identity and mTLS](/security/service-identity)
+- [Service-to-service communication](/backends/service-to-service)
+- [Service identity and mTLS](/security/transport/service-identity)

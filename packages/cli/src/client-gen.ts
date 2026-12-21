@@ -410,5 +410,5 @@ function writeAll(ctx: Ctx, root: string, files: Record<string, string>, dryRun:
 }
 
 const COMMAND_FALLBACK = (_ctx: Ctx, runtime: string): number => {
-  throw new CliError(`make:client has no generator for ${runtime} services; they call others through their SDK's service client`, "See microservices/service-to-service in the documentation");
+  throw new CliError(`make:client has no generator for ${runtime} services; they call others through their SDK's service client`, "See backends/service-to-service in the documentation");
 };

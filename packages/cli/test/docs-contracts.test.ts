@@ -17,7 +17,7 @@ test("make:resource writes both contract copies, drift is detected and --force r
   assert.equal((await pso(ws, "create", "service", "catalog", "--template", "empty")).code, 0);
   const made = await pso(ws, "make:resource", "customer", "--service", "catalog", "--route", "/customers", "--scopes", "customers:read");
   assert.equal(made.code, 0);
-  const contracts = doc("microservices/service-contracts");
+  const contracts = doc("backends/service-contracts");
   for (const l of made.out.split("\n").filter((x) => x.startsWith("created"))) assert.ok(contracts.includes(l), `the page shows: ${l}`);
   assert.equal((await pso(ws, "validate")).code, 0);
 

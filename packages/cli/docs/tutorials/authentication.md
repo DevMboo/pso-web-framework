@@ -3,7 +3,7 @@ title: Protect an API with JWT scopes
 description: How the generated Product API is protected - Keycloak declared by pso infra:init, the jwt guard in .app, public and guarded routes in ROUTES.pso.ts, the same token and scopes checked again by your backend (Spring Boot, ASP.NET Core, Laravel, FastAPI or Django) - and how to tell 401 from 403 with real answers.
 order: 3
 keywords: [tutorial, jwt, keycloak, scopes, public routes, authorization, 401, 403, infra:token, deny by default, spring boot, asp.net core, laravel, fastapi, django]
-related: [security/authentication, security/authorization, security/secure-routing, tutorials/first-application, architecture/reference-crud, infrastructure/identity-reconciliation]
+related: [security/authentication, security/authorization, security/secure-routing, tutorials/first-application, concepts/structure/reference-crud, operations/engine/identity-reconciliation]
 ---
 
 Every route of a PSO orchestrator is denied unless `ROUTES.pso.ts` declares who may call it, and every microservice checks the
@@ -206,7 +206,7 @@ curl.exe --ssl-no-revoke --cacert $CA -H "authorization: Bearer $ANA" -H "conten
 ([why](/tutorials/first-application#6-call-the-api)); TLS is still verified against the authority. On macOS or Linux use `curl` without it.
 
 `infra:token` obtains a real token for a declared development user from the environment's Keycloak; it is refused for a production
-environment. The answers of a real run of the generated workspace ([all recorded answers](/architecture/reference-crud#requests-and-answers)):
+environment. The answers of a real run of the generated workspace ([all recorded answers](/concepts/structure/reference-crud#requests-and-answers)):
 
 ```text evidence="verified"
 GET /products/options                         (no token)
@@ -252,9 +252,9 @@ obtained by Studio's server and never shown.
 | another development user | `pso infra:init --users "ana,bob:products:read,carol:products:write" --force`, then `pso docker:up` |
 | a role instead of a scope | `security: { guard: "jwt", roles: ["admin"] }` |
 | a route without a token | `security: { public: true }`; `pso security:check` reports every public route (`SEC004`) so it stays a decision |
-| your own identity provider | `identity.provider: "external"` in `pso.infra.json` ([the infrastructure contract](/infrastructure/contract)) |
+| your own identity provider | `identity.provider: "external"` in `pso.infra.json` ([the infrastructure contract](/operations/engine/contract)) |
 | a custom verifier | a custom guard with an explicit `custom` provider declaration ([authentication](/security/authentication)) |
-| an orchestrator run as a process, without the infrastructure engine | the `PSO_JWT_*` variables in its `.env` and `pso idp:dev` for tokens ([authentication](/security/authentication), [keys and PEM](/security/keys-and-pem)) |
+| an orchestrator run as a process, without the infrastructure engine | the `PSO_JWT_*` variables in its `.env` and `pso idp:dev` for tokens ([authentication](/security/authentication), [keys and PEM](/security/transport/keys-and-pem)) |
 
 ## Common mistakes
 

@@ -1,0 +1,225 @@
+---
+title: Deploy to Kubernetes
+description: Deploy signed releases to a namespace of a cluster you already have, through your kubeconfig context, with a namespace Role instead of cluster-admin, a server-side plan diff, rollout waiting and rollback to the previous ReplicaSet.
+order: 140
+status: implemented
+keywords: [kubernetes, k8s, kubectl, kubeconfig, context, namespace, rbac, role, server-side apply, field manager, rollout, replicaset, rollback, kind, registry, digest]
+related: [operations/servers/overview, operations/servers/connect-a-server, operations/servers/deploy-a-release, operations/releases/release-signing, operations/servers/rollback-and-recovery, operations/servers/cloud-descriptors]
+---
+> [!STATUS]
+> The Kubernetes connection provider is exercised by the test suite against a real cluster: kind v0.33.0 with the node image `kindest/node:v1.36.4`, kubectl 1.36, a local registry pulled by digest, and a deployer bound only to the namespace Role below.
+>
+> **Not validated:** on a managed cluster (EKS, AKS, GKE and others) or with authentication plug-ins such as cloud CLIs; NetworkPolicy enforcement depends on your cluster's network plug-in and was not measured.
+>
+> **By design:** PSO creates no cluster, namespace, RBAC object, Ingress, certificate or registry, and spends no money. The release signature is checked by PSO before it applies anything; it is not enforced inside the cluster.
+
+A *Kubernetes connection* is a context of your kubeconfig and a namespace. PSO deploys into that namespace with the **same commands** as for a Linux server (`connection:test`, `release:sign`, `release:plan`, `release:deploy`, `release:status`, `release:rollback`, `release:logs`, `environment:secret`, `trust:*`), and with the same promises where they apply: the release is signed and verified before anything changes, the plan shows the exact difference, a replay or downgrade is refused, a failed rollout is detected and rolled back, secrets are never printed, and objects PSO did not create are never touched.
+
+```bash
+pso connection:add prod --provider kubernetes --context my-cluster --namespace shop
+pso connection:test prod
+pso release:sign production --signer release-bot --sequence 7
+pso release:plan production --signed shop.release.signed.json
+pso release:deploy production --signed shop.release.signed.json --yes
+```
+
+## How PSO talks to the cluster
+
+Through **kubectl**: the one on your `PATH`, or the file named by `PSO_KUBECTL`. Version 1.27 or newer is required; `connection:test` warns when kubectl is more than one minor version away from the API server (outside kubectl's supported skew).
+
+- PSO never reads, copies or writes your kubeconfig. It passes `--context`, `--namespace` and, when you gave one, `--kubeconfig <file>` to kubectl, which authenticates with the context's own credentials (a token, a client certificate or an authentication plug-in). Nothing secret is stored by PSO for a Kubernetes connection.
+- Every write is a **server-side apply with the field manager `pso`**, without `--force-conflicts`. A field that another manager owns (a HorizontalPodAutoscaler that owns `replicas`, a person who edited the Deployment with `kubectl edit`) is reported as a conflict in the plan; PSO never takes it over.
+- Every object PSO creates carries `app.kubernetes.io/managed-by=pso` and `app.kubernetes.io/part-of=<application>`. An object of the same name without that label is **refused**, never adopted; another PSO application's object is refused too.
+- PSO creates, changes or deletes no namespace, no RBAC object and nothing cluster-scoped, in any namespace.
+
+Why kubectl and not a client library: it adds no dependency to PSO, it keeps every authentication method your cluster uses working, and it is the tool your administrator already trusts and audits.
+
+## 1. What the administrator grants, once
+
+You need a namespace and a Role in it, not cluster-admin. `pso environment:plan <env>` prints the manifests for your namespace; an administrator reviews and applies them (PSO never applies RBAC):
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pso-deployer
+  namespace: shop
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "create", "patch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "list", "create", "patch"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get"]
+    resourceNames: ["pso-trust"]
+```
+
+A RoleBinding gives it to the user or ServiceAccount of your context. A second Role, `pso-trust-admin`, lets a namespace administrator change the trusted signers (the ConfigMap `pso-trust`); the deployer can read the trust store but not change it, so a deployer cannot trust its own key. `connection:test` verifies every rule with `kubectl auth can-i` and tells you which are missing.
+
+Two honest limits of RBAC itself: a principal who may create pods in a namespace can read the Secrets of that namespace through a pod, and a principal who may patch Deployments can bypass PSO with kubectl. PSO checks signatures before *it* applies a release; to make unsigned images impossible to run in the cluster, add an admission policy of your own (PSO does not ship one).
+
+## 2. Connect and test
+
+```bash
+pso connection:add prod --provider kubernetes --context my-cluster --namespace shop
+pso connection:add prod --provider kubernetes --context ci --namespace shop --kubeconfig /secure/ci.kubeconfig
+pso connection:test prod
+```
+
+The namespace may not be `default` or a `kube-*` namespace. The test is read-only and reports each layer:
+
+```text evidence="expected"
+OK   kubectl         client v1.36.1
+OK   context         context "pso-deployer" found in /secure/ci.kubeconfig (PSO reads only the context names)
+OK   api-server      Kubernetes v1.36.4 answered
+OK   namespace       namespace shop: not readable with this identity (expected with a namespace Role); its existence is checked when a release is applied
+OK   permissions     every permission PSO needs in shop is granted (verified with kubectl auth can-i)
+OK   privilege       not a cluster administrator (good: PSO needs only the namespace Role)
+OK   trust           1 trusted signer(s) in ConfigMap pso-trust
+```
+
+With a cluster-admin context the `privilege` line says so as a warning: it works, but a narrower identity is the point.
+
+## 3. The declaration and the release
+
+`pso environment:add production --connection prod --service shop --port 8080` writes a declaration for a Kubernetes connection. A complete one with two services:
+
+```ts
+import { defineDeployment } from "@pso/deploy";
+
+export default defineDeployment({
+  name: "shop", environment: "production",
+  connection: { provider: "kubernetes", credentials: "prod" },
+  source: { provider: "artifact", path: "deploy/production.images.json" },
+  services: [
+    { name: "orchestrator", runtime: "node", port: 8080, instances: 2, route: { path: "/" }, dependsOn: ["catalog"],
+      secrets: { DB_PASSWORD: "shop-db-password" }, health: { readyPath: "/health/ready", timeoutSeconds: 300 }, shutdownGraceSeconds: 30 },
+    { name: "catalog", runtime: "java", port: 8081, instances: 2, health: { readyPath: "/actuator/health", timeoutSeconds: 300 }, shutdownGraceSeconds: 30 },
+  ],
+  strategy: { type: "rolling", autoRollback: true, retention: { keep: 5 } },
+});
+```
+
+The **release is the images file**: one image per service, pinned to a digest, because a tag can move after a release is signed.
+
+```json
+{ "images": {
+  "orchestrator": "registry.example.com/shop/orchestrator@sha256:3f1c…",
+  "catalog": "registry.example.com/shop/catalog@sha256:9ab0…" } }
+```
+
+**The registry is yours.** Build, test and scan the images in your CI, push them to a registry the cluster can pull from (with an `imagePullSecret` on the namespace's default ServiceAccount if it is private), and write the digests the push reported. PSO does not build images in a cluster and does not run pipelines there.
+
+What PSO renders for each service is the same hardened posture as [`pso deploy:init --target kubernetes`](/operations/servers/cloud-descriptors) (the tests check it with the same `deploy:validate` rules): a Deployment (non-root numeric user, read-only root file system, all capabilities dropped, `RuntimeDefault` seccomp, no service-account token, readiness and liveness probes, memory limit, a `/tmp` emptyDir), a ClusterIP Service, and NetworkPolicies: a default deny for the application, ingress to a service only from the services that declare `dependsOn` it, and ingress from anywhere to the service with a `route` (put your Ingress or Gateway, and TLS, in front of it). Secrets arrive as `secretKeyRef` environment variables.
+
+| Declaration | On Kubernetes |
+|---|---|
+| `strategy: rolling` | RollingUpdate with `maxUnavailable: 0`, `maxSurge: 1`: the old pods serve until the new ones are ready (one instance is enough) |
+| `strategy: recreate` (`downtimeAcknowledged: true`) | Recreate: the old pods stop first |
+| `instances` | `replicas` |
+| `health.readyPath` / `health.path` | readiness / liveness probe paths |
+| `health.timeoutSeconds` | the rollout deadline (`progressDeadlineSeconds`), 30 to 3600 seconds, default 300 |
+| `shutdownGraceSeconds` | `terminationGracePeriodSeconds` |
+| `resources.memoryMb`, `resources.cpus` | memory limit, CPU limit |
+| `strategy.retention.keep` | `revisionHistoryLimit`: how many releases a rollback can reach |
+| `secrets` | Kubernetes Secrets created with `pso environment:secret` |
+
+What does not map is an **error with the reason**, never ignored: `blue-green`, `static`, `proxy`/nginx, `runtime`/systemd, `pipeline`, `start`, `build`, `test`, `dir`, `internalPort`, `ports`, `infrastructure` and migration commands. Commands that need the PSO agent (`agent:*`, `release:approve`, `release:cancel`, `release:recover`, `release:service`, `release:nginx`, `release:url`, `environment:policy`, `environment:access`, `environment:provision`...) fail with guidance on the Kubernetes way to do the same thing.
+
+## 4. Trust, sign, plan, deploy
+
+Kubernetes releases are **always** signed. The administrator trusts the signer's public key in the namespace (the deployer's own attempt is refused by RBAC, exit code 4):
+
+```bash
+pso signer:generate release-bot                       # on the machine that signs (CI)
+pso trust:add production --public-key-file release-bot.pub.pem --name release-bot --yes   # administrator
+pso release:sign production --signer release-bot --sequence 2
+pso release:plan production --signed shop.release.signed.json
+```
+
+The plan verifies the signature against the namespace's trust store, refuses a sequence that is not greater than the highest one this application has run (replay or downgrade), checks every permission, checks that each object is PSO's own or absent, checks that each referenced Secret exists, and then asks the API server for a **server-side dry run**. The difference is shown field by field:
+
+```output evidence="expected"
+Kubernetes plan 4be1c09a2d7f  (shop -> production, context pso-deployer, namespace shop, Kubernetes v1.36.4)
+  release       s1-0c9a4b1e22f3  ->  s2-7d02ce51a8b0 (sequence 2, images file sha256 7d02ce51a8b04c1e…)
+  provenance    AUTHENTIC, signed by release-bot (sequence 2); integrity verified
+  strategy      rolling (RollingUpdate: maxUnavailable 0, maxSurge 1; the old pods serve until the new ones are ready)
+  images
+    orchestrator     registry.example.com/shop/orchestrator@sha256:…
+    catalog          registry.example.com/shop/catalog@sha256:…
+  changes (server-side dry run, field manager pso)
+    unchanged NetworkPolicy/shop-default-deny
+    update    Deployment/orchestrator
+                spec.template.metadata.annotations.pso.devmboo.github.io/release: "s1-0c9a4b1e22f3" -> "s2-7d02ce51a8b0"
+                spec.template.spec.containers[0].image: "…@sha256:3f1c…" -> "…@sha256:5e77…"
+    unchanged Service/orchestrator
+  rollback      eligible, to s1-0c9a4b1e22f3. the previous ReplicaSet revision of each Deployment (release s1-0c9a4b1e22f3) is kept; application rollback does not undo database changes
+```
+
+`release:deploy --signed <file> --plan <hash> --yes` re-makes the plan and refuses it if anything changed since (`the plan is stale`), applies it, then **waits for every rollout** with the conditions of `kubectl rollout status` (all replicas updated and available, no old pod left). It stops early when a new pod cannot start (crash loop, image pull failure, missing Secret) and shows the last log lines of that pod; otherwise it waits up to the service's rollout deadline.
+
+## 5. Failure, rollback, status
+
+A failed rollout is rolled back automatically (unless `autoRollback: false`): every Deployment of the application gets the pod template of the ReplicaSet of the previous **known-good** release (one whose rollout completed), applied with the field manager `pso`, so Kubernetes scales that same ReplicaSet back up. With `maxUnavailable: 0` the old pods kept serving the whole time.
+
+```text evidence="expected"
+deploy k20261220041512-s3-91be04aa7c3d: ROLLED_BACK   release s3-91be04aa7c3d (previous s2-7d02ce51a8b0)
+  FAILED          orchestrator     pod orchestrator-5c9f7d8b4-x2kqp cannot start: CrashLoopBackOff (1 restart(s)): back-off 10s restarting failed container=orchestrator ...; last log lines: broken build: exiting
+  READY           catalog          1/1 ready (revision 3)
+  automatic rollback:
+    rollback k20261220041610-rollback-s2-7d02ce51a8b0: COMPLETED   release s2-7d02ce51a8b0 (previous s3-91be04aa7c3d)
+      ROLLED-BACK     catalog          1/1 ready (revision 4)
+      ROLLED-BACK     orchestrator     1/1 ready (revision 4)
+```
+
+```bash
+pso release:status production                 # active and previous release, readiness, images, conditions
+pso release:history production                # every kept ReplicaSet revision with its release, sequence and signer
+pso release:rollback production --yes         # to the previous known-good release (never a release that failed)
+pso release:rollback production --to s1-0c9a4b1e22f3 --yes
+pso release:logs production --service catalog
+```
+
+A rollback needs the release to be kept (`revisionHistoryLimit`) and its signer to be **still trusted**: after `pso trust:revoke`, releases that key signed no longer qualify, not even for rollback. Application rollback does not undo database changes.
+
+## 6. Secrets
+
+```bash
+pso environment:secret production shop-db-password         # value from a hidden prompt or standard input
+pso environment:secret production --list                   # names only
+pso environment:secret production shop-db-password --remove
+```
+
+Each value becomes the Kubernetes Secret `pso-secret-<name>` (label `managed-by=pso`), sent to kubectl on standard input, never as an argument, and never printed. A Secret of that name that PSO did not create is left alone. Logs from `release:logs` are masked by pattern; an application that prints its own secret in an unrecognisable form can still leak it.
+
+## What can go wrong
+
+- *`kubectl was not found`*: install kubectl 1.27 or newer, or set `PSO_KUBECTL`.
+- *`context "x" is not in your kubeconfig`*: check `kubectl config get-contexts` (or the file given with `--kubeconfig`).
+- *`missing permissions in shop: patch deployments.apps, ...`* (exit code 4 on a refused write): the Role is incomplete; `pso environment:plan <env>` prints it.
+- *`... already exists ... and is not managed by PSO`*: rename the service or remove that object yourself. PSO never adopts it.
+- *`server-side apply reports a conflict`*: another field manager owns a field PSO sets (an autoscaler owning `replicas`, a manual edit). Remove `instances` for an autoscaled service, or undo the manual change.
+- *`ImagePullBackOff` / `ErrImagePull`*: the cluster cannot pull the image: wrong digest, a private registry without an `imagePullSecret`, or a registry the nodes cannot reach.
+- *`sequence N is not greater than M`*: sign a new release with a higher sequence; to go back, use `release:rollback`.
+- *`does not qualify for rollback`*: the release's signer was revoked or is no longer trusted.

@@ -4,7 +4,7 @@ description: PSO Dispatch in ASP.NET Core, Laravel, FastAPI and Django services.
 order: 13
 status: implemented
 keywords: [dispatch, dotnet, laravel, fastapi, django, redis, rabbitmq, kafka, outbox, interoperability, worker]
-related: [dispatch/overview, dispatch/installation, dispatch/outbox, microservices/runtimes]
+related: [dispatch/overview, dispatch/installation, dispatch/operate/outbox, backends/runtimes]
 ---
 > [!STATUS]
 > **Implemented and verified (0.3.0).** `dispatch:install` was run for every native runtime, each service's own tests still passed afterwards, and the interoperability matrix passed 147 of 147 checks: TypeScript, Python, .NET and PHP agents publishing to and consuming from each other on Redis Streams, RabbitMQ and Kafka, with identical canonical bytes, verified signatures and forged events refused (`support/scripts/interop/dispatch-matrix.mjs`).
@@ -66,7 +66,7 @@ Laravel and Django serve requests in short-lived workers. Their consumers and th
 
 ## Retries and delayed redelivery
 
-Retries follow the same rules in every runtime ([Reliability](/dispatch/reliability)). By default they run in-process, and the message stays unacknowledged while they do. Broker-side delayed redelivery is opt-in with two environment variables:
+Retries follow the same rules in every runtime ([Reliability](/dispatch/operate/reliability)). By default they run in-process, and the message stays unacknowledged while they do. Broker-side delayed redelivery is opt-in with two environment variables:
 
 | Variable | Default | Meaning |
 |---|---|---|

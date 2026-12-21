@@ -58,6 +58,22 @@
 - New Laravel services pin `laravel/framework` 13.48.0. Composer 2.9 refused to lock 13.44.1 (published advisories, fixed in
   13.46.0), so `pso create service --runtime laravel` could not lock and `pso test` ran no test.
 
+### Documentation: fewer sections, grouped submenus
+- The documentation has 15 sections instead of 20, and long sections are split into collapsible groups. Nothing was removed:
+  109 pages moved, and each old address redirects to the new one.
+- **Concepts & Architecture** now holds Core Concepts, Architecture and Architecture Decisions, in three groups: application
+  structure, why PSO works this way, and which one to choose.
+- **Run & Deploy** now holds DevOps, Infrastructure and Cloud, grouped by task: local development, the infrastructure engine,
+  containers, servers and cloud, CI/CD, logs and observability, releases and signing, and troubleshooting.
+- **PSO Studio** is its own section. It gathers the Studio pages that were spread over DevOps, Infrastructure, Frontend, Testing
+  and Cloud.
+- **Backends & Microservices**: the pages that apply to every runtime (contracts, registration, security, service-to-service calls,
+  runtimes) sit next to the per-runtime groups. The Spring Boot microservice architecture page moved into the Spring Boot group.
+- Orchestrator, Security, Event Dispatch and Frontend group their advanced pages: requests (DTOs, guards, middleware, uploads,
+  lifecycle) and connections; transport and keys, and protection; operating Dispatch; shipping a frontend.
+- Fifteen pages outside the tutorials now show the matching PSO Studio screen: Routes, Modules, Security, Certificates, Hosts,
+  Infrastructure, Containers, logs, Deployment, Dispatch, Diagnostics and the API Client.
+
 ### Documentation: a Backends section, one group per runtime
 - The "Spring Boot" section becomes "Backends", with a group for each runtime in the order of the technology selector: Spring Boot,
   ASP.NET Core, Laravel, FastAPI and Django. Each new group has the same pages: overview, configuration, database, security, calls to

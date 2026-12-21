@@ -20,7 +20,7 @@ catalog: 3 resource(s), digest 6c847b46dc80
 OK
 ```
 
-Every failure ends with the same two summary lines and `FAILED`, and the exit code is non-zero, so `pso validate` works as a CI gate ([CI/CD](/devops/ci-cd)). The summaries are left out below.
+Every failure ends with the same two summary lines and `FAILED`, and the exit code is non-zero, so `pso validate` works as a CI gate ([CI/CD](/operations/ci/ci-cd)). The summaries are left out below.
 
 ## How to read a diagnostic
 
@@ -32,6 +32,10 @@ Every failure ends with the same two summary lines and `FAILED`, and the exit co
 | `Module`, `Route`, `Controller`, `Action` | where it was found |
 | `Expected` / `Found` | what the rule wanted and what the source says |
 | the last sentence | the consequence: for example "Route activation denied" |
+
+![PSO Studio Diagnostics page: one info diagnostic SEC004 for the public route GET /products/options, with the hint to confirm it should be unauthenticated, a documentation link and the pso security:check command](@/assets/screenshots/studio-diagnostics.png)
+
+*PSO Studio, Diagnostics page: each code with its file, the hint and the command that checks it again. **Copy AI context** copies a sanitized summary, never a secret.*
 
 ## Module and route errors
 
@@ -265,7 +269,7 @@ And what the orchestrator itself does when it is started anyway (a route uses th
 
 The process exits instead of serving unprotected routes. (A fresh orchestrator with no guarded route starts without any JWT setting: the check applies once a route uses the guard.)
 
-**Fix.** Set the three values ([authentication](/security/authentication), [keys](/security/keys-and-pem)). Note the last line: this check is static. A key URL that is wrong or unreachable is found when the service starts, not here.
+**Fix.** Set the three values ([authentication](/security/authentication), [keys](/security/transport/keys-and-pem)). Note the last line: this check is static. A key URL that is wrong or unreachable is found when the service starts, not here.
 
 ## Environment checks
 
@@ -299,7 +303,7 @@ startup order: catalog -> gateway
 3. `pso security:validate`: is authentication configured?
 4. `pso doctor`: are Node and Java the right versions?
 5. `pso services:health`: is anything actually running?
-6. The response's `x-correlation-id`, searched in the gateway log ([logging](/devops/logging)).
+6. The response's `x-correlation-id`, searched in the gateway log ([logging](/operations/observability/logging)).
 
 ## Common mistakes
 

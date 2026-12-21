@@ -4,7 +4,7 @@ description: Context contract 1.1, the framework-neutral way a shell of any fram
 order: 4
 status: implemented
 keywords: [lifecycle, mount, unmount, contract, cross-framework, isolation, history, deep link, trust boundary]
-related: [frontend/frameworks, frontend/security, frontend/routing-and-middleware, frontend/releases]
+related: [frontend/frameworks, frontend/ship/security, frontend/routing-and-middleware, frontend/ship/releases]
 ---
 > [!STATUS]
 > **Implemented and verified (0.3.0)** with unit tests of the host side, the Vue history and the Angular location strategy, and with the nine-combination browser matrix (150 of 150 checks).
@@ -36,7 +36,7 @@ Contract 1.1 adds the lifecycle to 1.0. A 0.2 React module (contract 1.0, `Root`
 
 ## Trust boundary
 
-A microfrontend runs in the same page and the same origin as the shell. **It is trusted code that you release**, not a sandbox: the integrity of what is loaded is guaranteed by the approved locations, Subresource Integrity and signed manifests (see [frontend security](/frontend/security)). What the contract limits is what the shell **hands** it. The context is frozen and holds no token, refresh function or session setter. API calls go through the shell's orchestrator client, which keeps the credentials. Global objects of the shell are not exposed. No iframe is used by default.
+A microfrontend runs in the same page and the same origin as the shell. **It is trusted code that you release**, not a sandbox: the integrity of what is loaded is guaranteed by the approved locations, Subresource Integrity and signed manifests (see [frontend security](/frontend/ship/security)). What the contract limits is what the shell **hands** it. The context is frozen and holds no token, refresh function or session setter. API calls go through the shell's orchestrator client, which keeps the credentials. Global objects of the shell are not exposed. No iframe is used by default.
 
 ## What can go wrong
 

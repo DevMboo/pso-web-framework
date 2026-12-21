@@ -3,7 +3,7 @@ title: Security by default
 description: What is protected before you write any security code, shown with real requests and refusals, and what remains your responsibility.
 order: 11
 keywords: [security, deny by default, defaults, 401, 403, jwt, fail closed]
-related: [security/secure-routing, decisions/why-deny-by-default, security/checklist, security/authentication]
+related: [security/secure-routing, concepts/why/why-deny-by-default, security/checklist, security/authentication]
 ---
 Defaults are the security model. Out of the box:
 
@@ -56,7 +56,7 @@ The orchestrator validates the token, and every Spring service validates it agai
 | keeping the identity provider and its keys safe | it verifies tokens, it does not issue them |
 | not weakening the defaults | `public: true`, relaxed CORS or `allowPlaintext` are explicit, reviewable decisions |
 | business authorization ("may this user see this order?") | scopes say what an API may be used for, not whose data it is |
-| transport security between services in production | configure TLS/mTLS ([service identity](/security/service-identity)) |
+| transport security between services in production | configure TLS/mTLS ([service identity](/security/transport/service-identity)) |
 
 ## Common mistakes
 
@@ -68,4 +68,4 @@ The orchestrator validates the token, and every Spring service validates it agai
 
 - [Secure routing](/security/secure-routing)
 - [Production checklist](/security/checklist)
-- [Why deny by default](/decisions/why-deny-by-default)
+- [Why deny by default](/concepts/why/why-deny-by-default)

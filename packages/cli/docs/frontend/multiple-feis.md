@@ -4,7 +4,7 @@ description: How 0.2.0 runs several independent application shells side by side,
 order: 12
 status: implemented
 keywords: [multiple fei, several shells, public routes, authenticated routes, oidc, isolation, publication]
-related: [frontend/overview, frontend/security, frontend/releases, infrastructure/hosts-and-environments]
+related: [frontend/overview, frontend/ship/security, frontend/ship/releases, operations/engine/hosts-and-environments]
 ---
 > [!STATUS]
 > **Implemented and verified** in real Chrome with the reference workspace: `fei-shop` (public home and catalog, protected cart) and `fei-admin` (fully authenticated, permission-protected users) on their own hosts, their own OIDC clients, their own runtime configurations and sites.

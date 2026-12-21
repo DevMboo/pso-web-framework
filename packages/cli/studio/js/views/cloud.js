@@ -349,7 +349,7 @@ export async function cloudView(ctx) {
   const content = { overview: overviewTab, environments: environmentsTab, connections: connectionsTab, deployments: deploymentsTab, pipelines: pipelinesTab, infrastructure: infrastructureTab, credentials: credentialsTab, signing: signingTab, audit: auditTab, applications: applicationsTab, endpoints: endpointsTab, services: servicesTab, nginx: nginxTab, network: networkTab }[tab];
   let body;
   try { body = await content(o, ctx); } catch (e) { body = ErrorState({ text: e.message, onRetry: () => ctx.rerender() }); }
-  return Page({ title: "Cloud", question: "Where is this project deployed, what is running there, and who may change it?", docs: { path: "cloud/index.html", text: "Cloud docs" } }, tabs, body);
+  return Page({ title: "Cloud", question: "Where is this project deployed, what is running there, and who may change it?", docs: { path: "operations/servers/overview.html", text: "Cloud docs" } }, tabs, body);
 }
 
 // What this agent can do that the server's policy does not permit yet (read-only: applying a migration is an administrator's CLI step, audited and reversible).

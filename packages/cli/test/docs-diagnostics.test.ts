@@ -91,5 +91,5 @@ test("pso validate parses a controller that would throw and write a file if it w
   assert.equal(r.code, 0, r.out + r.err);
   assert.ok(r.out.includes("gateway: 4 resource(s)") && r.out.trim().endsWith("OK"));
   assert.equal(existsSync(marker), false, "validation must not execute the controller");
-  assert.ok(page.includes("EXECUTED.marker") === false && readFileSync(resolve(import.meta.dirname, "..", "docs", "decisions", "why-no-code-execution-in-discovery.md"), "utf8").includes("throw new Error"));
+  assert.ok(page.includes("EXECUTED.marker") === false && readFileSync(resolve(import.meta.dirname, "..", "docs", "concepts", "why", "why-no-code-execution-in-discovery.md"), "utf8").includes("throw new Error"));
 });

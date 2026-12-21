@@ -3,7 +3,7 @@ title: ASP.NET Core configuration
 description: The environment variables the PSO kit reads in an ASP.NET Core service, their defaults, the service prefix, request limits, production rules and where the values come from.
 order: 2
 keywords: [PsoSettings, environment variables, PSO_ENV, PSO_SERVICE_PREFIX, PSO_HTTP_MAX_BODY_BYTES, PSO_RATE_LIMIT, PSO_SECRET_FILES, appsettings.json, configuration]
-related: [backends/dotnet/overview, backends/dotnet/security, backends/dotnet/database, reference/environment-variables, devops/environment-configuration]
+related: [backends/dotnet/overview, backends/dotnet/security, backends/dotnet/database, reference/environment-variables, operations/local/environment-configuration]
 ---
 The kit's settings come from **environment variables only**. The same `PSO_*` names configure every PSO runtime, so the infrastructure engine writes one environment for a service whatever its language. `builder.AddPso()` reads them once into an immutable `PsoSettings` record. `appsettings.json` holds only logging levels, and secrets never belong in a file the service ships with.
 
@@ -55,9 +55,9 @@ The kit normalizes the value. Repeated slashes collapse, a missing leading slash
 | `PSO_RATE_LIMIT_TRUSTED_PROXIES` | empty | addresses or CIDR ranges whose `X-Forwarded-For` is believed; otherwise the TCP peer is the client |
 | `PSO_CORRELATION_HEADER` | `X-Correlation-ID` | the header read and echoed as the correlation id |
 
-A refused request gets `429 PSO_RATE_LIMITED` with `Retry-After` and `RateLimit-Limit`. The probes and `/metrics` are never limited. The buckets live in the process: two replicas each allow the full rate ([rate limiting](/security/rate-limiting)).
+A refused request gets `429 PSO_RATE_LIMITED` with `Retry-After` and `RateLimit-Limit`. The probes and `/metrics` are never limited. The buckets live in the process: two replicas each allow the full rate ([rate limiting](/security/protection/rate-limiting)).
 
-Uploads are ordinary request bodies here. The kit has no multipart-specific setting, so `PSO_HTTP_MAX_BODY_BYTES` bounds a `multipart/form-data` request as a whole. Raise it for a service that accepts files, and validate each `IFormFile` (size, type) in your controller. PSO's file storage abstraction exists for Spring Boot only ([limits](/microservices/runtimes#limits-and-what-is-not-supported)).
+Uploads are ordinary request bodies here. The kit has no multipart-specific setting, so `PSO_HTTP_MAX_BODY_BYTES` bounds a `multipart/form-data` request as a whole. Raise it for a service that accepts files, and validate each `IFormFile` (size, type) in your controller. PSO's file storage abstraction exists for Spring Boot only ([limits](/backends/runtimes#limits-and-what-is-not-supported)).
 
 While the service shuts down, it answers new requests with `503 PSO_SERVER_BUSY` and `Retry-After: 1`. `/health/ready` reports `DOWN` so the load balancer stops routing to it, and requests already in flight get up to 30 seconds to finish.
 
@@ -68,7 +68,7 @@ While the service shuts down, it answers new requests with `503 PSO_SERVER_BUSY`
 | `PSO_LOG_FORMAT` | `json` | `json`: one redacted JSON object per line (the PSO console formatter); `text`: ASP.NET Core's console format |
 | `PSO_LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error` |
 
-Category levels from `appsettings.json` (`Microsoft.AspNetCore: Warning`, EF Core commands at `Warning`) still apply on top of the minimum level. Every request is logged once (`request {Method} {Path} {Status} {DurationMs}`) with its correlation id. Tracing export is configured with the standard `OTEL_*` variables ([observability](/devops/observability)).
+Category levels from `appsettings.json` (`Microsoft.AspNetCore: Warning`, EF Core commands at `Warning`) still apply on top of the minimum level. Every request is logged once (`request {Method} {Path} {Status} {DurationMs}`) with its correlation id. Tracing export is configured with the standard `OTEL_*` variables ([observability](/operations/observability/observability)).
 
 ## Groups documented on other pages
 

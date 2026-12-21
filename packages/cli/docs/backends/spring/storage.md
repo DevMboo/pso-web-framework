@@ -4,7 +4,7 @@ description: PSO Storage for Spring Boot services - one API over the local files
 order: 23
 status: implemented
 keywords: [storage, file, upload, download, s3, azure blob, local filesystem, PsoStorageService, StorageAccess, ContentScanner, signed url, pso.storage, storage:enable, make:files, multipart]
-related: [orchestrator/file-uploads, backends/spring/configuration, backends/spring/limits, security/attack-prevention, reference/error-standard, backends/spring/overview]
+related: [orchestrator/requests/file-uploads, backends/spring/configuration, backends/spring/limits, security/protection/attack-prevention, reference/error-standard, backends/spring/overview]
 ---
 ## What it is
 
@@ -167,5 +167,5 @@ The caller comes from the Spring Security context (the PSO JWT subject and autho
 
 ## Next steps
 
-- [File uploads and downloads in the orchestrator](/orchestrator/file-uploads)
+- [File uploads and downloads in the orchestrator](/orchestrator/requests/file-uploads)
 - [Spring configuration reference](/backends/spring/configuration) and [request limits](/backends/spring/limits)

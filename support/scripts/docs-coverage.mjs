@@ -13,16 +13,16 @@ const registry = JSON.parse(readFileSync(join(repo, "support/docs/implementation
 
 /** page -> review outcome. Edit this table when a page is reviewed; the log (page-review-log.md) holds the details. */
 const CHANGED = {
-  "decisions/gateway-or-service-validation": "added that message text is locale-dependent (clients rely on field and code); linked the end-to-end example",
-  "decisions/why-routes-pso-mandatory": "added what validation reports; empty registry validates OK",
-  "decisions/why-module-pso": "linked the reproduced PSO_MODULE_* diagnostics",
-  "decisions/why-decorators": "removed an unsupported claim; added how decorators and registry are cross-checked",
-  "decisions/why-deny-by-default": "qualified the guard claim; linked the reproduced start-up refusals",
-  "decisions/why-no-code-execution-in-discovery": "replaced an unshown claim with its reproduction",
-  "decisions/why-spring-independent": "removed an unreproducible test count",
-  "decisions/pretty-or-json-logs": "added what `pso dev` does to colour and log files",
-  "decisions/why-minimal-bootstrap": "corrected a caption that called Expected output verified",
-  "decisions/why-dispatch-optional": "corrected a caption that called Expected output verified",
+  "concepts/choices/gateway-or-service-validation": "added that message text is locale-dependent (clients rely on field and code); linked the end-to-end example",
+  "concepts/why/why-routes-pso-mandatory": "added what validation reports; empty registry validates OK",
+  "concepts/why/why-module-pso": "linked the reproduced PSO_MODULE_* diagnostics",
+  "concepts/why/why-decorators": "removed an unsupported claim; added how decorators and registry are cross-checked",
+  "concepts/why/why-deny-by-default": "qualified the guard claim; linked the reproduced start-up refusals",
+  "concepts/why/why-no-code-execution-in-discovery": "replaced an unshown claim with its reproduction",
+  "concepts/why/why-spring-independent": "removed an unreproducible test count",
+  "concepts/choices/pretty-or-json-logs": "added what `pso dev` does to colour and log files",
+  "concepts/why/why-minimal-bootstrap": "corrected a caption that called Expected output verified",
+  "concepts/why/why-dispatch-optional": "corrected a caption that called Expected output verified",
   "concepts/contracts": "removed an unsupported label in a title",
   "concepts/deterministic-manifests": "replaced guessed output with real output; determinism claims now tested",
   "concepts/structural-discovery": "replaced guessed `inspect` output with real output",
@@ -32,28 +32,28 @@ const CHANGED = {
   "concepts/module-composition": "replaced an unsupported label",
   "concepts/declarative-architecture": "output block proven by test",
   "backends/spring/lombok": "real `make:service` output replaces an unsupported claim",
-  "microservices/service-contracts": "real `make:resource` output and drift message",
+  "backends/service-contracts": "real `make:resource` output and drift message",
   "reference/troubleshooting": "removed 12 unsupported claims; corrected PSO_ROUTE_007; stated which page owns what",
   "tutorials/production-deployment": "stated that `security:check` fails until JWT settings exist and that deploy needs a build",
   "tutorials/local-debugging": "404 row now distinguishes gateway from service answers",
-  "architecture/manual-crud-0-1": "written and run end to end; variations executed",
+  "concepts/structure/manual-crud-0-1": "written and run end to end; variations executed",
   "backends/spring/postgresql-crud": "example files moved to the layout `pso validate` accepts; locale note",
   "reference/diagnostics-catalog": "written from reproduced runs; every mistake is a test",
   "reference/startup-failures": "written from reproduced runs; every refusal is a test",
-  "dispatch/diagnostics": "written from reproduced runs; broker connection checks are a test",
+  "dispatch/operate/diagnostics": "written from reproduced runs; broker connection checks are a test",
 };
 const NO_CHANGE = {
-  "decisions/controller-or-service": "read against the generated controllers and the CRUD example; accurate",
-  "decisions/why-cli-manages-infrastructure": "read against the CLI; accurate",
-  "decisions/why-directory-conventions": "read against discovery; accurate",
-  "decisions/why-no-typescript-outbox": "read; accurate and consistent with `dispatch:outbox`",
+  "concepts/choices/controller-or-service": "read against the generated controllers and the CRUD example; accurate",
+  "concepts/why/why-cli-manages-infrastructure": "read against the CLI; accurate",
+  "concepts/why/why-directory-conventions": "read against discovery; accurate",
+  "concepts/why/why-no-typescript-outbox": "read; accurate and consistent with `dispatch:outbox`",
   "concepts/convention-over-configuration": "read; accurate (`{{facts}}` tables are generated from the sources)",
   "concepts/runtime-lifecycle": "read against `dev.ts` (5 s probe) and `close()`; accurate",
   "concepts/dependency-injection": "read against `runtime.ts`/`model.ts`; accurate",
   "backends/spring/maven-bom": "read; accurate",
   "backends/spring/maven-dependencies": "read; accurate (release stages are labelled Expected)",
 };
-const CAPTIONS_ONLY = ["devops/build-and-deploy", "devops/distribution-and-installation", "devops/environment-configuration", "getting-started/first-orchestrator", "getting-started/first-workspace", "getting-started/philosophy", "microservices/security-integration", "orchestrator/routes"];
+const CAPTIONS_ONLY = ["operations/containers/build-and-deploy", "operations/releases/distribution-and-installation", "operations/local/environment-configuration", "getting-started/first-orchestrator", "getting-started/first-workspace", "getting-started/philosophy", "backends/security-integration", "orchestrator/routes"];
 
 const walk = (d) => readdirSync(d).flatMap((e) => { const f = join(d, e); return statSync(f).isDirectory() ? walk(f) : f.endsWith(".md") ? [f] : []; });
 const rows = [];

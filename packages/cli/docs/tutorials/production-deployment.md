@@ -4,10 +4,10 @@ description: Check, test and build a workspace in any backend (Spring Boot, ASP.
 order: 8
 status: implemented
 keywords: [tutorial, deployment, build, release, rollback, production, artifacts, image, Dockerfile, deploy:plan, spring boot, asp.net core, laravel, fastapi, django]
-related: [devops/build-and-deploy, devops/docker, infrastructure/deployment, infrastructure/remote-hosts, devops/ci-cd, security/checklist]
+related: [operations/containers/build-and-deploy, operations/containers/docker, operations/containers/deployment, operations/servers/remote-hosts, operations/ci/ci-cd, security/checklist]
 ---
 > [!STATUS]
-> **By design:** the native target places artifacts and switches the active release; starting the processes is your service manager's job. PSO generates Kubernetes, ECS, Container Apps and Cloud Run descriptors but never applies them ([Native builds and deployment](/devops/build-and-deploy)).
+> **By design:** the native target places artifacts and switches the active release; starting the processes is your service manager's job. PSO generates Kubernetes, ECS, Container Apps and Cloud Run descriptors but never applies them ([Native builds and deployment](/operations/containers/build-and-deploy)).
 >
 > **Distribution:** image builds need the PSO packages vendored into the projects (`pso docker:up --vendor` or `pso docker:init --vendor`) or in a repository the build can reach.
 
@@ -23,7 +23,7 @@ PSO deploys in two ways. Choose before you start:
 | backends | every backend | Spring Boot (the jar) and Node projects (the `npm pack` tarball) |
 | who starts the processes | PSO (Docker target, SSH host) or the operator (bundle target) | your service manager (systemd, a Windows service, ...) |
 | verification and rollback | through the edge, automatic; `pso rollback --env` | `--health-url`, automatic; `pso rollback --dir` |
-| described in | [deployment](/infrastructure/deployment), [remote hosts](/infrastructure/remote-hosts) | [native builds and deployment](/devops/build-and-deploy) |
+| described in | [deployment](/operations/containers/deployment), [remote hosts](/operations/servers/remote-hosts) | [native builds and deployment](/operations/containers/build-and-deploy) |
 
 ```flow title="From source to a running release"
 [check] pso validate -> pso security:check --env production # declarations and production settings
@@ -253,7 +253,7 @@ CMD ["sh", "-c", "python manage.py migrate --noinput && exec python -m pso_djang
 | development dependencies | not in the jar | not published | `--no-dev`, tests removed | `--no-dev` | `--no-dev` |
 
 The `.pso/vendor` and `vendor/maven` folders hold the PSO packages the build needs. Until the PSO packages are published, keep them
-in the repository the image is built from ([Docker](/devops/docker)).
+in the repository the image is built from ([Docker](/operations/containers/docker)).
 
 ## 4. Plan the production environment
 
@@ -283,7 +283,7 @@ host: the declaration says where they are, never what they contain.
 ```
 
 `deploy.target` decides who applies it: `docker` on this machine, `ssh` on a Linux host PSO reaches over SSH
-([remote hosts](/infrastructure/remote-hosts)), or `bundle`, a reviewable bundle an operator applies. The plan is the same for every
+([remote hosts](/operations/servers/remote-hosts)), or `bundle`, a reviewable bundle an operator applies. The plan is the same for every
 backend, because what it deploys are images:
 
 ```text evidence="verified"
@@ -424,7 +424,7 @@ Nothing has been changed. Run `pso deploy` with the same options and --yes to ap
 
 1. CI is green: `pso validate`, `pso security:check --env production --strict`, `pso test`, `pso build`.
 2. You read the `pso deploy:plan` output, and the release is the one you intend.
-3. Production values are in the environment of the processes, not in files ([environment configuration](/devops/environment-configuration)).
+3. Production values are in the environment of the processes, not in files ([environment configuration](/operations/local/environment-configuration)).
 4. Every prerequisite of the plan is on the deployment host: certificates, secrets, DNS, the edge image.
 5. You know the rollback command and who runs it: `pso rollback --env production --yes` or `pso rollback --dir <dir> --yes`.
 6. After activation you checked readiness and a real request, not only the switch.
@@ -432,8 +432,8 @@ Nothing has been changed. Run `pso deploy` with the same options and --yes to ap
 ## Managed platforms
 
 PSO can generate hardened descriptors for Kubernetes, ECS, Container Apps and Cloud Run and check them statically, but it never applies
-them ([cloud descriptors](/devops/cloud-descriptors)). Production decisions that need your judgment:
-[development or production configuration?](/decisions/dev-or-production-config).
+them ([cloud descriptors](/operations/servers/cloud-descriptors)). Production decisions that need your judgment:
+[development or production configuration?](/concepts/choices/dev-or-production-config).
 
 ## What can go wrong
 

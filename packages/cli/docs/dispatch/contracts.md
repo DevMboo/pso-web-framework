@@ -4,7 +4,7 @@ description: The canonical envelope, the closed schema subset, compatibility pol
 order: 2
 status: implemented
 keywords: [envelope, event contract, schema, compatibility, versioning, lock file, pso.dispatch.lock.json]
-related: [dispatch/overview, dispatch/events-and-consumers, dispatch/reliability]
+related: [dispatch/overview, dispatch/events-and-consumers, dispatch/operate/reliability]
 ---
 ## The envelope
 
@@ -20,11 +20,11 @@ Every event on every provider is the same UTF-8 JSON document, serialized canoni
 | `occurredAt` | UTC timestamp |
 | `correlationId` | Carried across services; generated when absent |
 | `causationId` | Optional: the event that caused this one |
-| `trace` | Optional W3C Trace Context (`traceparent`, `tracestate`). The Node orchestrator (with OTLP trace export on), Spring Boot (with `pso-observability-starter`), ASP.NET Core, Laravel, FastAPI and Django write the producer span's context and continue it in the consumer. In Node a `trace` passed to `publish` becomes the parent of the producer span, and without trace export it is carried unchanged. See [Observability](/devops/observability) |
+| `trace` | Optional W3C Trace Context (`traceparent`, `tracestate`). The Node orchestrator (with OTLP trace export on), Spring Boot (with `pso-observability-starter`), ASP.NET Core, Laravel, FastAPI and Django write the producer span's context and continue it in the consumer. In Node a `trace` passed to `publish` becomes the parent of the producer span, and without trace export it is carried unchanged. See [Observability](/operations/observability/observability) |
 | `contentType` | `application/json` |
 | `payload` | The event data |
 
-Unknown fields are rejected. Limits: 1 MiB per envelope (configurable down with `pso.dispatch.max-message-size`), 256 characters per metadata value, nesting depth 32. A message that violates them is treated as poison on consume ([Reliability](/dispatch/reliability)). No arbitrary deserialization happens: payloads are parsed as plain JSON data.
+Unknown fields are rejected. Limits: 1 MiB per envelope (configurable down with `pso.dispatch.max-message-size`), 256 characters per metadata value, nesting depth 32. A message that violates them is treated as poison on consume ([Reliability](/dispatch/operate/reliability)). No arbitrary deserialization happens: payloads are parsed as plain JSON data.
 
 ## Schemas
 
@@ -87,7 +87,7 @@ Until it exists, `pso dispatch:validate` reports `INFO PSO_DISPATCH_UNLOCKED ...
 | `PSO_DISPATCH_004` | the `schema` path in `EVENTS.pso.ts` does not exist | the path in the error | correct it (it also trips the lock check, so two errors appear) |
 | `PSO_DISPATCH_UNLOCKED` (`INFO`) | a new event version has no recorded contract | `pso dispatch:validate` | run `pso dispatch:lock` and commit `pso.dispatch.lock.json` |
 
-All three were reproduced; the output is in [Checking Dispatch and what its errors mean](/dispatch/diagnostics).
+All three were reproduced; the output is in [Checking Dispatch and what its errors mean](/dispatch/operate/diagnostics).
 
 ## Next steps
 

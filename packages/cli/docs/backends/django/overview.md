@@ -3,7 +3,7 @@ title: Django services
 description: What PSO gives a Django service, what `pso create service --runtime django` generates, where your code goes and how the service runs in development and in containers.
 order: 1
 keywords: [django, django rest framework, drf, python, pso-sdk, pso-django, pso-testing, uv, gunicorn, runserver, project structure]
-related: [microservices/runtimes, backends/django/configuration, backends/django/database, backends/django/security, backends/django/http-client, backends/django/dispatch, backends/django/testing]
+related: [backends/runtimes, backends/django/configuration, backends/django/database, backends/django/security, backends/django/http-client, backends/django/dispatch, backends/django/testing]
 ---
 > [!STATUS]
 > **Distribution:** the Python packages (`pso-sdk`, `pso-django`, `pso-testing`) are not on PyPI. They ship as wheels with the CLI and are copied into each service's `.pso/vendor/python`.
@@ -114,7 +114,7 @@ pso infra:apply
 pso dev --service billing --with-dependencies   # billing-db in Docker, then billing
 ```
 
-In a workspace without `pso.infra.json`, `pso dev` says at start that no database is configured. Give it in the service's own `services/billing/.env`, which `pso dev` reads ([environment files](/devops/environment-configuration)):
+In a workspace without `pso.infra.json`, `pso dev` says at start that no database is configured. Give it in the service's own `services/billing/.env`, which `pso dev` reads ([environment files](/operations/local/environment-configuration)):
 
 ```ini title="services/billing/.env (yours: add .env to .gitignore)"
 PSO_DB_HOST=127.0.0.1
@@ -128,7 +128,7 @@ The container image is the production path. `pso docker:build` copies the PSO wh
 
 ## How it fits the workspace
 
-The orchestrator routes `/billing/**` to the service under its declared prefix and forwards the caller's token on guarded routes. The service validates that token again: the orchestrator's check is an early filter, not the service's security ([security integration](/microservices/security-integration)). Other services reach it by name through `PSO_UPSTREAM_BILLING`, and it reaches them the same way ([HTTP client](/backends/django/http-client)).
+The orchestrator routes `/billing/**` to the service under its declared prefix and forwards the caller's token on guarded routes. The service validates that token again: the orchestrator's check is an early filter, not the service's security ([security integration](/backends/security-integration)). Other services reach it by name through `PSO_UPSTREAM_BILLING`, and it reaches them the same way ([HTTP client](/backends/django/http-client)).
 
 | Command | What it runs for a Django service |
 |---|---|
@@ -146,4 +146,4 @@ The orchestrator routes `/billing/**` to the service under its declared prefix a
 ## Limits
 
 - With more than one application, `pso make:controller`, `make:dto`, `make:service` and `make:dispatch-handler` cannot choose one (they refuse `--app`); `make:entity` and `make:middleware` accept `--app <name>`.
-- What PSO does not generate for any runtime is listed in [Backend runtimes](/microservices/runtimes#limits-and-what-is-not-supported).
+- What PSO does not generate for any runtime is listed in [Backend runtimes](/backends/runtimes#limits-and-what-is-not-supported).

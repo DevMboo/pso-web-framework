@@ -3,7 +3,7 @@ title: Secure routing
 description: The route policy model - declared, guarded, validated and enforced twice - with the real answers a request gets at each layer and the checks that keep the model honest.
 order: 7
 keywords: [routing, policy, deny by default, PSO_ROUTE_007, public, security:policy, SEC004]
-related: [orchestrator/routes, security/authorization, decisions/why-deny-by-default, orchestrator/request-lifecycle]
+related: [orchestrator/routes, security/authorization, concepts/why/why-deny-by-default, orchestrator/requests/request-lifecycle]
 ---
 1. **Declared.** Only routes in `ROUTES.pso.ts` of a valid module exist. Everything else is `404`.
 2. **Policy required.** Each route has `security: { public: true }` or one or more guards. No policy is `PSO_ROUTE_007`.
@@ -43,7 +43,7 @@ GET     /reports/summary         reports.summary                          public
 | `GET /reports/summary` public | no token | `200` |
 | `DELETE /customers/1` decorated, not declared | any | `404 PSO_HTTP_NOT_FOUND` |
 
-The reasons appear in the log, never in the response body: `authentication failed reason=missing_header` and `authorization denied missing=scope:customers:read` ([logging](/devops/logging)).
+The reasons appear in the log, never in the response body: `authentication failed reason=missing_header` and `authorization denied missing=scope:customers:read` ([logging](/operations/observability/logging)).
 
 ## Review checklist for a `ROUTES.pso.ts` change
 
@@ -59,7 +59,7 @@ The reasons appear in the log, never in the response body: `authentication faile
 | any authenticated caller | `security: { guard: "jwt" }` |
 | a specific scope | `security: { guard: "jwt", scopes: ["orders:write"] }` |
 | a role | `security: { guard: "jwt", roles: ["admin"] }` |
-| a custom check | a named guard in `src/.app/guards/` (application-wide) or `src/modules/<module>/guards/` ([guards](/orchestrator/guards)) |
+| a custom check | a named guard in `src/.app/guards/` (application-wide) or `src/modules/<module>/guards/` ([guards](/orchestrator/requests/guards)) |
 | a public read-only route | `security: { public: true }` on a `GET` |
 
 ## Common mistakes
@@ -68,4 +68,4 @@ The reasons appear in the log, never in the response body: `authentication faile
 - One broad scope for everything.
 - Assuming a registered service is reachable by every caller (registration grants nothing).
 
-A route declaration is **not** authentication. See [Routing](/orchestrator/routes) and [Why deny by default](/decisions/why-deny-by-default).
+A route declaration is **not** authentication. See [Routing](/orchestrator/routes) and [Why deny by default](/concepts/why/why-deny-by-default).

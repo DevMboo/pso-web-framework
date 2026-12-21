@@ -4,7 +4,7 @@ description: The developer workflow end to end: generate the FEI and three MEIs 
 order: 2
 status: implemented
 keywords: [create fei, create mei, register, frontend dev, standalone, build, publish, workflow]
-related: [frontend/overview, frontend/declarations, frontend/releases, frontend/troubleshooting]
+related: [frontend/overview, frontend/declarations, frontend/ship/releases, frontend/ship/troubleshooting]
 ---
 > [!STATUS]
 > **Implemented and verified.** This exact sequence was run with the public CLI against a scratch workspace (install, typecheck, tests, builds all passing) and against the Commerce fixture. Timings on a development machine: `npm install` about 10 to 20 s per project, a production build 2 to 5 s per project.

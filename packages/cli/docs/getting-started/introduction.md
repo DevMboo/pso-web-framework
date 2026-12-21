@@ -3,7 +3,7 @@ title: Introduction to PSO Web
 description: What PSO Web is, which problem it solves, what it automates today, where its limits are, and how to read this documentation.
 order: 1
 keywords: [overview, introduction, path structure working, orchestrator, microservices]
-related: [getting-started/why-pso, concepts/path-structure-working, getting-started/quick-start, reference/choosing-an-approach]
+related: [getting-started/why-pso, concepts/path-structure-working, getting-started/quick-start, concepts/choices/choosing-an-approach]
 ---
 **PSO — Path Structure Working** is an approach in which the directory structure of a project, a few declarative files and validated contracts define how the application behaves. **PSO Web** applies it to distributed web applications: a Node.js + TypeScript **orchestrator** in front of Java + Spring Boot **microservices**, driven by one CLI.
 
@@ -36,13 +36,13 @@ internet (client)
 |---|---|---|
 | declare which services exist | a workspace file; services are declared, never found by scanning | [First workspace](/getting-started/first-workspace) |
 | expose an endpoint through the gateway | a route that exists only if `ROUTES.pso.ts` declares it, generated together with the Spring side and a contract | [First endpoint](/getting-started/first-endpoint) |
-| validate request bodies | `@Body(Dto)` with declarative rules and RFC 9457 errors | [Validate request bodies](/orchestrator/dto-validation) |
+| validate request bodies | `@Body(Dto)` with declarative rules and RFC 9457 errors | [Validate request bodies](/orchestrator/requests/dto-validation) |
 | be secure by default | deny by default; JWT checked in the gateway **and** in every service | [Security by default](/concepts/security-by-default) |
 | run everything locally | `pso dev`: dependency order, health waiting, logs, graceful stop | [Running the environment](/getting-started/running) |
 | store data | Spring Boot with PostgreSQL and Flyway, a tested CRUD example | [PostgreSQL CRUD](/backends/spring/postgresql-crud) |
 | exchange events | Dispatch over Redis Streams, RabbitMQ or Kafka, with a transactional outbox | [Event dispatch](/dispatch/overview) |
-| see what is happening | readable logs, metrics, traces, Studio | [Logging](/devops/logging), [Observability](/devops/observability) |
-| ship it | Docker, deployment descriptors, signed packages and an installer | [Build and deploy](/devops/build-and-deploy), [Distribution](/devops/distribution-and-installation) |
+| see what is happening | readable logs, metrics, traces, Studio | [Logging](/operations/observability/logging), [Observability](/operations/observability/observability) |
+| ship it | Docker, deployment descriptors, signed packages and an installer | [Build and deploy](/operations/containers/build-and-deploy), [Distribution](/operations/releases/distribution-and-installation) |
 
 ## What it deliberately does not do
 
@@ -87,8 +87,8 @@ The home page groups the learning path by task. Start with the workspace and one
 1. [Quick start](/getting-started/quick-start): the whole flow in fifteen commands.
 2. [Path Structure Working](/concepts/path-structure-working) for the model, then [Routing](/orchestrator/routes) for the rule that matters most: **an endpoint exists only if it is declared in `ROUTES.pso.ts`.**
 3. [Your first application](/tutorials/first-application) and [Build a CRUD API](/tutorials/crud-api).
-4. [Security](/security/authentication), [Dispatch](/dispatch/overview) and [Operations](/devops/development-environment) as you need them.
-5. [Choosing an approach](/reference/choosing-an-approach) and the [decision guides](/decisions/http-or-dispatch) when two options both seem reasonable.
+4. [Security](/security/authentication), [Dispatch](/dispatch/overview) and [Operations](/operations/local/development-environment) as you need them.
+5. [Choosing an approach](/concepts/choices/choosing-an-approach) and the [decision guides](/concepts/choices/http-or-dispatch) when two options both seem reasonable.
 
 ## Common mistakes when starting
 

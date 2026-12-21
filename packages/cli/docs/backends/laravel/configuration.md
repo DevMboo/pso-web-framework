@@ -3,7 +3,7 @@ title: Laravel configuration
 description: The PSO environment variables a Laravel service reads, their defaults and checks, the service prefix, request limits and how development and production differ.
 order: 2
 keywords: [laravel, configuration, environment variables, PSO_SERVICE_PREFIX, PSO_ENV, rate limit, PSO_HTTP_MAX_BODY_BYTES, LOG_CHANNEL, PSO_SECRET_FILES, .env]
-related: [backends/laravel/overview, backends/laravel/security, backends/laravel/database, reference/environment-variables, security/secrets, security/rate-limiting]
+related: [backends/laravel/overview, backends/laravel/security, backends/laravel/database, reference/environment-variables, security/transport/secrets, security/protection/rate-limiting]
 ---
 A Laravel service gets its PSO settings from **environment variables only**. There is no `pso.*` file to edit: `pso/laravel` reads the same neutral variables as the ASP.NET Core, FastAPI and Django kits, so the infrastructure engine, Docker Compose and the deployment tooling configure every runtime the same way. Laravel's own `config/*.php` files keep doing what they always do (database connection, cache store, application name), and the generated ones read the PSO variables too.
 
@@ -41,7 +41,7 @@ The **prefix** is applied by the service itself through Laravel's `apiPrefix` (s
 | `PSO_RATE_LIMIT_TRUSTED_PROXIES` | empty | proxies whose `X-Forwarded-For` is believed; otherwise the socket address counts |
 | `PSO_RATE_LIMIT_STORE` / `PSO_METRICS_STORE` | the default cache store | the Laravel cache store that holds the buckets and the request metrics |
 
-A rejected request gets `429` with `Retry-After` and `RateLimit-Limit`. `/health/live`, `/health/ready` and `/metrics` are never limited. PHP runs each request in a short-lived worker, so the buckets cannot live in memory. They are kept in a Laravel cache store that every worker shares. The template's default is Laravel's `database` store, created by the generated `create_cache_table` migration. Point `PSO_RATE_LIMIT_STORE` at a `redis` store when several instances must share one limit ([local or distributed rate limit?](/decisions/local-or-distributed-rate-limit)).
+A rejected request gets `429` with `Retry-After` and `RateLimit-Limit`. `/health/live`, `/health/ready` and `/metrics` are never limited. PHP runs each request in a short-lived worker, so the buckets cannot live in memory. They are kept in a Laravel cache store that every worker shares. The template's default is Laravel's `database` store, created by the generated `create_cache_table` migration. Point `PSO_RATE_LIMIT_STORE` at a `redis` store when several instances must share one limit ([local or distributed rate limit?](/concepts/choices/local-or-distributed-rate-limit)).
 
 **Uploads.** Laravel reads `multipart/form-data` natively, and the kit adds no upload switch of its own. The body limit above applies when the client sends a `Content-Length`. Beyond that, PHP's own `post_max_size` and `upload_max_filesize` apply: a body over `post_max_size` becomes a `413` problem. The generated image does not change those `php.ini` values, so raise them in your own image layer if you accept large files.
 
@@ -52,13 +52,13 @@ A rejected request gets `429` with `Retry-After` and `RateLimit-Limit`. `/health
 | `LOG_CHANNEL` | Laravel's default | set it to `pso` for the PSO channel: JSON lines on stderr, redacted, with service, correlation id and trace context. The image sets it |
 | `PSO_LOG_LEVEL` | `info` | level of the `pso` channel |
 | `PSO_LOG_FORMAT` | `json` | `json` or `text` |
-| `PSO_OTEL_TRACES`, `PSO_OTEL_LOGS`, `OTEL_EXPORTER_OTLP_ENDPOINT` | off | OTLP export of traces and logs ([observability](/devops/observability)) |
+| `PSO_OTEL_TRACES`, `PSO_OTEL_LOGS`, `OTEL_EXPORTER_OTLP_ENDPOINT` | off | OTLP export of traces and logs ([observability](/operations/observability/observability)) |
 
 Every request except the probes writes one access-log line (`method`, `path`, `status`, `durationMs`). Under `pso dev` without `LOG_CHANNEL=pso`, Laravel writes to `storage/logs/laravel.log` instead of the terminal, so set it in the development values below.
 
 ## Secrets
 
-`PSO_SECRET_FILES=PSO_DB_PASSWORD,REDIS_URL` makes the kit read `/run/secrets/<NAME>` for each listed name that is not already set. This is how the generated containers receive passwords: as mounted files, never as a value in the image or the compose file. Laravel's configuration files are read before any service provider runs, so they use the helper `Pso\Settings\Secrets::value()`, as the generated `config/database.php` does for the password ([database](/backends/laravel/database)). An unreadable listed file stops the start. See [secrets](/security/secrets).
+`PSO_SECRET_FILES=PSO_DB_PASSWORD,REDIS_URL` makes the kit read `/run/secrets/<NAME>` for each listed name that is not already set. This is how the generated containers receive passwords: as mounted files, never as a value in the image or the compose file. Laravel's configuration files are read before any service provider runs, so they use the helper `Pso\Settings\Secrets::value()`, as the generated `config/database.php` does for the password ([database](/backends/laravel/database)). An unreadable listed file stops the start. See [secrets](/security/transport/secrets).
 
 ## Development and production
 

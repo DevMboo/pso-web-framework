@@ -7,7 +7,7 @@ related: [ai-context/builder, ai-context/assistant-files, ai-context/accuracy-an
 ---
 **PSO AI Context** is a set of generated instructions that tell an AI coding assistant how PSO works: the architecture, directory conventions, the module and route contracts, decorator semantics, the CLI commands that really exist, the security model and the rules for generating code.
 
-PSO Web Framework is free and open-source software under the Apache License 2.0. For the current `0.3.0-rc.1` distribution the official structures are **mandatory for all new code**: the modular TypeScript orchestrator (`src/.app/`, `src/modules/`, `src/shared/`) and the layered Java service (`application/`, `infrastructure/`, `shared/`; never `providers`, `modules` or `.app` in Java). Only an existing 0.1 project keeps its own layout, and the two are never mixed in one project. New projects include the functional Product CRUD by default; `--template empty` omits it. The [structure migration guide](/architecture/structure-migration) explains how to inspect an older project without moving its files.
+PSO Web Framework is free and open-source software under the Apache License 2.0. For the current `0.3.0-rc.1` distribution the official structures are **mandatory for all new code**: the modular TypeScript orchestrator (`src/.app/`, `src/modules/`, `src/shared/`) and the layered Java service (`application/`, `infrastructure/`, `shared/`; never `providers`, `modules` or `.app` in Java). Only an existing 0.1 project keeps its own layout, and the two are never mixed in one project. New projects include the functional Product CRUD by default; `--template empty` omits it. The [structure migration guide](/concepts/structure/structure-migration) explains how to inspect an older project without moving its files.
 
 ## Why it exists
 
@@ -45,7 +45,7 @@ Check each tool's documentation for how it loads these files; PSO only generates
 
 ## What it does for code generation
 
-It makes the assistant prefer `pso make:*` generators, declare routes in `ROUTES.pso.ts`, keep guards and scopes, run `pso validate` and `pso security:check`, and refuse the shortcuts that would weaken security. It also distinguishes implemented Dispatch from unsupported features such as a TypeScript transactional outbox and delayed redelivery, so it does not invent an API. The [tutorials](/tutorials/first-application) and [integration decision guide](/reference/choosing-an-approach) give the assistant and developer concrete patterns to review together.
+It makes the assistant prefer `pso make:*` generators, declare routes in `ROUTES.pso.ts`, keep guards and scopes, run `pso validate` and `pso security:check`, and refuse the shortcuts that would weaken security. It also distinguishes implemented Dispatch from unsupported features such as a TypeScript transactional outbox and delayed redelivery, so it does not invent an API. The [tutorials](/tutorials/first-application) and [integration decision guide](/concepts/choices/choosing-an-approach) give the assistant and developer concrete patterns to review together.
 
 The documentation portal can show its examples in the backend and frontend a reader chooses. The AI context files do not depend on that choice: they contain every technology variant of every example, labelled with its runtime or framework, so an assistant generates code for the runtime the project actually uses (`pso.workspace.json` records it).
 

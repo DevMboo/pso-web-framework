@@ -61,7 +61,7 @@ Verified: a decorated `@Delete` that is absent from the registry answers `404` w
 | `PSO_MODULE_006` / `007` | a provider dependency cannot be resolved / a cycle | add the provider or import the module; break the cycle |
 | `PSO_ROUTE_004` / `005` | the declared method or path does not match the decorators | make them agree (the message shows both) |
 | `PSO_ROUTE_007` | no security policy, or both public and guarded | give the route exactly one |
-| `PSO_DTO_INVALID` / `PSO_DTO_VALIDATOR_UNREGISTERED` | a DTO is undecorated or a validator is not a provider | see [DTO validation](/orchestrator/dto-validation) |
+| `PSO_DTO_INVALID` / `PSO_DTO_VALIDATOR_UNREGISTERED` | a DTO is undecorated or a validator is not a provider | see [DTO validation](/orchestrator/requests/dto-validation) |
 
 - **Prevent.** Run `pso validate` in CI; it is fast and needs no dependencies.
 
@@ -86,7 +86,7 @@ Verified: a decorated `@Delete` that is absent from the registry answers `404` w
 ## Docker or Maven cannot build
 
 - `docker:build` says the daemon is not running: start Docker Desktop. Nothing was built.
-- Maven cannot resolve `com.pso` artifacts: run `pso java:install` for local development. Container builds need those artifacts in a repository the build can reach ([Docker](/devops/docker)).
+- Maven cannot resolve `com.pso` artifacts: run `pso java:install` for local development. Container builds need those artifacts in a repository the build can reach ([Docker](/operations/containers/docker)).
 - Cannot find module `@pso/http` after moving the repository: generated projects reference the checkout by absolute path; fix the `file:` paths in `package.json` and run `npm install`.
 
 All diagnostic codes are listed in the [diagnostics reference](/reference/diagnostics). The [local debugging tutorial](/tutorials/local-debugging) walks through the checks in the order that narrows a failure fastest.

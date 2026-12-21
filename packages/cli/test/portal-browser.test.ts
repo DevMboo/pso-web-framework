@@ -82,7 +82,7 @@ test("search: opens by shortcut, finds commands, decorators, error codes and con
     await page.keyboard.press("Enter");
     await page.waitForURL(/cli\/make-route\.html/);
 
-    for (const [q, url] of [["PSO_ROUTE_004", /reference\/diagnostics\.html#pso-route-004/], ["RestController", /reference\/decorators\.html#restcontroller/], ["security.jwt.issuer", /reference\/config\.html#security-jwt-issuer/], ["deny by default", /decisions\/why-deny-by-default\.html|concepts\/security-by-default\.html|security\/secure-routing\.html/]] as Array<[string, RegExp]>) {
+    for (const [q, url] of [["PSO_ROUTE_004", /reference\/diagnostics\.html#pso-route-004/], ["RestController", /reference\/decorators\.html#restcontroller/], ["security.jwt.issuer", /reference\/config\.html#security-jwt-issuer/], ["deny by default", /concepts\/why\/why-deny-by-default\.html|concepts\/security-by-default\.html|security\/secure-routing\.html/]] as Array<[string, RegExp]>) {
       await page.keyboard.press("/");
       await page.waitForSelector(".search-dialog.is-open");
       await page.fill(".search-input", q);
@@ -117,7 +117,7 @@ test("code blocks: copy buttons copy the exact code, are keyboard reachable and 
 });
 
 test("responsive: no horizontal overflow on desktop, tablet and mobile; mobile navigation works", { skip, timeout: 240_000 }, async () => {
-  const pages = ["index.html", "getting-started/first-endpoint.html", "orchestrator/routes.html", "cli/make-route.html", "ai-context/builder.html", "reference/diagnostics.html", "security/attack-prevention.html", "dispatch/overview.html"];
+  const pages = ["index.html", "getting-started/first-endpoint.html", "orchestrator/routes.html", "cli/make-route.html", "ai-context/builder.html", "reference/diagnostics.html", "security/protection/attack-prevention.html", "dispatch/overview.html"];
   for (const vp of [{ width: 1440, height: 900 }, { width: 768, height: 1024 }, { width: 390, height: 844 }, { width: 320, height: 640 }]) {
     for (const p of pages) {
       const { page, ctx, errors } = await open(p, vp);
@@ -135,8 +135,8 @@ test("responsive: no horizontal overflow on desktop, tablet and mobile; mobile n
     await page.click(".menu-btn");
     assert.equal(await page.getAttribute(".menu-btn", "aria-expanded"), "true");
     assert.equal(await page.isVisible("#sidebar"), true);
-    await page.click('#sidebar a:has-text("Guards")');
-    await page.waitForURL(/orchestrator\/guards\.html/);
+    await page.click('#sidebar a:text-is("Controllers")');
+    await page.waitForURL(/orchestrator\/controllers\.html/);
     await page.click(".menu-btn");
     await page.keyboard.press("Escape");
     assert.equal(await page.getAttribute(".menu-btn", "aria-expanded"), "false");
@@ -144,7 +144,7 @@ test("responsive: no horizontal overflow on desktop, tablet and mobile; mobile n
 });
 
 test("code blocks: no block scrolls sideways on the pages with the widest code, at desktop and mobile widths", { skip, timeout: 240_000 }, async () => {
-  const pages = ["architecture/manual-crud-0-1.html", "orchestrator/channels.html", "testing/frontend.html", "dispatch/outbox.html", "cloud/kubernetes.html", "getting-started/first-endpoint.html", "tutorials/crud-api.html"];
+  const pages = ["concepts/structure/manual-crud-0-1.html", "orchestrator/connections/channels.html", "testing/frontend.html", "dispatch/operate/outbox.html", "operations/servers/kubernetes.html", "getting-started/first-endpoint.html", "tutorials/crud-api.html"];
   for (const vp of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     for (const p of pages) {
       const { page, ctx } = await open(p, vp);
@@ -201,7 +201,7 @@ test("navigation: collapsible sections persist, active heading is tracked in the
   try {
     const sec = page.locator('details.nav-section[data-section="security"]');
     assert.equal(await sec.evaluate((d: HTMLDetailsElement) => d.open), false);
-    await sec.locator("summary").click();
+    await sec.locator(":scope > summary").click();
     assert.equal(await sec.evaluate((d: HTMLDetailsElement) => d.open), true);
     await page.reload();
     assert.equal(await page.locator('details.nav-section[data-section="security"]').evaluate((d: HTMLDetailsElement) => d.open), true, "state persisted");
@@ -327,7 +327,7 @@ test("version warning appears only when the installed CLI version differs", { sk
 });
 
 test("accessibility: axe finds no serious or critical violations in either theme (contrast, names, roles, landmarks)", { skip, timeout: 420_000 }, async () => {
-  const pages = ["index.html", "getting-started/first-endpoint.html", "orchestrator/routes.html", "cli/make-route.html", "ai-context/builder.html", "security/tls-and-mtls.html", "reference/diagnostics.html", "dispatch/overview.html", "decisions/why-routes-pso-mandatory.html"];
+  const pages = ["index.html", "getting-started/first-endpoint.html", "orchestrator/routes.html", "cli/make-route.html", "ai-context/builder.html", "security/transport/tls-and-mtls.html", "reference/diagnostics.html", "dispatch/overview.html", "concepts/why/why-routes-pso-mandatory.html"];
   const report: string[] = [];
   for (const theme of ["dark", "light"] as const) {
     for (const p of pages) {

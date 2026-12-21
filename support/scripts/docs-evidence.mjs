@@ -39,23 +39,23 @@ const norm = (l) => l.replace(/\r/g, "").replace(/\d{4}-\d\d-\d\d[ T][\d:.]+(Z|-
 
 // pages whose Verified blocks are asserted by a committed test, or are taken from committed transcripts of real runs made for them
 const PAGE_EVIDENCE = {
-  "architecture/structure-migration": [["test", "packages/cli/test/docs-architecture.test.ts"]],
-  "architecture/reference-crud": [["transcript", "support/docs/implementation/evidence/v020/crud-http-examples.json"]],
+  "concepts/structure/structure-migration": [["test", "packages/cli/test/docs-architecture.test.ts"]],
+  "concepts/structure/reference-crud": [["transcript", "support/docs/implementation/evidence/v020/crud-http-examples.json"]],
   "tutorials/first-application": [["test", "packages/cli/test/docs-architecture.test.ts"]],
   "tutorials/authentication": [["transcript", "support/docs/implementation/evidence/v020/crud-http-examples.json"]],
   "reference/diagnostics-catalog": [["test", "packages/cli/test/docs-diagnostics.test.ts"], ["transcript", "support/docs/implementation/evidence/diagnostics-lab.txt"]],
-  "decisions/why-no-code-execution-in-discovery": [["test", "packages/cli/test/docs-diagnostics.test.ts"]],
+  "concepts/why/why-no-code-execution-in-discovery": [["test", "packages/cli/test/docs-diagnostics.test.ts"]],
   "concepts/deterministic-manifests": [["test", "packages/cli/test/docs-discovery.test.ts"]],
   "concepts/structural-discovery": [["test", "packages/cli/test/docs-discovery.test.ts"]],
-  "microservices/service-contracts": [["test", "packages/cli/test/docs-contracts.test.ts"]],
+  "backends/service-contracts": [["test", "packages/cli/test/docs-contracts.test.ts"]],
   "backends/spring/lombok": [["test", "packages/cli/test/docs-contracts.test.ts"]],
   "concepts/path-structure-working": [["test", "packages/cli/test/docs-cli-output.test.ts"]],
   "concepts/configuration": [["test", "packages/cli/test/docs-cli-output.test.ts"]],
   "concepts/declarative-architecture": [["test", "packages/cli/test/docs-cli-output.test.ts"]],
   "tutorials/event-driven": [["test", "packages/cli/test/docs-event-driven.test.ts"], ["transcript", "support/docs/implementation/evidence/event-driven-transcript.txt"]],
   "reference/startup-failures": [["test", "packages/cli/test/docs-startup.test.ts"]],
-  "dispatch/diagnostics": [["test", "packages/cli/test/docs-dispatch.test.ts"], ["transcript", "support/docs/implementation/evidence/dispatch-lab.txt"]],
-  "architecture/manual-crud-0-1": [["transcript", "support/docs/implementation/evidence/crud-transcript.txt"], ["transcript", "support/docs/implementation/evidence/crud-extensions-gateway-transcript.txt"], ["transcript", "support/docs/implementation/evidence/crud-extensions-maven-transcript.txt"], ["transcript", "support/docs/implementation/evidence/crud-outage-maven-transcript.txt"], ["transcript", "support/docs/implementation/evidence/crud-catalog-startup.log"], ["transcript", "support/docs/implementation/evidence/crud-401-gateway.log"], ["test", "packages/cli/test/spring-crud-example.test.ts"], ["test", "packages/cli/test/spring-crud-extensions.test.ts"], ["test", "packages/cli/test/docs-quality.test.ts"]],
+  "dispatch/operate/diagnostics": [["test", "packages/cli/test/docs-dispatch.test.ts"], ["transcript", "support/docs/implementation/evidence/dispatch-lab.txt"]],
+  "concepts/structure/manual-crud-0-1": [["transcript", "support/docs/implementation/evidence/crud-transcript.txt"], ["transcript", "support/docs/implementation/evidence/crud-extensions-gateway-transcript.txt"], ["transcript", "support/docs/implementation/evidence/crud-extensions-maven-transcript.txt"], ["transcript", "support/docs/implementation/evidence/crud-outage-maven-transcript.txt"], ["transcript", "support/docs/implementation/evidence/crud-catalog-startup.log"], ["transcript", "support/docs/implementation/evidence/crud-401-gateway.log"], ["test", "packages/cli/test/spring-crud-example.test.ts"], ["test", "packages/cli/test/spring-crud-extensions.test.ts"], ["test", "packages/cli/test/docs-quality.test.ts"]],
 };
 
 function replayCorpus() {

@@ -3,15 +3,15 @@ title: Laravel services
 description: What PSO gives a Laravel 13 service, the files `pso create service --runtime laravel` writes, where your code goes and how the service runs in development and in containers.
 order: 1
 keywords: [laravel, php, pso/laravel, composer, artisan, frankenphp, eloquent, service, runtime]
-related: [backends/laravel/configuration, backends/laravel/database, backends/laravel/security, backends/laravel/http-client, backends/laravel/dispatch, backends/laravel/testing, microservices/runtimes]
-prerequisites: [microservices/runtimes]
+related: [backends/laravel/configuration, backends/laravel/database, backends/laravel/security, backends/laravel/http-client, backends/laravel/dispatch, backends/laravel/testing, backends/runtimes]
+prerequisites: [backends/runtimes]
 ---
 > [!STATUS]
 > **Distribution:** `pso/laravel` and `pso/testing` are not on Packagist. They ship with the CLI's development kit and are copied into each service's `.pso/vendor/composer` folder, which Composer reads as an artifact repository.
 
 A Laravel service in a PSO workspace is an ordinary Laravel 13 application on PHP 8.4. You write controllers, Form Requests, API Resources, Eloquent models and migrations as any Laravel developer would. PSO adds one Composer package, `pso/laravel`, that gives the service the behaviour every PSO runtime shares: deny-by-default JWT validation, RFC 9457 problems, the service prefix, rate limiting, health probes, metrics, redacted JSON logs, calls to other services by name, and PSO Dispatch.
 
-The point of the package is that the gateway, the other services and the operators can treat a Laravel service exactly like a Spring Boot or ASP.NET Core one, while its code stays idiomatic Laravel. The shared contracts are described on [Backend runtimes](/microservices/runtimes); this group explains how the Laravel kit implements them.
+The point of the package is that the gateway, the other services and the operators can treat a Laravel service exactly like a Spring Boot or ASP.NET Core one, while its code stays idiomatic Laravel. The shared contracts are described on [Backend runtimes](/backends/runtimes); this group explains how the Laravel kit implements them.
 
 ## The kit
 
@@ -149,14 +149,14 @@ pso docker:build --service billing   # the production image
 
 ## How it fits the workspace
 
-The orchestrator forwards a request for `/billing/...` to the service without touching the path. The Laravel service applies the prefix itself and checks the bearer token again; it never trusts the gateway's decision ([why the service validates again](/decisions/gateway-or-service-validation)). The probes `/health/live` and `/health/ready` and the `/metrics` endpoint sit outside the prefix and need no token, so the orchestrator, Docker and Studio can watch the service the same way they watch every other runtime.
+The orchestrator forwards a request for `/billing/...` to the service without touching the path. The Laravel service applies the prefix itself and checks the bearer token again; it never trusts the gateway's decision ([why the service validates again](/concepts/choices/gateway-or-service-validation)). The probes `/health/live` and `/health/ready` and the `/metrics` endpoint sit outside the prefix and need no token, so the orchestrator, Docker and Studio can watch the service the same way they watch every other runtime.
 
 ## Limits and common mistakes
 
 - **No `pso.infra.json`, no database.** Without an infrastructure contract, `pso dev` gives the service `PORT`, `HOST`, its name and prefix from the workspace and the development identity, but no `PSO_DB_*`; it says so when the service starts. Run `pso infra:init` and `pso infra:apply` and start with `--with-dependencies`, or set the variables in `services/billing/.env` ([configuration](/backends/laravel/configuration#development-values)).
 - **`artisan serve` in a container.** It is a single-process development server without TLS. Images use `pso:serve`.
 - **Business logic in controllers.** Keep controllers thin and put rules in `app/Services`, as the reference CRUD does. Tests of the rules then need no HTTP.
-- Other PHP frameworks (Symfony, Slim) are not generated. See [what is not supported](/microservices/runtimes#limits-and-what-is-not-supported).
+- Other PHP frameworks (Symfony, Slim) are not generated. See [what is not supported](/backends/runtimes#limits-and-what-is-not-supported).
 
 ## Next steps
 

@@ -4,10 +4,10 @@ description: YAML-driven JWT validation, authorization rules, CORS and security 
 order: 30
 status: implemented
 keywords: [spring security, jwt, jwks, cors, rules, pso.security, resource server, headers, preauthorize]
-related: [backends/spring/configuration, security/authentication, security/authorization, microservices/security-integration]
+related: [backends/spring/configuration, security/authentication, security/authorization, backends/security-integration]
 ---
 > [!STATUS]
-> Revocation lists and token introspection are configured under `pso.security.jwt.*` (see [Revocation and introspection](#revocation-and-introspection)). Token exchange and client credentials are listed on [Service identity](/security/service-identity).
+> Revocation lists and token introspection are configured under `pso.security.jwt.*` (see [Revocation and introspection](#revocation-and-introspection)). Token exchange and client credentials are listed on [Service identity](/security/transport/service-identity).
 
 `pso-security-spring-boot-starter` configures Spring Security from `pso.security.*`. It uses Spring Security and Nimbus for all token handling: **no custom cryptography**.
 
@@ -128,7 +128,7 @@ HTTP/1.1 401   WWW-Authenticate: Bearer   X-Correlation-ID: bfb268c4-8017-4269-b
 | Symptom | Cause and fix |
 |---|---|
 | a browser call fails with a CORS error | CORS is off by default: enable it with explicit origins (`PSO_CORS_ENABLED`, `PSO_CORS_ORIGINS`); never `*` |
-| `401` from a valid token | issuer/audience/algorithm mismatch ([security integration](/microservices/security-integration)) |
+| `401` from a valid token | issuer/audience/algorithm mismatch ([security integration](/backends/security-integration)) |
 | `403` | the scope is not in the token |
 
 ## Common mistakes
@@ -139,5 +139,5 @@ HTTP/1.1 401   WWW-Authenticate: Bearer   X-Correlation-ID: bfb268c4-8017-4269-b
 
 ## Next steps
 
-- [Security integration](/microservices/security-integration)
+- [Security integration](/backends/security-integration)
 - [Authentication](/security/authentication)

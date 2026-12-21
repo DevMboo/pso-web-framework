@@ -48,7 +48,7 @@ try {
   await capture(new URL("getting-started/quick-start.html", portal.url.endsWith("/") ? portal.url : `${portal.url}/`).href, "quick-start-commands.png", "figure.k-command");
   await capture(new URL("tutorials/crud-api.html", portal.url.endsWith("/") ? portal.url : `${portal.url}/`).href, "crud-created-response.png", "figure.k-http-response:has-text('201 Created')");
   await capture(new URL("cli/workflow.html", portal.url.endsWith("/") ? portal.url : `${portal.url}/`).href, "cli-workflow-output.png", "figure.k-output:has-text('pso routes:inspect')");
-  await capture(new URL("devops/logging.html", portal.url.endsWith("/") ? portal.url : `${portal.url}/`).href, "log-severity.png", "figure.k-output:has-text('separate startup attempt')");
+  await capture(new URL("operations/observability/logging.html", portal.url.endsWith("/") ? portal.url : `${portal.url}/`).href, "log-severity.png", "figure.k-output:has-text('separate startup attempt')");
 
   await command(scratch, "create", "workspace", "demo");
   const workspace = join(scratch, "demo");

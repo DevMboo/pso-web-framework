@@ -3,7 +3,7 @@ title: Laravel database and migrations
 description: The PostgreSQL connection a Laravel service gets from PSO_DB_*, its migrations, the development database and what the generated products CRUD does.
 order: 3
 keywords: [laravel, eloquent, postgresql, migrations, PSO_DB_HOST, database, crud, products, optimistic concurrency, sqlite]
-related: [backends/laravel/overview, backends/laravel/configuration, backends/laravel/testing, backends/laravel/dispatch, microservices/runtimes]
+related: [backends/laravel/overview, backends/laravel/configuration, backends/laravel/testing, backends/laravel/dispatch, backends/runtimes]
 ---
 A Laravel service created with the default CRUD template owns one PostgreSQL database. It reaches it through Laravel's own `pgsql` connection, writes with Eloquent and evolves the schema with Laravel migrations. PSO's part is small and deliberate: it decides **where the connection settings come from** (the `PSO_DB_*` variables the infrastructure provides), reads the password from a mounted secret, ships the `pso_outbox` table for the transactional outbox and reports the database in the readiness probe.
 
@@ -156,4 +156,4 @@ The design choices are worth keeping when you add your own resources:
 | `/health/ready` is `503` with `database` `DOWN` | PostgreSQL is not running or `PSO_DB_*` points elsewhere; start it with `--with-dependencies` |
 | `relation "products" does not exist` (a `500` problem) | migrations were not run in development: `php artisan migrate` |
 | a migration was edited and nothing changed | applied migrations never run again; add a new one |
-| `PSO_DB_PASSWORD` in a compose file | secrets belong in mounted files (`PSO_SECRET_FILES`); see [secrets](/security/secrets) |
+| `PSO_DB_PASSWORD` in a compose file | secrets belong in mounted files (`PSO_SECRET_FILES`); see [secrets](/security/transport/secrets) |

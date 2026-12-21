@@ -3,7 +3,7 @@ title: Spring Boot integration
 description: How PSO generates and manages Spring Boot services, which starters each generated service includes, and what stays plain Spring.
 order: 2
 keywords: [spring boot, java, template, mvnw, starter, lombok, observability]
-related: [backends/spring/overview, backends/spring/project-structure, microservices/security-integration, devops/logging]
+related: [backends/spring/overview, backends/spring/project-structure, backends/security-integration, operations/observability/logging]
 ---
 PSO generates standard Spring Boot 3.5 services (Java 21 target) and keeps them plain Spring: no custom container, and a developer who knows Spring Boot can read the result. Common infrastructure comes from the first-party [PSO starters](/backends/spring/overview) instead of copied classes.
 
@@ -18,7 +18,7 @@ PSO generates standard Spring Boot 3.5 services (Java 21 target) and keeps them 
 | Profiles | `local`, `dev`, `test`, `staging`, `prod`, `h2` ([configuration](/backends/spring/configuration)) |
 | Database and dispatch | present but **off**: `pso.database.provider: none`, `pso.dispatch.enabled: false` |
 
-Optional starters you add on demand: the persistence starter (`pso database:enable`), a Dispatch provider (`pso dispatch:install`), the Redis-backed rate limiter and the OpenTelemetry observability starter (`pso-observability-starter`, off unless an OTLP endpoint is configured; see [observability](/devops/observability)).
+Optional starters you add on demand: the persistence starter (`pso database:enable`), a Dispatch provider (`pso dispatch:install`), the Redis-backed rate limiter and the OpenTelemetry observability starter (`pso-observability-starter`, off unless an OTLP endpoint is configured; see [observability](/operations/observability/observability)).
 
 PSO adds three things around Spring: the **workspace declaration** (port, prefix, dependencies, health path), the **generators** (`make:resource`, `make:controller`, `make:migration`, `database:enable`, ...) and **validation** (`pso validate`, `pso security:validate`).
 
@@ -49,7 +49,7 @@ or from the workspace: `pso test --service catalog`, `pso build --service catalo
 | to start with a database | `pso create service orders --db postgres` |
 | a different port | `pso create service orders --port 8090` |
 | to run it | `./mvnw spring-boot:run -Dspring-boot.run.profiles=local` ([First microservice](/getting-started/first-microservice)) |
-| structured JSON logs | the `prod`/`staging` profiles ([Logging](/devops/logging)) |
+| structured JSON logs | the `prod`/`staging` profiles ([Logging](/operations/observability/logging)) |
 
 ## Common mistakes
 
@@ -61,4 +61,4 @@ or from the workspace: `pso test --service catalog`, `pso build --service catalo
 
 - [Spring Boot starters](/backends/spring/overview)
 - [Project structure](/backends/spring/project-structure)
-- [Security integration](/microservices/security-integration)
+- [Security integration](/backends/security-integration)

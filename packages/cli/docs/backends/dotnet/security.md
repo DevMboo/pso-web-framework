@@ -3,9 +3,9 @@ title: ASP.NET Core security
 description: How the PSO kit secures an ASP.NET Core service - JWT validation, deny-by-default authorization with scopes and roles, CORS, security headers, RFC 9457 problems and TLS with optional mutual TLS.
 order: 4
 keywords: [jwt, jwks, RequireScopes, scopes, roles, AllowAnonymous, cors, problem details, PsoProblemException, mtls, PSO_JWT_ISSUER, PSO_TLS_CERT_FILE]
-related: [backends/dotnet/configuration, microservices/security-integration, security/authentication, security/authorization, security/service-identity, reference/error-standard]
+related: [backends/dotnet/configuration, backends/security-integration, security/authentication, security/authorization, security/transport/service-identity, reference/error-standard]
 ---
-`builder.AddPso()` configures ASP.NET Core's own JWT bearer authentication and authorization with the PSO rules. Signature and token handling are done by `Microsoft.IdentityModel`; the kit adds the rules, and no custom cryptography is involved. The service checks every token itself, even when the orchestrator already did. A request that reaches the service by another route is held to the same rules ([security integration](/microservices/security-integration)).
+`builder.AddPso()` configures ASP.NET Core's own JWT bearer authentication and authorization with the PSO rules. Signature and token handling are done by `Microsoft.IdentityModel`; the kit adds the rules, and no custom cryptography is involved. The service checks every token itself, even when the orchestrator already did. A request that reaches the service by another route is held to the same rules ([security integration](/backends/security-integration)).
 
 ## JWT validation
 
@@ -146,7 +146,7 @@ Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-r
 | `PSO_TLS_CLIENT_CA_FILE` | the authority whose client certificates are accepted (chain built against it only, `clientAuth` usage required) |
 | `PSO_TLS_CLIENT_AUTH` | `require`: a connection without a valid client certificate is refused; otherwise a certificate is requested but optional |
 
-In containers, the infrastructure engine mounts the service's certificate and sets these variables ([TLS and mTLS](/security/tls-and-mtls)). Mutual TLS proves *which workload* is connecting. It doesn't authorize a request: the kit has no certificate-to-identity mapping, so every endpoint still needs its token. For calls this service makes, and for the service credentials it can present, see the [HTTP client](/backends/dotnet/http-client) and [service identity](/security/service-identity).
+In containers, the infrastructure engine mounts the service's certificate and sets these variables ([TLS and mTLS](/security/transport/tls-and-mtls)). Mutual TLS proves *which workload* is connecting. It doesn't authorize a request: the kit has no certificate-to-identity mapping, so every endpoint still needs its token. For calls this service makes, and for the service credentials it can present, see the [HTTP client](/backends/dotnet/http-client) and [service identity](/security/transport/service-identity).
 
 ## Common mistakes
 

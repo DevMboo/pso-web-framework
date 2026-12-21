@@ -3,7 +3,7 @@ title: Deterministic manifests
 description: Reproducible resource manifests with a content digest - what is in them, why they are stable, and how to use them in CI and releases.
 order: 5
 keywords: [manifest, digest, sha256, reproducible, validate --write-manifest]
-related: [concepts/structural-discovery, devops/ci-cd, devops/build-and-deploy]
+related: [concepts/structural-discovery, operations/ci/ci-cd, operations/containers/build-and-deploy]
 ---
 `pso validate --write-manifest` writes `.pso/manifest.json` for every project. It is the machine-readable answer to "what resources does this project contain?".
 
@@ -51,7 +51,7 @@ Run the command twice with nothing changed in between: the two files have the sa
 ## What it is not
 
 - It does not include file *contents*: two projects with the same structure and different code have the same digest. Use the artifact checksums (`pso build`) for content identity.
-- It is not a security signature. Signing belongs to [signed packages](/devops/distribution-and-installation).
+- It is not a security signature. Signing belongs to [signed packages](/operations/releases/distribution-and-installation).
 
 ## Common mistakes
 
@@ -61,4 +61,4 @@ Run the command twice with nothing changed in between: the two files have the sa
 ## Next steps
 
 - [Structural discovery](/concepts/structural-discovery)
-- [CI/CD](/devops/ci-cd)
+- [CI/CD](/operations/ci/ci-cd)

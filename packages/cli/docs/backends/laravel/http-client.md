@@ -3,11 +3,11 @@ title: Laravel HTTP client
 description: Calling other services from Laravel with Pso\Laravel\ServiceClient and typed clients from pso make:client, declaring upstreams with PSO_UPSTREAM_<NAME>, retries, the circuit breaker, service credentials and the problems a failed call becomes.
 order: 5
 keywords: [laravel, ServiceClient, make:client, PSO_UPSTREAM, upstream, retries, circuit breaker, client credentials, token exchange, mtls]
-related: [backends/laravel/security, backends/laravel/configuration, microservices/service-to-service, microservices/service-contracts, security/service-identity, decisions/http-or-dispatch]
+related: [backends/laravel/security, backends/laravel/configuration, backends/service-to-service, backends/service-contracts, security/transport/service-identity, concepts/choices/http-or-dispatch]
 ---
 When a Laravel service needs another service's answer, it calls it **by name** through `Pso\Laravel\ServiceClient`, never through a URL written in the code. The client sits on Laravel's HTTP client (Guzzle) and adds what every PSO runtime applies to service-to-service calls: only declared destinations, TLS verified against the workspace authority, optional mutual TLS, no redirects, bounded time and size, correlation id and trace context propagated, bounded retries and an opt-in circuit breaker. A failure becomes an exception whose kind is a PSO problem, so letting it propagate answers the caller correctly.
 
-Ask first whether the call should be an event instead ([HTTP or Dispatch?](/decisions/http-or-dispatch)). A synchronous call couples your availability to the other service's.
+Ask first whether the call should be an event instead ([HTTP or Dispatch?](/concepts/choices/http-or-dispatch)). A synchronous call couples your availability to the other service's.
 
 ## Declare the upstream
 
@@ -80,7 +80,7 @@ The path must start with `/` and may not be a URL: anything else is refused befo
 
 ## Typed clients from a contract
 
-When the other service publishes a [service contract](/microservices/service-contracts) (`*.contract.json` in a Node orchestrator or a Spring Boot service), `pso make:client` generates a typed client on top of `ServiceClient`:
+When the other service publishes a [service contract](/backends/service-contracts) (`*.contract.json` in a Node orchestrator or a Spring Boot service), `pso make:client` generates a typed client on top of `ServiceClient`:
 
 ```bash
 pso make:client catalog --service billing
@@ -130,7 +130,7 @@ Inject `CatalogClient` where you need it: `$this->catalog->productsGet($id)->pri
 | `_CIRCUIT_BREAKER` | `false` | opt in to the breaker |
 | `_CIRCUIT_FAILURE_THRESHOLD` / `_CIRCUIT_OPEN_MS` / `_CIRCUIT_HALF_OPEN_PROBES` | `5` / `30000` / `1` | when it opens, for how long, how many probes |
 
-GET, HEAD, OPTIONS, PUT and DELETE are retried after a connection failure, a timeout or a `502`/`503`/`504`. One attempt is bounded by 2 s to connect and 5 s in all, and the whole call by the attempts times 7 s. While the breaker is open, calls fail at once with `upstream_unavailable` and a `Retry-After`. The breaker's state lives in the PHP process: under several PHP workers, each worker has its own. The shared rules are on [service-to-service communication](/microservices/service-to-service#retries-and-circuit-breaker).
+GET, HEAD, OPTIONS, PUT and DELETE are retried after a connection failure, a timeout or a `502`/`503`/`504`. One attempt is bounded by 2 s to connect and 5 s in all, and the whole call by the attempts times 7 s. While the breaker is open, calls fail at once with `upstream_unavailable` and a `Retry-After`. The breaker's state lives in the PHP process: under several PHP workers, each worker has its own. The shared rules are on [service-to-service communication](/backends/service-to-service#retries-and-circuit-breaker).
 
 ## Service credentials
 
@@ -142,7 +142,7 @@ An upstream can receive this service's own token instead of none:
 | `_AUTH_SCOPE`, `_AUTH_AUDIENCE`, `_AUTH_RESOURCE` | what to ask the token endpoint for |
 | `PSO_OAUTH_TOKEN_URI`, `PSO_OAUTH_CLIENT_ID`, `PSO_OAUTH_CLIENT_SECRET` or `PSO_OAUTH_CLIENT_SECRET_FILE` | this service's OAuth client |
 
-With `client-credentials` the client sends the service token and refuses a `$bearer` from your code. With `token-exchange` it exchanges the caller's token, which is then required. Tokens are cached and refreshed before they expire. A service token is never sent in clear text to another host. See [service identity](/security/service-identity).
+With `client-credentials` the client sends the service token and refuses a `$bearer` from your code. With `token-exchange` it exchanges the caller's token, which is then required. Tokens are cached and refreshed before they expire. A service token is never sent in clear text to another host. See [service identity](/security/transport/service-identity).
 
 ## Errors
 

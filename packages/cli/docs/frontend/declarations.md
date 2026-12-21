@@ -4,7 +4,7 @@ description: The declarative contracts of the frontend ecosystem: what each fiel
 order: 3
 status: implemented
 keywords: [defineFEI, defineMEI, defineFrontendRoutes, defineMiddleware, declaration, validation, route ownership, scopes, ports]
-related: [frontend/overview, frontend/routing-and-middleware, frontend/releases, concepts/declarative-architecture]
+related: [frontend/overview, frontend/routing-and-middleware, frontend/ship/releases, concepts/declarative-architecture]
 ---
 > [!STATUS]
 > **Implemented and verified** (`contracts.test.ts`, `workspace-frontends.test.ts`, and the generated projects' own tests).

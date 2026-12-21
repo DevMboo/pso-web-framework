@@ -3,7 +3,7 @@ title: Declarative architecture
 description: Data files say what the system is; code says what it does - the five declarations, why they are restricted to literals, and the trade-off against a dynamic route table.
 order: 3
 keywords: [declarative, registry, data, literals, ROUTES.pso.ts, review]
-related: [orchestrator/routes, concepts/module-composition, decisions/why-routes-pso-mandatory, decisions/why-no-code-execution-in-discovery]
+related: [orchestrator/routes, concepts/module-composition, concepts/why/why-routes-pso-mandatory, concepts/why/why-no-code-execution-in-discovery]
 ---
 PSO prefers **declarations that can be read as data** to behavior discovered at runtime.
 
@@ -66,4 +66,4 @@ If your routes are genuinely data-driven (a plugin system adds endpoints at run 
 ## Next steps
 
 - [Routing](/orchestrator/routes)
-- [Why `ROUTES.pso.ts` is mandatory](/decisions/why-routes-pso-mandatory)
+- [Why `ROUTES.pso.ts` is mandatory](/concepts/why/why-routes-pso-mandatory)
