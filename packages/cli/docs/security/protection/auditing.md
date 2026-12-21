@@ -29,6 +29,8 @@ Exit code `1` on high or critical findings (`--strict` also fails on medium).
 | SEC009 | medium | `server.host` binds all interfaces |
 | SEC010 | high | hard-coded credential in service configuration |
 | SEC011 | high | route registry invalid (`PSO_ROUTE_*` / `PSO_MODULE_*`) |
+| SEC014 | high | a secret value (a variable named `*_PASSWORD`, `*_SECRET`, `*_TOKEN`, `*_API_KEY` and the like, or `user:password@` in a URL) in an environment file Git keeps, such as a service's `.env.development`. A `${NAME}` or `secret://` reference is not a secret |
+| SEC015 | low | an environment file Git keeps points a database or an identity provider (`PSO_DB_HOST`, `DB_URL`, `*_JWKS_URI`, `*_TOKEN_URI`) off the machine: whoever runs `pso dev` sends their credentials there. Loopback and single-label container names are not reported |
 
 ### Real findings, and what to do
 

@@ -132,6 +132,36 @@ test("check: spring authorization regressions and hard-coded credentials", async
   assert.ok(!r.out.includes("hunter2"));
 });
 
+test("check: environment files Git keeps carry no secret, and their connections stay on the machine (values never shown)", async () => {
+  const root = await ws();
+  // users/.gitignore (the Spring template) ignores .env: a secret there is where it belongs
+  writeFileSync(join(root, "users/.env"), "PSO_DB_PASSWORD=ignored-one\n");
+  writeFileSync(join(root, "users/.env.development"), [
+    "# PSO_DB_PASSWORD=commented-one",
+    "PSO_DB_PASSWORD=committed-one",
+    "STRIPE_API_KEY=sk-committed",
+    "PSO_OAUTH_CLIENT_SECRET=secret://oauth-client",
+    "DB_URL=postgres://app:in-url@db.local:5432/users",
+    "PSO_SECRET_FILES=PSO_DB_PASSWORD",
+    "PSO_TLS_KEY_FILE=/run/pso/tls/tls.key",
+    "PSO_DB_HOST=db.example.com",
+    "PSO_JWT_JWKS_URI=https://localhost:8443/jwks.json",
+    "PSO_OAUTH_TOKEN_URI=https://idp:8443/token",
+    "",
+  ].join("\n"));
+  const r = await pso(root, "security:check", "--json");
+  const env = (JSON.parse(r.out).findings as Array<{ id: string; severity: string; resource: string; message: string }>).filter((x) => x.id === "SEC014" || x.id === "SEC015");
+  assert.deepEqual(env.map((x) => `${x.id}:${x.severity}:${x.resource}:${x.message.split(" ")[0]}`).sort(), [
+    "SEC014:high:users/.env.development:DB_URL",
+    "SEC014:high:users/.env.development:PSO_DB_PASSWORD",
+    "SEC014:high:users/.env.development:STRIPE_API_KEY",
+    "SEC015:low:users/.env.development:PSO_DB_HOST",
+  ]);
+  assert.match(env.find((x) => x.id === "SEC015")!.message, /db\.example\.com/);
+  assert.equal(r.code, 1, "a committed secret fails the check");
+  for (const v of ["committed-one", "sk-committed", "in-url", "ignored-one", "commented-one"]) assert.ok(!r.out.includes(v) && !r.err.includes(v), `${v} printed`);
+});
+
 test("check: public state-changing route, jwt guard without configuration, wide bind, plaintext secret", async () => {
   const root = await ws();
   await pso(root, "make:resource", "hook", "--service", "users", "--method", "POST", "--route", "/hooks");

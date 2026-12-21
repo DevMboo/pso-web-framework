@@ -10,8 +10,9 @@ related: [concepts/configuration, security/protection/auditing, operations/obser
 | No secrets in configuration files | Secret-looking keys must be references (`${env:NAME}`, `${secret:NAME}`, `${file:path}`); a literal is `PSO_CONFIG_PLAINTEXT_SECRET` |
 | No secrets in output | `pso config:show` prints `***REDACTED***`; Studio and AI contexts scrub tokens, JWTs, private keys and `password=` style assignments; the orchestrator and Spring JSON logs redact them too |
 | No secrets in Spring YAML | `pso security:check` reports hard-coded credentials (`SEC010`); generated YAML uses `${DB_PASSWORD}` |
+| No secrets in committed environment files | `pso security:check` reads every `.env` and `.env.*` file Git does not ignore and reports a secret value in one (`SEC014`), without printing it. Secrets go in the project's `.env`, which is ignored |
 | No secrets in images | the generated `.dockerignore` excludes `keys`, `*.pem`, `.env` |
-| No secrets in git | `pso security:keys --generate` adds `keys/*.private.pem` to the workspace `.gitignore`; the orchestrator's `.gitignore` lists `.env` |
+| No secrets in git | `pso security:keys --generate` adds `keys/*.private.pem` to the workspace `.gitignore`; the workspace's `.gitignore` and every service template's list `.env` |
 | Required secrets are required | the generated Compose file uses `${PSO_JWT_ISSUER:?...}` so a missing value stops start-up instead of starting insecurely |
 
 ## What a violation looks like

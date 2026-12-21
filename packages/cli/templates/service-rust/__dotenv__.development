@@ -6,7 +6,8 @@
 # .infra/env/<env>/{{name}}.env; Docker and Kubernetes pass the environment). `cargo run` alone does not read it either.
 #
 # Order, lowest to highest: <workspace>/.env.development, this file's sibling .env, this file, then the environment `pso dev` runs in.
-# Secrets (database password, keys) never go here: this file is committed. Put them in the sibling .env, which Git ignores.
+# Secrets (database password, keys) never go here: this file is committed, and `pso security:check` reports a secret value in it
+# (SEC014). Put them in the sibling .env, which Git ignores.
 #
 # A value the service does not accept stops the start with the variable's name and the rule it broke; nothing is silently ignored.
 # Reference: PSO Docs > Backends > Rust > Configuration.

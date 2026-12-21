@@ -122,14 +122,14 @@ function createWorkspace(ctx: Ctx): number {
   const layout = str(ctx.flags["layout"]) ?? "standard";
   if (layout !== "standard" && layout !== "flat") throw new CliError(`Invalid --layout "${layout}"`, "Use standard (the default) or flat (the 0.1 layout: projects at the root, frontends under frontend/)");
   // the 0.1 layout, still supported: no standard directories, so the generators keep putting projects at the root
-  if (layout === "flat") return write({ [WORKSPACE_FILE]: JSON.stringify(cfg, null, 2) + "\n", "README.md": `# ${name}\n\nPSO workspace (flat 0.1 layout). Add projects with \`pso create orchestrator <name>\` and \`pso create service <name>\`, then run \`pso validate\`.\n`, ".gitignore": "node_modules\ndist\ntarget\n.pso/\n" });
+  if (layout === "flat") return write({ [WORKSPACE_FILE]: JSON.stringify(cfg, null, 2) + "\n", "README.md": `# ${name}\n\nPSO workspace (flat 0.1 layout). Add projects with \`pso create orchestrator <name>\` and \`pso create service <name>\`, then run \`pso validate\`.\n`, ".gitignore": "node_modules\ndist\ntarget\n.pso/\n.env\n" });
   const D = WORKSPACE_DIRS;
   const files: Record<string, string> = {
     [WORKSPACE_FILE]: JSON.stringify(cfg, null, 2) + "\n",
     "README.md": workspaceReadme(name),
     // .infra/ is the workspace's ONLY infrastructure folder. At creation it holds its ignore rules (an allow-list: everything PSO generates
     // stays out of Git) and the committed .infra/custom/ for the workspace's own files; no credential, certificate or state
-    ".gitignore": `node_modules\ndist\ntarget\n.pso/\n${ROOT_IGNORE_BLOCK.join("\n")}\n`,
+    ".gitignore": `node_modules\ndist\ntarget\n.pso/\n.env\n${ROOT_IGNORE_BLOCK.join("\n")}\n`,
     [`${D.infra}/.gitignore`]: INFRA_IGNORE_FILE,
     [`${INFRA_CUSTOM_DIR}/README.md`]: CUSTOM_README,
     [`${D.orchestrators}/.gitkeep`]: "", [`${D.services}/.gitkeep`]: "", [`${D.modules}/.gitkeep`]: "",

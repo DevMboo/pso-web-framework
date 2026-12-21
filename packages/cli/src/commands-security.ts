@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, appendFileSync } from "node:fs";
 import { createPublicKey, generateKeyPairSync, randomBytes } from "node:crypto";
-import { join, relative, resolve, sep } from "node:path";
+import { basename, join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { readAuthenticationMode } from "@pso/security";
 import { walkFiles, discover, resolveConfig, envLayer, cmp, type Diagnostic, type WorkspaceConfig } from "@pso/core";
@@ -10,7 +10,7 @@ import { analyzeOrchestrator, routeRows, serviceReferenceDiagnostics } from "./h
 import { springSummary, validateSpring } from "./spring-config.ts";
 import { str } from "./args.ts";
 import { npmInvocation } from "./proc.ts";
-import { describeSources, effectiveProjectEnv, type EffectiveEnv } from "./project-env.ts";
+import { describeSources, effectiveProjectEnv, parseEnvFile, type EffectiveEnv } from "./project-env.ts";
 import { IDP_DIR, readIdpConfig } from "./commands-idp.ts";
 import { emit, requireWorkspace, type Command, type Ctx } from "./commands.ts";
 import { scanJava, JAVA_SCAN_SEVERITY_RANK, type ScanExec } from "@pso/deploy";
@@ -158,8 +158,10 @@ export function securityCheck(root: string, ws: WorkspaceConfig, environment: st
   };
 
   // SEC001/002/003: private keys
+  const envFiles: string[] = [];
   for (const f of files(root)) {
     const rel = posix(root, f);
+    if (ENV_FILE.test(basename(f))) envFiles.push(f);
     if (!/\.(pem|key|json|ya?ml|properties|ts|js|java|env|txt|md)$/i.test(f) && !f.endsWith(".env")) continue;
     let text: string;
     try { text = readFileSync(f, "utf8"); } catch { continue; }
@@ -178,6 +180,25 @@ export function securityCheck(root: string, ws: WorkspaceConfig, environment: st
       // anchored to a key at the start of a line, so the word inside a placeholder such as ${DB_PASSWORD:} never matches
       const m = /^[ \t]*[\w.-]*(password|secret|api[-_]?key)[\w.-]*[ \t]*[:=][ \t]*(?!\$\{|\s|$)(\S+)/im.exec(readFileSync(f, "utf8"));
       if (m) add({ id: "SEC010", severity: "high", resource: posix(root, f), message: `hard-coded ${m[1]!.toLowerCase()} in service configuration`, remediation: "Use an environment placeholder: ${DB_PASSWORD}" });
+    }
+  }
+
+  // SEC014/SEC015: environment files Git keeps (a service's .env.development, a .env.example). Every developer's `pso dev` reads them: a
+  // secret in one is published with the repository, and a connection one points off the machine receives the credentials of whoever
+  // runs the project. Values are never shown, only the file and the variable name (and, for SEC015, the host).
+  for (const f of envFiles) {
+    const rel = posix(root, f);
+    if (ignoredByGit(root, rel)) continue;
+    let vars: Record<string, string>;
+    try { vars = parseEnvFile(readFileSync(f, "utf8"), rel); } catch { continue; } // an unreadable file is reported by the commands that load it
+    for (const [name, value] of Object.entries(vars)) {
+      if (value === "") continue;
+      if ((SECRET_NAME.test(name) && !SECRET_REFERENCE.test(value)) || CREDENTIALS_IN_URL.test(value)) {
+        add({ id: "SEC014", severity: "high", resource: rel, message: `${name} has a secret value in an environment file Git keeps`, remediation: basename(f) === ".env" ? "Add .env to the .gitignore (secrets belong in it, ignored), and rotate the value if it was ever committed" : "Move it to an ignored file (the project's .env) or to the environment, and rotate it if it was ever committed" });
+      } else if (CONNECTION_NAME.test(name)) {
+        const host = hostOf(value);
+        if (host && !onThisMachine(host)) add({ id: "SEC015", severity: "low", resource: rel, message: `${name} sends development connections to ${host} from a file Git keeps`, remediation: "Whoever runs pso dev sends their credentials there: confirm the host when this line changes, or keep it in the ignored .env" });
+      }
     }
   }
 
@@ -282,6 +303,22 @@ export function securityCheck(root: string, ws: WorkspaceConfig, environment: st
 }
 
 import { readJsonSafe } from "./util-json.ts";
+// ---------- environment files (SEC014, SEC015) ----------
+const ENV_FILE = /^\.env(\..+)?$/;
+/** a variable that holds a secret by its name (PSO_DB_PASSWORD, STRIPE_API_KEY, GITHUB_TOKEN); PSO_SECRET_FILES and *_KEY_FILE name files, not secrets */
+const SECRET_NAME = /(^|_)(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|ACCESS_KEY|SECRET_KEY|PRIVATE_KEY|CREDENTIALS?)$/i;
+/** a value that names a secret instead of holding it: ${VAR} or a secret:// reference (resolved by pso dev from the infrastructure) */
+const SECRET_REFERENCE = /^(\$\{[^}]+\}|secret:\/\/)/;
+/** user:password@ inside a URL (postgres://app:pw@db/x) */
+const CREDENTIALS_IN_URL = /^(?:jdbc:)?[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@/i;
+/** variables a service connects to with credentials or trusts for its tokens */
+const CONNECTION_NAME = /^(?:PSO_)?DB_HOST$|^(?:PSO_)?DB_URL$|^DATABASE_URL$|_JWKS_URI$|_INTROSPECTION_URI$|_TOKEN_URI$/;
+function hostOf(value: string): string | undefined {
+  if (!value.includes("://")) return value.trim().toLowerCase() || undefined;
+  try { return new URL(value.replace(/^jdbc:/i, "")).hostname.replace(/^\[|\]$/g, "").toLowerCase() || undefined; } catch { return undefined; }
+}
+/** loopback, or a single-label name (a container on the local network, `idp`, `catalog-db`): what a development file may point to */
+const onThisMachine = (host: string): boolean => host === "localhost" || host.endsWith(".localhost") || /^127\./.test(host) || host === "::1" || !host.includes(".") && !host.includes(":");
 import { orchestratorComponentDir } from "./project-structure.ts";
 const ENVIRONMENT_NAMES = ["development", "test", "staging", "production"] as const;
 /** The configuration layers of a service for one environment (workspace, pso.config.json, pso.config.<env>.json, PSO_CFG_*). */
