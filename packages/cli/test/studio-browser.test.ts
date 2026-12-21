@@ -118,6 +118,8 @@ test("navigation reaches every section and each one renders without errors", { s
       await page.waitForLoadState("networkidle");
       assert.ok((await page.textContent("#main h1"))!.length > 0, id);
       assert.equal(await page.locator("#main .state.error").count(), 0, `${id} has no error state`);
+      // with no filter applied, an empty table says what is missing, never "adjust the filters"
+      assert.equal(await page.locator("#main", { hasText: "Adjust the filters" }).count(), 0, `${id}: no filter hint without a filter`);
       await shot(page, `${id}-dark-desktop`);
     }
     assert.deepEqual(errors, []);
@@ -378,6 +380,23 @@ test("empty workspace: useful empty states instead of blank screens", { skip, ti
     assert.match((await page.textContent("#main")) ?? "", /not installed/);
     await shot(page, "empty-overview");
   } finally { await ctx.close(); }
+});
+
+test("deployment without a frontend says so and how to add one, never 'adjust the filters'", { skip, timeout: 120_000 }, async () => {
+  const b = tmp("pso-studio-deploy-"); dirs.push(b);
+  await pso(b, "create", "workspace", "d", "--layout", "flat");
+  const r = join(b, "d");
+  await pso(r, "infra:init", "--identity", "none");
+  const s = await startStudio({ root: r });
+  const { page, ctx, errors } = await open("#/deployment", { s });
+  try {
+    await page.waitForFunction(() => /Frontend publication/.test(document.querySelector("#main")?.textContent ?? ""));
+    const text = (await page.textContent("#main")) ?? "";
+    assert.match(text, /No frontend to publish/);
+    assert.match(text, /pso create fei <name>/);
+    assert.doesNotMatch(text, /Adjust the filters|Nothing matches/);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); await s.close(); }
 });
 
 test("connection failure: the UI says so and offers a retry, never stale 'connected' state", { skip, timeout: 120_000 }, async () => {

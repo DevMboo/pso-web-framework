@@ -87,7 +87,7 @@ export async function observabilityView(ctx) {
         d.note ? el("p", { class: "muted" }, d.note) : null,
         el("p", { class: "muted", role: "status" }, `${plural(d.total, "entry", "entries")} match${d.truncated ? ` (showing the newest ${d.entries.length})` : ""}.`),
         DataTable({
-          caption: "Log entries, newest first", rows, pageSize: 50, onRowClick: (e) => openEntry(e, ctx), rowLabel: (e) => `Inspect log entry: ${e.msg.slice(0, 60)}`,
+          caption: "Log entries, newest first", rows, pageSize: 50, filtered: true, onRowClick: (e) => openEntry(e, ctx), rowLabel: (e) => `Inspect log entry: ${e.msg.slice(0, 60)}`,
           columns: [
             { key: "ts", label: "Time", render: (e) => fmtTime(e.ts), mono: true },
             { key: "level", label: "Level", render: (e) => Badge(e.level, tone(e.level)) },

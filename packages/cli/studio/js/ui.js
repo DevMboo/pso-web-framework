@@ -94,7 +94,7 @@ export function KeyValues(pairs) {
  * Table with pagination so large workspaces stay responsive (only one page of rows is ever in the DOM).
  * columns: [{ key, label, render?(row), sort?(a,b), mono?, cls? }]
  */
-export function DataTable({ caption, columns, rows, pageSize = 25, onRowClick, rowLabel, empty }) {
+export function DataTable({ caption, columns, rows, pageSize = 25, onRowClick, rowLabel, empty, filtered = false }) {
   let page = 0, sortKey = null, dir = 1;
   const wrap = el("div", { class: "table-wrap" });
   const draw = () => {
@@ -130,7 +130,7 @@ export function DataTable({ caption, columns, rows, pageSize = 25, onRowClick, r
       el("span", { class: "muted" }, `${page * pageSize + 1}-${Math.min(data.length, page * pageSize + pageSize)} of ${data.length}`),
       Button({ label: "Previous", iconName: "chevron-left", variant: "ghost", disabled: page === 0, onclick: () => { page--; draw(); } }),
       Button({ label: "Next", iconName: "chevron-right", variant: "ghost", disabled: page >= pages - 1, onclick: () => { page++; draw(); } })) : null;
-    wrap.replaceChildren(...[el("div", { class: "table-scroll", tabindex: "0", role: "region", "aria-label": caption ?? "Table" }, table), data.length === 0 ? (empty ?? EmptyState({ title: "Nothing matches", text: "Adjust the filters to see rows." })) : null, pager].filter(Boolean));
+    wrap.replaceChildren(...[el("div", { class: "table-scroll", tabindex: "0", role: "region", "aria-label": caption ?? "Table" }, table), data.length === 0 ? (empty ?? (filtered ? EmptyState({ title: "Nothing matches", text: "Adjust the filters to see rows." }) : EmptyState({ title: "Nothing to show", text: "There is nothing of this kind in the workspace yet." }))) : null, pager].filter(Boolean));
   };
   draw();
   return wrap;

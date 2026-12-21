@@ -43,7 +43,7 @@ export async function routesView(ctx) {
     all.length === 0
       ? EmptyState({ title: "No routes declared", text: "Add routes to a module's ROUTES.pso.ts, or generate a resource.", iconName: "route", action: CommandHint("pso make:resource <name> --service <svc> --route /path") })
       : DataTable({
-        caption: `Routes (${plural(rows.length, "match", "matches")})`, rows, pageSize: 30, onRowClick: openRoute, rowLabel: (r) => `Inspect ${r.method} ${r.path}`,
+        caption: `Routes (${plural(rows.length, "match", "matches")})`, rows, pageSize: 30, filtered: true, onRowClick: openRoute, rowLabel: (r) => `Inspect ${r.method} ${r.path}`,
         columns: [
           { key: "method", label: "Method", render: (r) => MethodBadge(r.method) },
           { key: "path", label: "Endpoint", mono: true },

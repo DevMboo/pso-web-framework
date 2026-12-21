@@ -21,6 +21,13 @@
 - The Probe column of PSO Studio's Services page showed "no response" next to a healthy container. It now names the check that
   decided.
 
+### Fixed: empty tables in PSO Studio
+- The Deployment page of a workspace without a frontend shell (FEI) said "Nothing matches. Adjust the filters to see rows." under
+  Frontend publication, on a page with no filter. It now says that there is no frontend to publish, and shows `pso create fei <name>`.
+- Every Studio table that is empty but has no filter (certificates, containers, hosts and others) used the same "Adjust the filters"
+  text. Only the tables that have filters (Services, Routes, the log list in Observability) say it now. The others say that there is
+  nothing of that kind yet.
+
 ### Fixed: the native runtimes (ASP.NET Core, Laravel, FastAPI, Django)
 - `pso make:migration` wrote a Flyway SQL file into any service, which none of these runtimes reads. It now runs the runtime's own
   tool (`dotnet ef migrations add`, a Laravel migration file, an Alembic revision, `manage.py makemigrations`), natively or in the PSO

@@ -78,7 +78,7 @@ export async function servicesView(ctx) {
     o.services.length === 0
       ? EmptyState({ title: "No services declared", text: "Declare services in pso.workspace.json.", action: CommandHint("pso create service <name>") })
       : DataTable({
-        caption: "Services", rows, pageSize: 25, rowLabel: (r) => `Open ${r.name}`, onRowClick: (r) => { location.hash = `#/services/${r.name}`; },
+        caption: "Services", rows, pageSize: 25, filtered: true, rowLabel: (r) => `Open ${r.name}`, onRowClick: (r) => { location.hash = `#/services/${r.name}`; },
         columns: [
           { key: "name", label: "Service", render: (r) => el("strong", {}, r.name) },
           { key: "health", label: "Health", sort: (a, b) => a.health.state.localeCompare(b.health.state), render: (r) => StatusIndicator(r.health.state, { reason: r.health.reason }) },
