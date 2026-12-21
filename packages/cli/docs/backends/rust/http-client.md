@@ -27,7 +27,7 @@ A Rust service is a full participant on the receiving side:
 | `PSO_OAUTH_TOKEN_URI` | the start stops, with the same message for service credentials |
 | `pso make:client billing --service catalog` | the command stops before writing anything: "make:client is not available in the experimental Rust runtime yet (it has no service-to-service client)" |
 
-A `calls` entry for a Rust service in `pso.infra.json` makes the engine generate `PSO_UPSTREAM_*` for it, so the service will not start. Leave Rust services out of `calls` as callers. They can still be the target of another service's `calls`.
+A `calls` entry for a Rust service in `pso.infra.json` is refused by the infrastructure engine, before anything is generated: `pso infra:plan`, `pso infra:validate` and `pso infra:apply` stop with `PSO_INFRA_CALLS` (`service "ledger" cannot call "catalog" directly: the PSO for Rust runtime has no client for calling other services yet`). A Rust service can still be the target of another service's `calls`.
 
 ## What to do instead
 

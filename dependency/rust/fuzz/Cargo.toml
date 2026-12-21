@@ -1,0 +1,72 @@
+# The libFuzzer harness of the Rust SDK: coverage-guided fuzzing of the same targets `cargo test -p pso-fuzz` runs (see
+# crates/pso-fuzz). A workspace of its own, outside the SDK workspace and the kit: libfuzzer-sys is a test tool, never a dependency
+# of a service. Run it with `node support/scripts/rust-fuzz.mjs` (Docker, Linux, a pinned nightly toolchain and cargo-fuzz).
+[package]
+name = "pso-fuzz-libfuzzer"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+pso-fuzz = { path = "../crates/pso-fuzz" }
+
+[workspace]
+
+[[bin]]
+name = "seeds"
+path = "src/seeds.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "http_head"
+path = "fuzz_targets/http_head.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "chunked"
+path = "fuzz_targets/chunked.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "json"
+path = "fuzz_targets/json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "base64"
+path = "fuzz_targets/base64.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jwt"
+path = "fuzz_targets/jwt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jwks"
+path = "fuzz_targets/jwks.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "config"
+path = "fuzz_targets/config.rs"
+test = false
+doc = false
+bench = false

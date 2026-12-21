@@ -12,6 +12,7 @@ import { RUNTIMES, isExperimentalRuntime, EXPERIMENTAL_RUNTIMES } from "@pso/cor
 import { integrationOf, nextSqlVersion } from "../src/runtimes/integrations.ts";
 import { nativeMakeFiles, rustModuleRegistration } from "../src/runtimes/generators.ts";
 import { lockFileOf } from "../src/runtimes/lifecycle.ts";
+import { rustServiceScopes } from "../src/runtimes/rust-routes.ts";
 import { fromLibtest } from "../src/testing/normalize.ts";
 import { planFor } from "../src/testing/adapters.ts";
 import { nativeDenyByDefault } from "../src/commands-security.ts";
@@ -281,4 +282,34 @@ test("code shown on the Rust pages is the generated code of a service named cata
   }
   assert.deepEqual(problems, []);
   assert.ok(checked >= 8, `checked ${checked} code blocks`);
+});
+
+test("pso dev:token --service: the scopes of a Rust service's route tables, to call it directly; refused for another runtime", async () => {
+  const ws = await workspace("pso-rust-token-");
+  assert.equal((await pso(ws, "create", "service", "catalog", "--runtime", "rust", "--experimental", "--no-lock")).code, 0);
+  assert.equal((await pso(ws, "create", "service", "billing", "--runtime", "fastapi", "--no-lock")).code, 0);
+  const svc = join(ws, "services", "catalog");
+  assert.deepEqual(rustServiceScopes(svc), ["products:read", "products:write"]);
+  // a second module, a commented-out row and a role: only the scopes of the tables count
+  mkdirSync(join(svc, "src", "modules", "orders"), { recursive: true });
+  writeFileSync(join(svc, "src", "modules", "orders", "routes.rs"), [
+    "pub fn routes() -> Router<State> {",
+    "    pso::routes! {",
+    "        scopes = [\"orders:read\"];",
+    "        GET \"/orders\" scopes(\"orders:read\") roles(\"clerk\") => controller::list,",
+    "        // POST \"/orders\" scopes(\"orders:write\") => controller::create,",
+    "    }",
+    "}",
+  ].join("\n"));
+  assert.deepEqual(rustServiceScopes(svc), ["orders:read", "products:read", "products:write"]);
+  const r = await pso(ws, "dev:token", "--service", "catalog", "--json");
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(JSON.parse(r.out).scopes, ["orders:read", "products:read", "products:write"]);
+  const other = await pso(ws, "dev:token", "--service", "billing");
+  assert.equal(other.code, 1);
+  assert.match(other.err, /reads the route tables of a Rust service; "billing" is fastapi/);
+  const both = await pso(ws, "dev:token", "--service", "catalog", "--scopes", "a");
+  assert.match(both.err, /--scopes and --service both choose the scopes/);
+  const unknown = await pso(ws, "dev:token", "--service", "nope");
+  assert.match(unknown.err, /Unknown service "nope"/);
 });

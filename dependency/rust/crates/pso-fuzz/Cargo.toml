@@ -1,0 +1,19 @@
+[package]
+name = "pso-fuzz"
+description = "Test-only: PSO's own fuzzer for the parsers of the Rust SDK (HTTP head, chunked bodies, JSON, JWT, JWK, configuration), and the targets the libFuzzer harness in dependency/rust/fuzz shares"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pso-core = { path = "../pso-core" }
+pso-http = { path = "../pso-http" }
+pso-json = { path = "../pso-json" }
+pso-security = { path = "../pso-security" }
+ring = { workspace = true, features = ["alloc"] }
+
+[lints]
+workspace = true

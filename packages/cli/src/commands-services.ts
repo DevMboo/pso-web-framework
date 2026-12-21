@@ -7,6 +7,7 @@ import { explainEnvironment, startDev, type DevOptions } from "./dev.ts";
 import { emit, requireWorkspace, saveWorkspace, kebabName, validateAll, type Command } from "./commands.ts";
 import { INFRA_HOOKS, hasInfraContract } from "./commands-infra.ts";
 import { orchestratorScopes } from "./http-static.ts";
+import { rustServiceScopes } from "./runtimes/rust-routes.ts";
 import { DEV_TOKEN_MAX_TTL, INFRA_FILE, composeTarget, dockerReady, mintLocalDevToken, plan, ps, type ContainerRow } from "@pso/infra";
 
 
@@ -164,13 +165,17 @@ export const SERVICE_COMMANDS: Record<string, Command> = {
   },
 
   "dev:token": {
-    usage: "pso dev:token [--scopes a,b] [--sub <name>] [--ttl <seconds>] [--json]",
-    summary: "Sign a development access token for the services `pso dev` starts in a workspace without pso.infra.json (level 0). Default: every scope the orchestrator's routes require, subject \"dev\", valid 1 hour",
+    usage: "pso dev:token [--scopes a,b | --service <name>] [--sub <name>] [--ttl <seconds>] [--json]",
+    summary: "Sign a development access token for the services `pso dev` starts in a workspace without pso.infra.json (level 0). Default: every scope the orchestrator's routes require, subject \"dev\", valid 1 hour. --service <name>: the scopes that service's own route tables use, to call it directly (Rust services)",
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
       if (hasInfraContract(root)) throw new CliError("this workspace declares its infrastructure (pso.infra.json): its tokens come from the identity provider declared there", "pso infra:token --user <name> (pso-dev identity), or sign in through Keycloak");
       const scopesFlag = str(ctx.flags["scopes"]);
-      const scopes = scopesFlag !== undefined ? [...new Set(scopesFlag.split(",").map((x) => x.trim()).filter(Boolean))].sort() : orchestratorScopes(root, config);
+      const serviceFlag = str(ctx.flags["service"]);
+      if (scopesFlag !== undefined && serviceFlag !== undefined) throw new CliError("--scopes and --service both choose the scopes: give one of them");
+      const scopes = scopesFlag !== undefined ? [...new Set(scopesFlag.split(",").map((x) => x.trim()).filter(Boolean))].sort()
+        : serviceFlag !== undefined ? serviceScopes(root, config, serviceFlag)
+        : orchestratorScopes(root, config);
       for (const sc of scopes) if (!/^[A-Za-z0-9:._-]{1,100}$/.test(sc)) throw new CliError(`invalid scope "${sc.slice(0, 40)}"`, "letters, digits and : . _ -");
       const ttlRaw = str(ctx.flags["ttl"]) ?? "3600";
       if (!/^\d+$/.test(ttlRaw)) throw new CliError("--ttl must be a whole number of seconds", `60 to ${DEV_TOKEN_MAX_TTL}`);
@@ -277,3 +282,13 @@ export const SERVICE_COMMANDS: Record<string, Command> = {
     },
   },
 };
+
+/** The scopes a service's own route tables use (dev:token --service). Only a Rust service declares them in one checked table. */
+function serviceScopes(root: string, config: { services: Array<{ name: string; path: string; runtime: string; role?: string }> }, name: string): string[] {
+  const svc = config.services.find((s) => s.name === name);
+  if (!svc) throw new CliError(`Unknown service "${name}"`, `Known: ${config.services.map((s) => s.name).join(", ")}`);
+  if (svc.runtime !== "rust") throw new CliError(`--service reads the route tables of a Rust service; "${name}" is ${svc.runtime}`, "Pass the scopes its endpoints require: pso dev:token --scopes a,b");
+  const scopes = rustServiceScopes(join(root, ...svc.path.split("/")));
+  if (!scopes.length) throw new CliError(`no route of "${name}" requires a scope`, "Its routes are public or need only a signed-in caller: any token from pso dev:token is accepted");
+  return scopes;
+}

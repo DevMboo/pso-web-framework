@@ -8,15 +8,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { apply, plan, validateContract, type EngineHooks } from "../src/index.ts";
 
-function workspace(infra: unknown) {
+function workspace(infra: unknown, extra: Array<Record<string, unknown>> = []) {
   const root = mkdtempSync(join(tmpdir(), "pso-calls-"));
   writeFileSync(join(root, "pso.workspace.json"), JSON.stringify({ schemaVersion: 1, name: "shop", services: [
     { name: "gateway", path: "gateway", runtime: "node", role: "orchestrator", port: 3000, health: "/health/ready" },
     { name: "orders", path: "orders", runtime: "fastapi", role: "service", port: 8082, prefix: "/orders", health: "/health" },
     { name: "catalog", path: "catalog", runtime: "dotnet", role: "service", port: 8081, prefix: "/catalog", health: "/health" },
     { name: "audit", path: "audit", runtime: "laravel", role: "service", port: 8083, prefix: "/audit", health: "/health" },
+    ...extra,
   ] }, null, 2));
-  for (const d of ["gateway", "orders", "catalog", "audit"]) mkdirSync(join(root, d));
+  for (const d of ["gateway", "orders", "catalog", "audit", ...extra.map((s) => String(s["path"]))]) mkdirSync(join(root, d));
   writeFileSync(join(root, "pso.infra.json"), JSON.stringify(infra, null, 2));
   const hooks: EngineHooks = { frontends: () => ({ frontends: [], scopes: [] }) };
   return { root, hooks };
@@ -56,6 +57,17 @@ test("calls is checked against the workspace", () => {
   }
   const codes = (c: unknown) => validateContract(c).filter((i) => i.severity === "error").map((i) => `${i.code} ${i.path}`);
   assert.deepEqual(codes({ ...BASE, services: { orders: { calls: "catalog" } } }), ["PSO_INFRA_CALLS $.services.orders.calls"]);
+});
+
+test("a service of a runtime without a client for other services (experimental Rust) is refused calls before anything is rendered; it can still be called", () => {
+  const ledger = { name: "ledger", path: "ledger", runtime: "rust", role: "service", port: 8084, prefix: "/ledger", health: "/health/ready" };
+  const refused = workspace({ ...BASE, services: { ledger: { calls: ["catalog"] } } }, [ledger]);
+  assert.throws(() => plan(refused.root, undefined, refused.hooks), (e: Error & { code?: string; hint?: string }) =>
+    /service "ledger" cannot call "catalog" directly: the PSO for Rust runtime has no client for calling other services yet/.test(e.message)
+    && e.code === "PSO_INFRA_CALLS" && /through the orchestrator/.test(e.hint ?? ""));
+  const called = workspace({ ...BASE, services: { orders: { calls: ["ledger"] } } }, [ledger]);
+  apply(called.root, { hooks: called.hooks });
+  assert.match(serviceBlock(called.root, "orders"), /PSO_UPSTREAM_LEDGER: "?ledger:8084"?/);
 });
 
 test("the upstream's address and TLS stay PSO's; how the application calls it is the application's", () => {

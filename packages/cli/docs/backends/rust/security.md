@@ -97,7 +97,7 @@ The signing keys come from the JWKS endpoint:
 - **Where from.** HTTPS only; plain HTTP is accepted only for a loopback provider in development. A private, link-local or cloud-metadata address is refused unless its `host:port` is listed in `PSO_JWT_JWKS_PRIVATE_HOSTS`. The connection goes to the address that was checked, so a second DNS answer cannot redirect it.
 - **How.** No redirects, 5 seconds at most, 512 KiB at most. The certificate is checked against `PSO_JWT_JWKS_CA_FILE` when it is set, otherwise against the system's certificates (the production image installs them).
 
-Without the JWT settings, every protected route answers `401`: the service fails closed. `pso dev` gives it a development identity, and `pso dev:token` issues tokens that identity signs.
+Without the JWT settings, every protected route answers `401`: the service fails closed. `pso dev` gives it a development identity, and `pso dev:token` issues tokens that identity signs. `pso dev:token --service <name>` gives a token with exactly the scopes that service's route tables use, to call it directly on its port.
 
 ## Problem responses
 

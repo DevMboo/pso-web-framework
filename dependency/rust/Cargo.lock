@@ -125,6 +125,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pso-fuzz"
+version = "0.3.0"
+dependencies = [
+ "pso-core",
+ "pso-http",
+ "pso-json",
+ "pso-security",
+ "ring",
+]
+
+[[package]]
 name = "pso-http"
 version = "0.3.0"
 dependencies = [
