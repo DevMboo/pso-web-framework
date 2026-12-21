@@ -11,17 +11,41 @@ const s = (tag, attrs = {}, ...kids) => {
 const clip = (t, n) => (t.length > n ? `${t.slice(0, n - 1)}...` : t);
 
 /** Longest-path layering; cycles are tolerated (bounded iterations) because the validator reports them separately. */
+/**
+ * Edges that close a cycle (a service that consumes the event it publishes: service -> channel -> service), found by a depth-first walk
+ * in the order the nodes are given. They are still drawn; they only do not push their target to a later column, so a cycle cannot widen
+ * the graph with empty columns.
+ */
+function backEdges(nodes, edges) {
+  const out = new Map(nodes.map((n) => [n.id, []]));
+  for (const e of edges) if (out.has(e.from) && out.has(e.to)) out.get(e.from).push(e);
+  const state = new Map(), back = new Set();
+  const visit = (id) => {
+    state.set(id, 1);
+    for (const e of out.get(id)) {
+      const t = state.get(e.to);
+      if (t === 1) back.add(e); else if (!t) visit(e.to);
+    }
+    state.set(id, 2);
+  };
+  for (const n of nodes) if (!state.get(n.id)) visit(n.id);
+  return back;
+}
+
 function layers(nodes, edges) {
   const level = new Map(nodes.map((n) => [n.id, 0]));
+  const back = backEdges(nodes, edges);
   for (let i = 0; i < nodes.length; i++) {
     let changed = false;
     for (const e of edges) {
-      if (!level.has(e.from) || !level.has(e.to) || e.from === e.to) continue;
+      if (!level.has(e.from) || !level.has(e.to) || e.from === e.to || back.has(e)) continue;
       const want = level.get(e.from) + 1;
       if (want > level.get(e.to) && want <= nodes.length) { level.set(e.to, want); changed = true; }
     }
     if (!changed) break;
   }
+  const used = [...new Set(level.values())].sort((x, y) => x - y);
+  for (const [id, l] of level) level.set(id, used.indexOf(l));
   return level;
 }
 

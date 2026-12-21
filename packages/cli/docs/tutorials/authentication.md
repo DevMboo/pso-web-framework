@@ -173,6 +173,12 @@ service catalog: deny by default
 
 The output is the same for the five backends.
 
+Studio's **Security** page shows the same policy, and the configuration the orchestrator will start with:
+
+![PSO Studio Security page: six routes, five protected with scopes, one public, none without a policy; the authentication configuration is valid for development, with the Keycloak issuer, the audience pso-api, RS256 and the JWKS key source](@/assets/screenshots/tutorial-security.png)
+
+*PSO Studio, Security page, after `pso docker:up`. The issuer, audience and key set are the ones the infrastructure engine generated for the orchestrator; no secret value is shown.*
+
 ## 3. Start it and send requests
 
 ```bash
@@ -225,6 +231,10 @@ WARN  [security] authorization denied  missing=scope:products:write route="POST 
 
 In Studio (`pso studio`, API Client, **Reference requests**) the same requests are sent with a development user; the token is
 obtained by Studio's server and never shown.
+
+![PSO Studio API Client: POST /products as bob answered 403 Forbidden with the PSO_AUTH_FORBIDDEN problem, and the history showing the previous POST as ana with 201](@/assets/screenshots/tutorial-api-client-403.png)
+
+*PSO Studio, API Client: the same `POST /products` as `bob` is refused with `403` `PSO_AUTH_FORBIDDEN`; the history below shows `ana`'s `201` a moment before.*
 
 ## 401 or 403: a quick guide
 

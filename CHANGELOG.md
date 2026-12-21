@@ -31,6 +31,15 @@
   it built (`.infra/work/images.json`) and builds again an image it did not build, with a note.
 - `pso routes:inspect` found the handlers of Spring services only; for the other runtimes it said `handlers: none found`. It now
   names the ASP.NET Core controller, the Laravel routes file and its controllers, the FastAPI router and the Django URLs and view set.
+- `pso security:check` reported `SEC005` (the orchestrator will refuse to start) and Studio's Security page reported the JWT settings
+  missing in a workspace with `pso.infra.json`, although the infrastructure engine generates them into `.infra/env/<env>/<orchestrator>.env`.
+  Both now read that file too.
+- Studio showed every service as stopped while it ran in containers (`pso docker:up`): it probed the declared port on the host, which
+  containers do not publish. It now reads each container's health check when the service has no `pso dev` process.
+- Studio's Dispatch graph placed a service that consumes an event it also publishes in an ever later column: the graph grew empty
+  columns and the services were drawn outside the panel. Edges that close a cycle no longer move their target.
+- Studio's Observability page explained a service it cannot measure with the Spring OpenTelemetry starter whatever its runtime; an
+  ASP.NET Core, Laravel, FastAPI or Django service is now described by its `/metrics` endpoint and JSON log.
 - `pso security:policy` and `pso security:check` checked deny-by-default only in Spring Boot services. They now check that an
   ASP.NET Core, Laravel, FastAPI or Django service is wired to its kit's deny-by-default security (`SEC006` when it is not).
 - .NET: `pso dev` ran `dotnet watch run` in the service folder, which holds the solution, and failed; it now runs the web project.

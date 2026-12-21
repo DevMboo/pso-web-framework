@@ -135,3 +135,14 @@ test("security checks see whether a native service is wired to its kit's deny-by
     assert.ok(nativeDenyByDefault(dir, rt), `${rt}: unwired service is reported`);
   }
 });
+
+test("Studio takes the health of a service running in a container from the container's health check", async () => {
+  const { containerVerdict } = await import("../src/studio-data.ts");
+  const row = (state: string, health: string) => ({ service: "catalog", name: "shop-local-catalog-1", state, health, status: "", ports: "", image: "" });
+  assert.equal(containerVerdict(undefined), undefined);
+  assert.equal(containerVerdict(row("exited", "")), undefined, "a stopped container: the live probe and pso dev decide");
+  assert.equal(containerVerdict(row("running", "healthy"))?.state, "healthy");
+  assert.equal(containerVerdict(row("running", "unhealthy"))?.state, "unhealthy");
+  assert.equal(containerVerdict(row("running", "starting"))?.state, "degraded");
+  assert.equal(containerVerdict(row("running", ""))?.state, "unknown");
+});

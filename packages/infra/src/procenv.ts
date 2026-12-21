@@ -86,3 +86,35 @@ export function mergeProcessEnvironment(target: Record<string, string | undefine
   }
   return { added: added.sort(), skipped };
 }
+
+/**
+ * The variables the infrastructure engine generated for a service (`.infra/env/<env>/<service>.env`), read as written: `secret://`
+ * references are left unresolved and nothing is remembered. For checks that only need to know which settings are provided (for example the
+ * identity settings of an orchestrator). The environment is the one named, else the single environment of the given kind (development,
+ * staging, production), else the contract's default environment when that has the kind. Undefined without pso.infra.json or the file.
+ */
+export function generatedEnvironment(root: string, service: string, opts: { env?: string; kind?: string } = {}): { env: string; vars: Record<string, string>; file: string } | undefined {
+  if (!existsSync(join(root, INFRA_FILE))) return undefined;
+  const { contract, issues } = loadContract(root);
+  if (issues.some((i) => i.severity === "error")) return undefined;
+  let name = opts.env;
+  if (!name && opts.kind) {
+    const ofKind = Object.entries(contract.environments).filter(([, e]) => e.kind === opts.kind).map(([n]) => n);
+    name = ofKind.length === 1 ? ofKind[0] : contract.defaultEnvironment && ofKind.includes(contract.defaultEnvironment) ? contract.defaultEnvironment : undefined;
+    if (!name) return undefined;
+  }
+  let picked;
+  try { picked = pickEnvironment(contract, name); } catch { return undefined; }
+  const rel = paths.env(picked.name, service);
+  const text = readText(join(root, ...rel.split("/")));
+  if (text === undefined) return undefined;
+  const vars: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim() || line.trimStart().startsWith("#")) continue;
+    const i = line.indexOf("=");
+    if (i <= 0) continue;
+    const v = line.slice(i + 1).trim();
+    vars[line.slice(0, i).trim()] = v.startsWith(".infra/") ? join(root, ...v.split("/")) : v;
+  }
+  return { env: picked.name, vars, file: rel };
+}

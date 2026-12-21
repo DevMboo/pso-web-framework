@@ -4,6 +4,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { readAuthenticationMode } from "@pso/security";
 import { walkFiles, discover, resolveConfig, envLayer, cmp, type Diagnostic, type WorkspaceConfig } from "@pso/core";
+import { generatedEnvironment } from "@pso/infra";
 import { CliError } from "./fsx.ts";
 import { analyzeOrchestrator, routeRows, serviceReferenceDiagnostics } from "./http-static.ts";
 import { springSummary, validateSpring } from "./spring-config.ts";
@@ -213,7 +214,9 @@ export function securityCheck(root: string, ws: WorkspaceConfig, environment: st
     }
     if (routes.some((r) => r.guards.includes("jwt"))) {
       const env = environment;
-      const penv = effective(orch); // the orchestrator's own sources: its .env files (development) under the process environment
+      // the orchestrator's own sources (its .env files in development, under the process environment), above what the infrastructure engine
+      // generated for it (.infra/env/<env>/<orchestrator>.env: the identity provider's issuer, audience and key set), which it also receives
+      const penv: NodeJS.ProcessEnv = { ...(generatedEnvironment(root, orch.name, { kind: environment })?.vars ?? {}), ...effective(orch) };
       const cfg = effectiveConfig(root, ws, orch.name, env, penv);
       // the runtime reads security.authentication.* and maps the legacy security.jwt.* keys onto it (security/src/config.ts), so both spellings count
       const has = (...keys: string[]) => keys.some((k) => cfg.has(k));

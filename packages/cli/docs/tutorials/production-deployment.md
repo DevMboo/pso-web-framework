@@ -257,6 +257,13 @@ in the repository the image is built from ([Docker](/devops/docker)).
 
 ## 4. Plan the production environment
 
+Studio's **Deployment** page shows the plan of an environment and what blocks it, without deploying anything; deployments run from the
+CLI. This is the plan of the local environment of the first application:
+
+![PSO Studio Deployment page: the plan of local (development) to docker in five steps (build two service images, record the release, start in dependency order and wait for health, verify through the edge, roll back on a failed verification), no blocker, and the pso deploy commands](@/assets/screenshots/tutorial-deployment.png)
+
+*PSO Studio, Deployment page. Choose the environment at the top right; `pso deploy:plan` prints the same plan in the terminal.*
+
 A production environment is one more entry of `pso.infra.json`. Its certificates and secrets are the operator's, on the deployment
 host: the declaration says where they are, never what they contain.
 

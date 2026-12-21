@@ -155,6 +155,12 @@ container, so another program on your machine cannot answer for them.
 | Docker (`pso docker:up`) | `pso docker:ps` | `pso docker:logs catalog`, `pso docker:logs gateway` (tokens and secrets masked) |
 | processes (`pso dev`) | `pso services:health` | the terminal of `pso dev`, and `.infra/work/logs/<service>.log` |
 
+With Docker, Studio shows the same log (`pso studio`, **Containers**, select a container), masked the same way:
+
+![PSO Studio Containers page: five healthy containers and the gateway's JSON log, with the start-up lines (upstream configured, security initialized with JWKS RS256, inbound TLS enabled, orchestrator listening) and request lines with correlationId, traceId, method, path, status and duration](@/assets/screenshots/tutorial-container-log.png)
+
+*PSO Studio, Containers page, log of `gateway`. Every request line carries `correlationId` and `traceId`: search for the value a problem returned to find the same request in every service.*
+
 Each backend writes its log the way its framework does, with the same PSO fields: `service`, `correlationId` and `traceId`. These are
 lines of a real run of the first application, the request that created a product whose `sku` already existed (`409`):
 

@@ -461,6 +461,12 @@ handlers: services/catalog/products/urls.py, services/catalog/products/views.py
 The number of resources differs because each framework splits the same API into a different number of files. The public API does
 not: the orchestrator's routes are identical for every backend.
 
+Studio shows the same declaration as a table (`pso studio`, **Routes**): method, path, controller action, guard, scopes and target.
+
+![PSO Studio Routes page listing the six product routes with their controller action, jwt guard, required scope and the active status; GET /products/options is public](@/assets/screenshots/tutorial-routes.png)
+
+*PSO Studio, Routes page, for the generated workspace. Five routes need a token with a scope; `GET /products/options` is public.*
+
 ## 5. Start everything
 
 ```bash
@@ -483,6 +489,19 @@ starting 5 container(s) of "local" in dependency order: catalog-db -> idp -> cat
 ```
 
 The first start takes several minutes: it downloads the base images and builds `catalog` and `gateway`. Later starts take seconds.
+
+Open Studio in another terminal (`pso studio`). The Overview reads each container's own health check, and the topology shows what
+runs:
+
+![PSO Studio Overview with two of two services healthy, six active routes, the catalog and gateway containers reported healthy by their Docker health checks, and the service topology](@/assets/screenshots/tutorial-overview-running.png)
+
+*PSO Studio, Overview page, after `pso docker:up`. Captured with a FastAPI `catalog`; the page is the same for every backend, only the runtime under the service name changes.*
+
+**Containers** lists the five containers in the order they started, with their health; select one to read its log:
+
+![PSO Studio Containers page with catalog-db, idp, catalog, gateway and edge running and healthy, in dependency order; only the edge publishes a port, 127.0.0.1:8443](@/assets/screenshots/tutorial-containers.png)
+
+*PSO Studio, Containers page. Only the edge publishes a port on your machine (`127.0.0.1:8443`); the services are reachable only through it.*
 
 ## 6. Call the API
 
@@ -616,6 +635,10 @@ Studio and your frontend rely on it, not on the backend behind it.
 
 In Studio (`pso studio`, API Client, **Reference requests**) the same requests are ready to send with a development user. Studio's
 server obtains the token and never shows it.
+
+![PSO Studio API Client response panel: 201 Created in 298 ms, TLS 1.3 verified, the URL https://api.pso.localhost:8443/products and the created product as formatted JSON](@/assets/screenshots/tutorial-api-client-201.png)
+
+*PSO Studio, API Client: `POST /products` through the edge as `ana`. The answer is the one curl receives: `201 Created` and the product, with TLS verified against the workspace's certificate authority.*
 
 ## 7. A second resource
 

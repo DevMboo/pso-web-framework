@@ -14,7 +14,8 @@ import { probe } from "./commands-dispatch.ts";
 import { analyzeOrchestrator, routeRows, serviceReferenceDiagnostics, type Analysis } from "./http-static.ts";
 import { connect } from "node:net";
 import { buildGraph } from "@pso/frontend/node";
-import { workPath } from "@pso/infra";
+import { INFRA_FILE, composeTarget, dockerReady, generatedEnvironment, plan, ps, workPath, type ContainerRow } from "@pso/infra";
+import { INFRA_HOOKS } from "./commands-infra.ts";
 import { CONTEXT_CONTRACT_VERSION } from "@pso/frontend";
 import { frontendFramework, frontendReport } from "./commands-frontend.ts";
 import { CONTRACT_FILE, buildContract, contractVersionOf } from "./frontend-contracts.ts";
@@ -82,12 +83,39 @@ export function classify(live: { status: "UP" | "DOWN"; httpStatus: number | nul
   return { state: "stopped", reason: "nothing answers on the declared port and pso dev has no running process for it" };
 }
 
-async function liveAll(ws: WorkspaceConfig, reg: ReturnType<typeof readRegistry>) {
+/**
+ * The containers of the workspace's default environment (`docker compose ps`), when it has pso.infra.json and Docker answers. A service
+ * started with `pso docker:up` has no port on the host (only the edge publishes one), so its health comes from its container's health
+ * check, which probes the service's own health endpoint inside the container.
+ */
+function containerRows(root: string): ContainerRow[] {
+  if (!existsSync(join(root, INFRA_FILE))) return [];
+  return cached(`containers:${root}`, 4000, () => {
+    try {
+      if (!dockerReady().ok) return [];
+      return ps(composeTarget(root, plan(root, undefined, INFRA_HOOKS).topology));
+    } catch { return []; }
+  });
+}
+
+/** A running container's verdict; undefined when the service has no running container (the live probe and pso dev decide). */
+export function containerVerdict(c: ContainerRow | undefined): HealthVerdict | undefined {
+  if (!c || c.state !== "running") return undefined;
+  if (c.health === "healthy") return { state: "healthy", reason: `container ${c.name} is running and its health check passes (pso docker:up)` };
+  if (c.health === "unhealthy") return { state: "unhealthy", reason: `container ${c.name} is running but its health check fails (pso docker:logs ${c.service})` };
+  if (c.health === "starting") return { state: "degraded", reason: `container ${c.name} is starting: its health check has not passed yet` };
+  return { state: "unknown", reason: `container ${c.name} is running without a health check` };
+}
+
+async function liveAll(root: string, ws: WorkspaceConfig, reg: ReturnType<typeof readRegistry>) {
   const health = await Promise.all(ws.services.map(liveHealth));
+  const containers = containerRows(root);
   return ws.services.map((s) => {
     const live = health.find((h) => h.name === s.name);
     const registry = reg?.services.find((x) => x.name === s.name) ?? null;
-    return { s, live, registry, verdict: classify(live, registry) };
+    // a running pso dev process is what the developer is working on; otherwise the workspace's container, when there is one
+    const fromContainer = registry ? undefined : containerVerdict(containers.find((c) => c.service === s.name));
+    return { s, live, registry, verdict: fromContainer ?? classify(live, registry) };
   });
 }
 
@@ -131,7 +159,7 @@ export function modulesOf(root: string, ws: WorkspaceConfig) {
 
 export async function overview(root: string, ws: WorkspaceConfig) {
   const reg = readRegistry(root);
-  const rows = await liveAll(ws, reg);
+  const rows = await liveAll(root, ws, reg);
   return {
     workspace: ws.name,
     devSession: reg ? { pid: reg.pid } : null,
@@ -143,7 +171,7 @@ export async function overview(root: string, ws: WorkspaceConfig) {
 
 export async function summary(root: string, ws: WorkspaceConfig) {
   const reg = readRegistry(root);
-  const rows = await liveAll(ws, reg);
+  const rows = await liveAll(root, ws, reg);
   const counts: Record<Health, number> = { healthy: 0, degraded: 0, unhealthy: 0, stopped: 0, unknown: 0 };
   for (const r of rows) counts[r.verdict.state]++;
   const a = analysisOf(root, ws);
@@ -219,7 +247,7 @@ export function environments(root: string, ws: WorkspaceConfig, selected: string
     ];
     let validation: { status: "valid" | "invalid" | "not-applicable"; issues: Array<{ code: string; key?: string; message: string }> } = { status: "not-applicable", issues: [] };
     if (o) {
-      try { loadSecurityConfig({ projectDir: o.dir, environment: env }); validation = { status: "valid", issues: [] }; }
+      try { loadSecurityConfig({ projectDir: o.dir, environment: env, env: { ...(generatedEnvironment(root, o.decl.name, { kind: env })?.vars ?? {}), ...process.env } }); validation = { status: "valid", issues: [] }; }
       catch (e) { validation = { status: "invalid", issues: e instanceof SecurityConfigError ? e.issues.map((i) => ({ code: i.code, ...(i.key ? { key: i.key } : {}), message: scrub(i.message) })) : [{ code: "PSO_SEC_ERROR", message: "security configuration could not be evaluated" }] }; }
     }
     return { env, sources, validation, missing: validation.issues.filter((i) => i.code === "PSO_SEC_MISSING" || i.code === "PSO_SEC_ENV_MISSING").map((i) => i.key ?? i.message) };
@@ -255,7 +283,7 @@ export function securityOf(root: string, ws: WorkspaceConfig, env = process.env[
   let authentication: Record<string, unknown> = { configured: false, reason: "this workspace has no orchestrator" };
   if (o) {
     try {
-      const cfg = loadSecurityConfig({ projectDir: o.dir, environment: env });
+      const cfg = loadSecurityConfig({ projectDir: o.dir, environment: env, env: { ...(generatedEnvironment(root, o.decl.name, { kind: env })?.vars ?? {}), ...process.env } });
       authentication = { configured: true, valid: true, environment: env, ...describeConfig(cfg) };
       const k = cfg.authentication.key;
       authentication["certificate"] = k.kind === "pem" ? certificateStatus(k.file) : { available: false, reason: "keys come from a remote JWKS; certificates are not inspected" };
@@ -474,7 +502,7 @@ export async function telemetryOf(ws: WorkspaceConfig, env: NodeJS.ProcessEnv = 
   const now = new Date().toISOString();
   const services: TelemetryRow[] = await Promise.all(ws.services.map(async (s): Promise<TelemetryRow> => {
     const base = { service: s.name, runtime: s.runtime, collectedAt: null as string | null, metrics: null };
-    if (s.runtime !== "node") return { ...base, state: "not-instrumented", reason: "Studio reads the orchestrator's diagnostics endpoint only. Spring services export traces and metrics through OpenTelemetry (pso-observability-starter) to your collector; nothing is measured here." };
+    if (s.runtime !== "node") return { ...base, state: "not-instrumented", reason: s.runtime === "spring-boot" ? "Studio reads the orchestrator's diagnostics endpoint only. Spring services export traces and metrics through OpenTelemetry (pso-observability-starter) to your collector; nothing is measured here." : "Studio reads the orchestrator's diagnostics endpoint only. This service publishes its own metrics at /metrics (Prometheus text) and writes the PSO JSON log; nothing is measured here." };
     if (!token) return { ...base, state: "unknown", reason: "Studio has no PSO_DIAGNOSTICS_TOKEN, so it cannot ask the service for its telemetry. Start Studio with the same token the service uses." };
     const r = await fetchDiagnostics(s.port, token);
     if ("error" in r) return { ...base, state: "unavailable", reason: `the service did not answer on port ${s.port} (${r.error}); is it running?` };

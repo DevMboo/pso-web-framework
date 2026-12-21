@@ -829,6 +829,13 @@ its retention ends. Treat it as an optimization: correctness belongs in the hand
 
 ### Check both consumers without a broker
 
+Studio's **Dispatch** page draws the declared topology: who publishes each event and who consumes it. It is read from the source
+files, so it is there before any broker runs:
+
+![PSO Studio Dispatch page: the event topology with gw publishing orders.placed and orders.confirmed and billing consuming orders.placed, and the providers table with redis for gw and billing, disabled and not checked](@/assets/screenshots/tutorial-dispatch.png)
+
+*PSO Studio, Dispatch page, for this tutorial's workspace with a FastAPI `billing` service. **Check broker connections** makes a real connection attempt with the services' adapters.*
+
 ```bash
 pso dispatch:validate
 pso dispatch:consumers

@@ -104,29 +104,32 @@ reference CRUD: module "products" bound to service "catalog" (the service of thi
 ## 2. Give orders its resource and its routes
 
 ```bash tech="spring"
-pso make:crud order --service orders --orchestrator
+pso make:crud order --service orders --orchestrator --fields "productId:string,quantity:integer:min=1"
 ```
 
 ```bash tech="dotnet"
 pso make:controller orders --service orders
-pso make:crud order --orchestrator --to orders
+pso make:crud order --orchestrator --to orders --fields "productId:string,quantity:integer:min=1"
 ```
 
 ```bash tech="laravel"
 pso make:controller orders --service orders
-pso make:crud order --orchestrator --to orders
+pso make:crud order --orchestrator --to orders --fields "productId:string,quantity:integer:min=1"
 ```
 
 ```bash tech="fastapi"
 pso make:controller orders --service orders
-pso make:crud order --orchestrator --to orders
+pso make:crud order --orchestrator --to orders --fields "productId:string,quantity:integer:min=1"
 ```
 
 ```bash tech="django"
 pso make:app orders --service orders
 pso make:controller orders --service orders
-pso make:crud order --orchestrator --to orders
+pso make:crud order --orchestrator --to orders --fields "productId:string,quantity:integer:min=1"
 ```
+
+`--fields` gives an order the two fields step 4 reads, `productId` (the catalog product) and `quantity`; without it the resource
+gets the default fields (`name`, ...) and the orchestrator refuses `productId` with `400` `is not allowed`.
 
 The orchestrator side is the same for every backend: a module `orders` with its routes, the scopes `orders:read` and `orders:write`,
 a provider bound to `orders`, tests and a request collection. For a Spring Boot service `make:crud` also writes the service side
@@ -151,8 +154,9 @@ Route::middleware('pso.scopes:orders:read')->group(function () {
 });
 ```
 
-```python tech="fastapi" title="services/orders/app/main.py (added lines)"
-from app.routers import orders
+```python tech="fastapi" title="services/orders/app/main.py (added lines, at the end of the file)"
+# at the end, after Pso.from_environment(...): the router of step 4 imports the object created above
+from app.routers import orders  # noqa: E402
 
 app.include_router(orders.router, prefix=pso.prefix)   # under the service prefix, like products in catalog
 ```
@@ -482,8 +486,9 @@ from app.main import pso
 
 
 @router.post("", status_code=201, dependencies=[Depends(require("orders:write"))])
-async def create(body: CreateOrder, catalog: CatalogClient = Depends(lambda: CatalogClient(pso.client))):
-    product = await catalog.products_get(body.product_id)
+async def create(body: CreateOrder, request: Request, catalog: CatalogClient = Depends(lambda: CatalogClient(pso.client))):
+    caller = request.headers["authorization"].removeprefix("Bearer ")   # catalog checks the caller's token again
+    product = await catalog.products_get(body.product_id, bearer=caller)
     if not product.active:
         raise HTTPException(409)
     # save the order with product.price ...
@@ -805,26 +810,58 @@ first. The call from `orders` to `catalog` is not a start-up dependency either: 
 
 ## What happens when catalog fails
 
-Every client maps a failed call to one PSO problem kind, the same in every backend. Letting the exception propagate answers the
-matching problem from `orders`, which the orchestrator passes on:
+Every client maps a failed call to one PSO problem kind, the same in every backend. Letting the exception propagate makes `orders`
+answer with the matching status:
 
-| What `catalog` does | Kind in `orders` | What the caller of `orders` receives |
+| What `catalog` does | Kind in `orders` | What `orders` answers |
 |---|---|---|
-| `404` (no such product) | `upstream_not_found` | `404` `PSO_UPSTREAM_NOT_FOUND` |
-| `409` | `upstream_conflict` | `409` `PSO_UPSTREAM_CONFLICT` |
-| another `4xx` (for example `403`: the token lacks `products:read`) | `upstream_rejected` | `502` `PSO_UPSTREAM_REJECTED` |
-| `5xx` | `bad_gateway` | `502` `PSO_UPSTREAM_BAD_GATEWAY` |
-| down, connection refused, open circuit | `upstream_unavailable` | `503` `PSO_UPSTREAM_UNAVAILABLE` |
-| too slow | `upstream_timeout` | `504` `PSO_UPSTREAM_TIMEOUT` |
-| wrong certificate or authority | `upstream_tls` | `502` `PSO_UPSTREAM_TLS` |
+| `404` (no such product) | `upstream_not_found` | `404` |
+| `409` | `upstream_conflict` | `409` |
+| another `4xx` (for example `401`: no token was forwarded, or `403`: it lacks `products:read`) | `upstream_rejected` | `502` |
+| `5xx` | `bad_gateway` | `502` |
+| connection refused, open circuit | `upstream_unavailable` | `503` |
+| too slow, or its name no longer resolves | `upstream_timeout` | `504` |
+| wrong certificate or authority | `upstream_tls` | `502` |
+
+The orchestrator then answers its own client with its public problems: a `404` of `orders` becomes `404` `PSO_HTTP_NOT_FOUND`
+("A resource this request depends on does not exist in an upstream service"), and any `5xx` becomes `502`
+`PSO_UPSTREAM_BAD_GATEWAY`. The kind is in the log of `orders` (`upstream call failed`, with the same `correlationId`).
 
 Catch the exception where you can do better, for example answer `409` when the product does not exist. Test the behavior once the
 stack runs:
 
-1. Stop `catalog` with `docker compose -f .infra/docker/local/compose.yml stop catalog`. `POST /orders` answers `503` with
-   `PSO_UPSTREAM_UNAVAILABLE`; `GET /orders` still works, because listing orders does not need `catalog`.
-2. `pso services:health` exits 1 and names `catalog` as `DOWN`.
+1. Stop `catalog` with `docker compose -f .infra/docker/local/compose.yml stop catalog`. `POST /orders` waits for the client's
+   timeout (about 4 s) and answers `502` `PSO_UPSTREAM_BAD_GATEWAY`: the name of a stopped container no longer resolves on the
+   private network, so `orders` logs `upstream_timeout` and answers `504`, which the orchestrator passes on as `502`.
+   `GET /orders` still works, because listing orders does not need `catalog`.
+2. `pso docker:ps` shows the `catalog` container stopped, and Studio's Overview counts one service fewer as healthy.
+   (`pso services:health` probes the ports on your machine; containers do not publish theirs, so it is the command for `pso dev`.)
 3. `pso docker:up --service catalog`. The next `POST /orders` succeeds, with no restart of `orders` or the gateway.
+
+These pictures are from a run of this tutorial with FastAPI services, in Studio (`pso studio`). The three services are healthy:
+
+![PSO Studio Overview with three of three services healthy: catalog and orders (FastAPI) and the gateway, twelve active routes in two modules, and the service topology](@/assets/screenshots/tutorial-services-overview.png)
+
+*PSO Studio, Overview page, with `catalog`, `orders` and `gateway` running in containers.*
+
+An order for a product that exists is accepted; `orders` asked `catalog` first, with the caller's token:
+
+![PSO Studio API Client: POST /orders as ana answered 201 Created with the order's id, productId, quantity and timestamps](@/assets/screenshots/tutorial-services-order-201.png)
+
+*PSO Studio, API Client: `POST /orders` through the edge as `ana`, for a product created a moment before.*
+
+An order for a product that does not exist gets the `404` of `catalog`, turned by the orchestrator into its public problem:
+
+![PSO Studio API Client: POST /orders with an unknown productId answered 404 PSO_HTTP_NOT_FOUND, detail: A resource this request depends on does not exist in an upstream service](@/assets/screenshots/tutorial-services-order-404.png)
+
+*PSO Studio, API Client: the order is refused with `404` `PSO_HTTP_NOT_FOUND`; nothing is saved.*
+
+The log of `orders` (**Containers**, select `orders`) shows each call to `catalog` by its private name, the answer and the kind
+the client gave a failure, all with the request's `correlationId`:
+
+![PSO Studio Containers page with the orders log: GET https://catalog:8081/catalog/products/... answered 404 then upstream call failed kind upstream_not_found, and a later GET answered 200 OK followed by POST /orders/orders status 201](@/assets/screenshots/tutorial-services-orders-log.png)
+
+*PSO Studio, Containers page, log of `orders`: `GET https://catalog:8081/catalog/products/<id>` answered `404` (`upstream_not_found`) and then `200`, for the order that was created.*
 
 ## What can go wrong
 

@@ -641,6 +641,10 @@ Read the answers in order:
 - **The delete** needs `products:write`: `bob` gets `403` and nothing is deleted; `ana` gets `204`, and the next read is `404`.
   (Laravel's `404` has the generic detail of its route-model binding, which looks the product up before the controller runs.)
 
+![PSO Studio API Client response panel: 200 OK for GET /products?page=0&size=5&sort=name,asc as bob, with the page's items formatted as JSON](@/assets/screenshots/tutorial-api-client-list.png)
+
+*PSO Studio, API Client: a paged, sorted list sent as `bob` (only `products:read`). Studio's history keeps each request with the user, the status and the time, never the token or the body.*
+
 Sorting accepts the fields `/products/options` lists, with `,asc` or `,desc`; `size` is at most 100. Every error is an RFC 9457
 problem with a stable `code`; [the reference CRUD page](/architecture/reference-crud#requests-and-answers) lists all of them.
 

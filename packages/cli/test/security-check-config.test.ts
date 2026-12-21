@@ -46,3 +46,29 @@ test("security:check recognises modern and legacy authentication configuration a
     assert.equal((await check(undefined)).sec005, false, "PSO_JWT_* variables");
   } finally { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
 });
+
+/** The infrastructure engine generates the orchestrator's identity settings into .infra/env/<env>/<orchestrator>.env: they count. */
+test("security:check and Studio read the identity settings the infrastructure engine generated for the orchestrator", { timeout: 180_000 }, async () => {
+  const base = tmp("pso-secinfra-"); dirs.push(base);
+  assert.equal((await pso(base, "create", "workspace", "shop")).code, 0);
+  const ws = join(base, "shop");
+  assert.equal((await pso(ws, "create", "service", "catalog")).code, 0);
+  assert.equal((await pso(ws, "create", "orchestrator", "gateway")).code, 0);
+  const saved: Record<string, string | undefined> = {};
+  for (const k of ["PSO_JWT_ISSUER", "PSO_JWT_AUDIENCE", "PSO_JWT_JWKS_URI", "PSO_JWT_PUBLIC_KEY_FILE", "PSO_ENV", "PSO_INFRA_ENV"]) { saved[k] = process.env[k]; delete process.env[k]; }
+  try {
+    assert.equal((await pso(ws, "infra:init", "--identity", "keycloak", "--runtime", "docker")).code, 0);
+    const before = await pso(ws, "security:check");
+    assert.match(before.out + before.err, /SEC005/, "not generated yet: the settings are missing");
+    const applied = await pso(ws, "infra:apply", "--yes");
+    assert.equal(applied.code, 0, applied.out + applied.err);
+    const after_ = await pso(ws, "security:check");
+    assert.doesNotMatch(after_.out + after_.err, /SEC005/, after_.out + after_.err);
+    const { environments } = await import("../src/studio-data.ts");
+    const { loadWorkspace } = await import("@pso/core");
+    const dev = environments(ws, loadWorkspace(ws).config!, "development").environments.find((e: { env: string }) => e.env === "development");
+    assert.deepEqual(dev?.missing, [], JSON.stringify(dev?.validation));
+  } finally {
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+});
