@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pso, tmp } from "./helpers.ts";
+import { parseEnvFile } from "../src/project-env.ts";
+import { TEMPLATES_DIR } from "../src/templates.ts";
 import { RUNTIMES, isExperimentalRuntime, EXPERIMENTAL_RUNTIMES } from "@pso/core";
 import { integrationOf, nextSqlVersion } from "../src/runtimes/integrations.ts";
 import { nativeMakeFiles, rustModuleRegistration } from "../src/runtimes/generators.ts";
@@ -64,6 +66,10 @@ test("the service-rust template: the CRUD or none, no marker left, the kit vendo
     assert.equal(/pub mod products;/.test(readFileSync(join(dir, "src", "modules", "mod.rs"), "utf8")), tpl === "crud");
     assert.equal(/modules::products::routes\(\)/.test(readFileSync(join(dir, "src", "app", "routes.rs"), "utf8")), tpl === "crud");
     assert.match(readFileSync(join(dir, "Cargo.toml"), "utf8"), new RegExp(`name = "${name}"`));
+    // the commented settings file: named for `pso dev`, active in nothing until a line is uncommented, and the secrets file ignored
+    assert.ok(all.includes(".env.development") && !all.some((f) => f.includes("__dotenv__")), `${name}: .env.development`);
+    assert.deepEqual(parseEnvFile(readFileSync(join(dir, ".env.development"), "utf8")), {}, `${name}: every setting is commented out`);
+    assert.match(readFileSync(join(dir, ".gitignore"), "utf8"), /^\.env$/m);
     // the kit: the PSO workspace manifest and the crates as source, under .pso/vendor/cargo (the paths Cargo.toml names)
     const kit = join(dir, ".pso", "vendor", "cargo");
     assert.ok(statSync(join(kit, "Cargo.toml")).isFile());
@@ -72,6 +78,17 @@ test("the service-rust template: the CRUD or none, no marker left, the kit vendo
   }
   const ws2 = JSON.parse(readFileSync(join(ws, "pso.workspace.json"), "utf8")) as { services: Array<{ name: string; runtime: string; health: string }> };
   assert.deepEqual(ws2.services.map((s) => [s.name, s.runtime, s.health]), [["crud-svc", "rust", "/health/ready"], ["empty-svc", "rust", "/health/ready"]]);
+});
+
+test("the commented settings file of service-rust names every variable the runtime reads, and none it does not", () => {
+  const text = readFileSync(join(TEMPLATES_DIR, "service-rust", "__dotenv__.development"), "utf8");
+  const listed = new Set(text.match(/\b(?:PSO_[A-Z0-9_]+|PORT|HOST)\b/g));
+  const config = readFileSync(join(TEMPLATES_DIR, "..", "..", "..", "dependency", "rust", "crates", "pso-core", "src", "config.rs"), "utf8");
+  const read = new Set([...config.matchAll(/"((?:PSO_[A-Z0-9_]+[A-Z0-9])|PORT|HOST)"/g)].map((m) => m[1]!));
+  assert.ok(read.size > 30, "the settings reader was found");
+  assert.deepEqual([...read].filter((v) => !listed.has(v)).sort(), [], "read by the runtime, missing from the file");
+  assert.deepEqual([...listed].filter((v) => !read.has(v) && v !== "PSO_UPSTREAM_").sort(), [], "in the file, unknown to the runtime");
+  for (const s of ["PSO_DB_PASSWORD="]) assert.ok(!text.includes(s), `${s} is a secret: it never appears as a line to fill in`);
 });
 
 test("the rust integration: lock file, commands, CRUD files, and SQL migrations numbered after the last one", () => {

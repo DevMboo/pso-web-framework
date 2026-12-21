@@ -53,7 +53,7 @@ The service applies its migrations at start, so it needs a database it can reach
 | `PSO_JWT_JWKS_CA_FILE`, `PSO_JWT_JWKS_PRIVATE_HOSTS` | none | a private authority of the identity provider, and `host:port` approvals for a JWKS endpoint on a private network |
 | `PSO_TLS_CERT_FILE`, `PSO_TLS_KEY_FILE` | none | inbound TLS (set both) |
 | `PSO_TLS_CLIENT_CA_FILE`, `PSO_TLS_CLIENT_AUTH` | none | mutual TLS: `require` needs the client authority |
-| `PSO_CORS_ALLOWED_ORIGINS` | none | the browser origins allowed to call the service (no wildcard) |
+| `PSO_CORS_ALLOWED_ORIGINS` | none | the browser origins allowed to call the service directly (no wildcard). Leave it empty: browsers go through the orchestrator ([Security](/backends/rust/security#cors)) |
 
 [Security](/backends/rust/security) explains each of them.
 
@@ -84,9 +84,18 @@ PSO: the service cannot start: the configuration is not valid:
 
 The same happens with `PSO_JWT_REVOCATION_FILE`, `PSO_JWT_INTROSPECTION_URI` and `PSO_OAUTH_TOKEN_URI`. The pages of [Dispatch](/backends/rust/dispatch), [Calls to other services](/backends/rust/http-client) and [Security](/backends/rust/security) say what is missing and what to do instead.
 
+## The settings file of the service
+
+A new Rust service has `services/<name>/.env.development`: every variable of this page, grouped as above, each with its default and a one-line explanation, all commented out. It is the place to look for what can be configured, and the place to change it in development: remove the `# ` in front of a line, for example `PSO_LOG_FORMAT=text`, and restart `pso dev`.
+
+- It is committed, so it never holds a secret. The database password and keys go in the sibling `services/<name>/.env`, which the service's `.gitignore` excludes.
+- `pso dev` and `pso security:check` read it in development only. A production process never reads it: its values come from the platform and from `.infra/env/<env>/<name>.env`. `cargo run` alone does not read it either.
+- It has a lower priority than the environment `pso dev` runs in, and a higher one than `services/<name>/.env`. A file cannot change `PORT`, `HOST`, `PSO_SERVICE_NAME` or `PSO_SERVICE_PREFIX`: the workspace declares them.
+- Setting the JWT variables in it replaces the development identity `pso dev` would give the service.
+
 ## Where the values come from
 
-- **`pso dev`** sets the name, the prefix and the port from `pso.infra.json` or the workspace. It adds a development identity when no JWT settings are given, then the service's own `services/<name>/.env`. The first lines of its output say which sources it used.
+- **`pso dev`** sets the name, the prefix and the port from `pso.infra.json` or the workspace. It adds a development identity when no JWT settings are given, then the service's own `services/<name>/.env` and `services/<name>/.env.development`. The first lines of its output say which sources it used.
 - **`pso dev --with-dependencies`** and the containers read `.infra/env/<env>/<name>.env`, which the infrastructure engine writes.
 - **Tests** build their settings with `pso_testing::settings`: the process environment plus the overrides the test gives ([Testing](/backends/rust/testing)).
 

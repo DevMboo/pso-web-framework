@@ -1,0 +1,84 @@
+# {{name}}: the settings of this service, every one with its default. This file is the map of what can be configured; nothing in it
+# is active until you remove the "# " in front of a NAME=value line.
+#
+# Who reads it: `pso dev` and the security checks (`pso security:check`), in development (PSO_ENV unset or "development").
+# A production process never reads it: its values come from the platform (the infrastructure engine writes
+# .infra/env/<env>/{{name}}.env; Docker and Kubernetes pass the environment). `cargo run` alone does not read it either.
+#
+# Order, lowest to highest: <workspace>/.env.development, this file's sibling .env, this file, then the environment `pso dev` runs in.
+# Secrets (database password, keys) never go here: this file is committed. Put them in the sibling .env, which Git ignores.
+#
+# A value the service does not accept stops the start with the variable's name and the rule it broke; nothing is silently ignored.
+# Reference: PSO Docs > Backends > Rust > Configuration.
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Identity. `pso dev` sets these from the workspace (pso.workspace.json, pso.infra.json); a file cannot change them.
+#   PORT                 the port                           HOST                 the address (default 0.0.0.0)
+#   PSO_SERVICE_NAME     {{name}}                           PSO_SERVICE_PREFIX   the path every endpoint is served under
+# The probes (/health/live, /health/ready) and /metrics stay outside the prefix.
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Database (PostgreSQL). `pso dev --with-dependencies` fills these from the workspace's PostgreSQL; set them only for another server.
+# The migrations in migrations/ run at start, in a transaction, under a database lock.
+# PSO_DB_HOST=localhost
+# PSO_DB_PORT=5432
+# PSO_DB_NAME={{dbname}}
+# PSO_DB_USER=
+#   PSO_DB_PASSWORD goes in .env (a secret). There is no default user or password.
+# PSO_DB_SSLMODE=prefer                 # disable | prefer | require | verify-ca | verify-full
+# PSO_DB_POOL_SIZE=10                   # the most sessions open at once (1 to 1000)
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Authentication. Every request is authenticated; each route declares what it needs in its module's routes.rs (pso::routes!:
+# public, authenticated, scopes(..), roles(..)). A path that is not in a route table is refused.
+# Without these three, `pso dev` gives the service a development identity provider; set them to use your own.
+# In production they are required.
+# PSO_JWT_ISSUER=https://idp.example.com/realms/main      # the exact iss
+# PSO_JWT_AUDIENCE={{name}}                               # the required aud
+# PSO_JWT_JWKS_URI=https://idp.example.com/realms/main/protocol/openid-connect/certs   # HTTPS only
+# PSO_JWT_ALGORITHMS=ES256,RS256        # asymmetric only: RS256/384/512, PS256/384/512, ES256/384
+# PSO_JWT_ROLES_CLAIM=roles             # dotted claim path of the roles, for example realm_access.roles
+# PSO_JWT_CLOCK_SKEW_SECONDS=30         # tolerance on exp and nbf (0 to 300)
+# An identity provider on a private network or with its own certificate authority:
+# PSO_JWT_JWKS_PRIVATE_HOSTS=idp:8443   # host:port approvals (any other private address is refused)
+# PSO_JWT_JWKS_CA_FILE=                 # PEM file of its authority
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# CORS: leave it empty. Browsers talk to the orchestrator (the shells are served on its origin), and the orchestrator calls this
+# service server to server, where CORS does not apply. CORS never restricts who can connect: that is mutual TLS (below) and the
+# network. Set it only for a page that must call this service directly from a browser, which bypasses the orchestrator; origins are
+# then listed one by one (* is refused).
+# PSO_CORS_ALLOWED_ORIGINS=
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Inbound TLS and mutual TLS: what makes the orchestrator the only client that reaches this service. Off in `pso dev`, where the
+# service listens on 127.0.0.1 only. In containers the infrastructure engine sets all four from the environment's authority: TLS
+# always, and the client certificate when pso.infra.json gives this service "mtls": true (the orchestrator gets a client identity).
+# PSO_TLS_CERT_FILE=                    # PEM certificate chain; set together with the key
+# PSO_TLS_KEY_FILE=                     # PEM private key
+# PSO_TLS_CLIENT_CA_FILE=               # authority of the client certificates
+# PSO_TLS_CLIENT_AUTH=                  # require: a connection without a certificate from that authority is refused before HTTP
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Request limits. The probes are never limited.
+# PSO_HTTP_MAX_BODY_BYTES=1048576       # the largest body; a larger one gets 413 before it is read
+# PSO_RATE_LIMIT_ENABLED=true           # per client address, answered with 429 and Retry-After
+# PSO_RATE_LIMIT_LIMIT=600              # requests per window
+# PSO_RATE_LIMIT_WINDOW_SECONDS=60
+# PSO_RATE_LIMIT_BURST=100              # extra requests allowed at once
+# PSO_RATE_LIMIT_TRUSTED_PROXIES=       # CIDRs whose X-Forwarded-For is believed, for example 10.0.0.0/8
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Logs and tracing.
+# PSO_LOG_LEVEL=info                    # debug | info | warn | error
+# PSO_LOG_FORMAT=json                   # json (one object per line) | text
+# PSO_CORRELATION_HEADER=X-Correlation-ID
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Secrets mounted as files: names whose value is read from /run/secrets/<NAME> when the variable is unset (Docker, the infra engine).
+# PSO_SECRET_FILES=PSO_DB_PASSWORD
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Not available in the experimental Rust runtime yet. Setting any of these stops the start with a message, it is never ignored:
+#   PSO_DISPATCH_ENABLED (Dispatch), PSO_UPSTREAM_* (calls to other services), PSO_JWT_REVOCATION_FILE, PSO_JWT_INTROSPECTION_URI,
+#   PSO_OAUTH_TOKEN_URI. Per-route and per-caller rate limits are not available either.

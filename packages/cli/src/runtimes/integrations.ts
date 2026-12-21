@@ -108,7 +108,9 @@ export const INTEGRATIONS: Readonly<Record<NativeRuntime, RuntimeIntegration>> =
   },
   rust: {
     runtime: "rust", label: "PSO for Rust (experimental, Rust 1.100)", ecosystem: "cargo", template: "service-rust",
-    vars: (i) => ({ name: i.name, port: i.port, prefix: i.prefix, dbname: i.dbname, psoVersion: PSO_SDK_VERSION }),
+    // dotenv: the template keeps its commented settings file as __dotenv__.development (a distribution never carries a file named
+    // .env*); the service gets it as .env.development, the file `pso dev` reads in development
+    vars: (i) => ({ name: i.name, port: i.port, prefix: i.prefix, dbname: i.dbname, psoVersion: PSO_SDK_VERSION, dotenv: ".env" }),
     crudFiles: () => (rel) => /^src\/modules\/products\/|V1__create_products\.sql$|^tests\/products\.rs$|^tests\/product_request\.rs$/.test(rel),
     lock: [["cargo", "generate-lockfile"]],
     install: [["cargo", "fetch", "--locked"]],

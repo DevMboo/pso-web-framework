@@ -120,9 +120,13 @@ Every response carries `x-content-type-options: nosniff`, `referrer-policy: no-r
 
 ## CORS
 
+Leave `PSO_CORS_ALLOWED_ORIGINS` empty. Browsers talk to the orchestrator, which serves the shells on its own origin, and the orchestrator calls the service server to server, where CORS does not apply. CORS is a rule for browsers: it never decides who can connect to the service. Mutual TLS and the network do (next section). Listing the orchestrator's origin would not protect anything; it would let a page on that origin call the service directly, around the orchestrator.
+
 No browser origin is allowed unless it is listed in `PSO_CORS_ALLOWED_ORIGINS`. A listed origin is echoed back (never `*`), with the methods GET, POST, PUT, PATCH and DELETE and the headers `Authorization`, `Content-Type` and the correlation header. Credentials are never allowed. A wildcard in the setting stops the start.
 
 ## Inbound TLS and mutual TLS
+
+Mutual TLS is what makes the orchestrator the only client that reaches the service: a connection without a certificate from the environment's authority is refused before any HTTP is read. In containers, `"mtls": true` on the service in `pso.infra.json` turns it on and gives the orchestrator its client identity. In `pso dev` the service listens on `127.0.0.1` only.
 
 `PSO_TLS_CERT_FILE` and `PSO_TLS_KEY_FILE` (PEM) make the service listen with TLS 1.2 or 1.3 through rustls. `PSO_TLS_CLIENT_AUTH=require` with `PSO_TLS_CLIENT_CA_FILE` requires a client certificate issued by that authority (mutual TLS). The infrastructure engine writes these settings and the certificates for a service in a container stack.
 
