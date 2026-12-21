@@ -12,6 +12,15 @@
 - The error pages of the edge (`502`, `503`, ... shown in front of an application) use the same palette, in both color schemes;
   their style hash in the Content-Security-Policy follows automatically.
 
+### Security: patched glob and minimatch in Vue frontends
+- `@vue/test-utils` brings `js-beautify`, whose newest release (2.0.3) still asks for `glob` 13 and `editorconfig` 3; they lock
+  `glob` 13.0.7 and `minimatch` 10.2.6, both with security advisories (an absolute `ignore` pattern bypassed, no brace-expansion
+  limit on `ignore`, `minimatch.escape()` mismatches, globparts amplification). A generated Vue FEI or MEI now has the npm override
+  the framework's own workspace already had (`js-beautify`: `glob` ^14.0.6, `editorconfig` ^4.0.3) and locks `glob` 14.0.9 and
+  `minimatch` 11.0.20. `pso testing:install` adds the same override to an existing Vue frontend and keeps one you already have.
+  For a Vue frontend created before, run `pso testing:install --fei <name>` (or `--mei`), or add the override yourself.
+- The Vue chat fixture is relocked the same way.
+
 ### Fixed: `pso services:health` sees services running in containers
 - `pso services:health` and `pso services:inspect` only probed the declared port on this machine. A service started with
   `pso docker:up` publishes no port (only the edge does), so it was reported `DOWN` while it was healthy. When nothing answers on

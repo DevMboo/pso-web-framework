@@ -22,6 +22,11 @@ export const FRONTEND_TEST_DEPS: Record<string, Record<string, string>> = {
   vue: { "@vue/test-utils": "2.6.0" },
   angular: {},
 };
+/** npm overrides that come with a framework's test dependencies (as in the templates): @vue/test-utils pulls js-beautify, whose
+ *  newest release still asks for glob 13 and editorconfig 3, both with published advisories (glob, minimatch). */
+export const FRONTEND_TEST_OVERRIDES: Record<string, Record<string, Record<string, string>>> = {
+  vue: { "js-beautify": { glob: "^14.0.6", editorconfig: "^4.0.3" } },
+};
 export const PYTEST_COV = "7.1.0";
 export const DOTNET_COVERAGE = "18.12.0";
 const NODE_TEST_SCRIPT = 'node --import @pso/testing/register --test --test-force-exit "test/**/*.test.ts"';
@@ -62,8 +67,13 @@ function planNode(t: TestTarget): Plan {
   const script = NODE_TEST_SCRIPT.replace('"test/', `"${testsDir}/`);
   if (!scripts["test"]) { scripts["test"] = script; p.changes.push(`package.json: scripts.test = ${script}`); }
   else if (scripts["test"] !== script) p.kept.push(`scripts.test stays "${scripts["test"]}" (pso test runs the PSO runner itself; npm test is yours)`);
+  const overrides = { ...(pkg.overrides ?? {}) } as Record<string, unknown>;
+  for (const [n, o] of Object.entries(frontend ? (FRONTEND_TEST_OVERRIDES[t.framework] ?? {}) : {})) {
+    if (overrides[n]) { p.kept.push(`overrides.${n} (already present)`); continue; }
+    overrides[n] = o; p.changes.push(`package.json: overrides.${n} = ${JSON.stringify(o)} (keeps a dependency of the test library on patched versions)`);
+  }
   if (p.changes.length) {
-    p.writes.push([file, JSON.stringify({ ...pkg, scripts, devDependencies: Object.fromEntries(Object.entries(dev).sort(([a], [b]) => (a < b ? -1 : 1))) }, null, 2) + "\n"]);
+    p.writes.push([file, JSON.stringify({ ...pkg, scripts, ...(Object.keys(overrides).length ? { overrides } : {}), devDependencies: Object.fromEntries(Object.entries(dev).sort(([a], [b]) => (a < b ? -1 : 1))) }, null, 2) + "\n"]);
     p.after.push(...(vendored ? (["vendor-node", "npm-install"] as const) : (["npm-install"] as const)));
   }
   if (!existsSync(join(t.dir, testsDir))) { p.writes.push([join(t.dir, testsDir, ".gitkeep"), ""]); p.changes.push(`${testsDir}/: the test directory (pso make:test writes tests here)`); }

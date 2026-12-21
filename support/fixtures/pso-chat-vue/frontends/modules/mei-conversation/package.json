@@ -35,6 +35,12 @@
     "vue-loader": "17.4.2",
     "vue-tsc": "3.3.14"
   },
+  "overrides": {
+    "js-beautify": {
+      "glob": "^14.0.6",
+      "editorconfig": "^4.0.3"
+    }
+  },
   "engines": {
     "node": ">=24"
   }
