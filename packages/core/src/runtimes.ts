@@ -5,18 +5,18 @@
  * engine and Studio must agree on.
  */
 
-export const SERVICE_RUNTIMES = ["node", "spring-boot", "dotnet", "laravel", "fastapi", "django"] as const;
+export const SERVICE_RUNTIMES = ["node", "spring-boot", "dotnet", "laravel", "fastapi", "django", "rust"] as const;
 export type ServiceRuntime = (typeof SERVICE_RUNTIMES)[number];
 
 /** The runtimes a microservice (role "service") can use; the orchestrator is always node. */
-export const BACKEND_RUNTIMES = ["spring-boot", "dotnet", "laravel", "fastapi", "django"] as const satisfies readonly ServiceRuntime[];
+export const BACKEND_RUNTIMES = ["spring-boot", "dotnet", "laravel", "fastapi", "django", "rust"] as const satisfies readonly ServiceRuntime[];
 export type BackendRuntime = (typeof BACKEND_RUNTIMES)[number];
 /** The permanent default backend runtime. */
 export const DEFAULT_BACKEND_RUNTIME: BackendRuntime = "spring-boot";
 
 export interface RuntimeFacts {
   id: ServiceRuntime;
-  language: "TypeScript" | "Java" | "C#" | "PHP" | "Python";
+  language: "TypeScript" | "Java" | "C#" | "PHP" | "Python" | "Rust";
   framework: string;
   /** readiness path a generated project serves (the workspace declaration can override it) */
   health: string;
@@ -32,7 +32,9 @@ export interface RuntimeFacts {
   /** consumers of Dispatch run in a separate worker process of the same image (request-per-process frameworks) */
   dispatchWorker: boolean;
   /** the ecosystem's package manager / distribution mechanism of the PSO development kit */
-  packages: "npm" | "maven" | "nuget" | "composer" | "python";
+  packages: "npm" | "maven" | "nuget" | "composer" | "python" | "cargo";
+  /** not stable yet: `pso create` asks for --experimental, and the runtime may lack capabilities the others have */
+  experimental?: true;
 }
 
 export const RUNTIMES: Readonly<Record<ServiceRuntime, RuntimeFacts>> = {
@@ -42,11 +44,15 @@ export const RUNTIMES: Readonly<Record<ServiceRuntime, RuntimeFacts>> = {
   laravel: { id: "laravel", language: "PHP", framework: "Laravel", health: "/health/ready", appliesPrefix: true, structures: ["native"], containerUser: "10001:10001", startPeriod: "30s", limits: { memory: "384m", cpus: "1.0" }, dispatchWorker: true, packages: "composer" },
   fastapi: { id: "fastapi", language: "Python", framework: "FastAPI", health: "/health/ready", appliesPrefix: true, structures: ["native"], containerUser: "10001:10001", startPeriod: "30s", limits: { memory: "384m", cpus: "1.0" }, dispatchWorker: false, packages: "python" },
   django: { id: "django", language: "Python", framework: "Django", health: "/health/ready", appliesPrefix: true, structures: ["native"], containerUser: "10001:10001", startPeriod: "30s", limits: { memory: "384m", cpus: "1.0" }, dispatchWorker: true, packages: "python" },
+  rust: { id: "rust", language: "Rust", framework: "PSO for Rust", health: "/health/ready", appliesPrefix: true, structures: ["native"], containerUser: "10001:10001", startPeriod: "20s", limits: { memory: "128m", cpus: "1.0" }, dispatchWorker: false, packages: "cargo", experimental: true },
 };
 
 export const isServiceRuntime = (v: unknown): v is ServiceRuntime => typeof v === "string" && (SERVICE_RUNTIMES as readonly string[]).includes(v);
 export const isBackendRuntime = (v: unknown): v is BackendRuntime => typeof v === "string" && (BACKEND_RUNTIMES as readonly string[]).includes(v);
 export const runtimeFacts = (r: ServiceRuntime): RuntimeFacts => RUNTIMES[r];
+/** The runtimes `pso create` offers only with --experimental. */
+export const EXPERIMENTAL_RUNTIMES: readonly ServiceRuntime[] = SERVICE_RUNTIMES.filter((r) => RUNTIMES[r].experimental === true);
+export const isExperimentalRuntime = (r: ServiceRuntime): boolean => RUNTIMES[r].experimental === true;
 
 export const FRONTEND_FRAMEWORKS = ["react", "angular", "vue"] as const;
 export type FrontendFramework = (typeof FRONTEND_FRAMEWORKS)[number];

@@ -1,11 +1,13 @@
-// Builds the PSO development kits of the non-Node runtimes (sources in dependency/dotnet, dependency/php, dependency/python) into dependency/ (organized by runtime; shipped with the CLI as
+// Builds the PSO development kits of the non-Node runtimes (sources in dependency/dotnet, dependency/php, dependency/python, dependency/rust) into dependency/ (organized by runtime; shipped with the CLI as
 // @pso/cli/dependency/ by the prepack step and the distribution configuration):
 //   dotnet/nuget/    Pso.AspNetCore, Pso.EntityFrameworkCore, Pso.Dispatch.{Redis,RabbitMQ,Kafka}, Pso.Testing  (.nupkg, dotnet pack)
 //   php/composer/    pso-laravel-<version>.zip, pso-testing-<version>.zip                 (a Composer "artifact" repository)
 //   python/wheels/   pso_sdk, pso_fastapi, pso_django, pso_testing wheels                 (pip wheel)
+//   rust/cargo/      the PSO crates as source (a Cargo workspace: Cargo.toml + crates/<crate>/{Cargo.toml,src}); a Rust service names
+//                    them as path dependencies under .pso/vendor/cargo (crates.io publication comes later)
 // and kit.json (version, the directory of each ecosystem, SHA-256 of every file; keys are <ecosystem>/<file>). The CLI copies the packages a service needs into <service>/.pso/vendor/<ecosystem>/.
 //
-//   node support/scripts/build-sdks.mjs [--only nuget,composer,python] [--out <dir>]
+//   node support/scripts/build-sdks.mjs [--only nuget,composer,python,cargo] [--out <dir>]
 // The .NET and PHP builds run in pinned toolchain containers (no SDK is installed on the machine); Python uses the local interpreter.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -16,9 +18,11 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const VERSION = JSON.parse(readFileSync(join(ROOT, "packages/cli/package.json"), "utf8")).psoSdkVersion ?? "0.3.0";
 const arg = (n) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : undefined; };
-const only = new Set((arg("only") ?? "nuget,composer,python").split(","));
+const only = new Set((arg("only") ?? "nuget,composer,python,cargo").split(","));
 const OUT = resolve(arg("out") ?? join(ROOT, "dependency"));
-const ROOTS = { nuget: "dotnet/nuget", composer: "php/composer", python: "python/wheels" };
+const ROOTS = { nuget: "dotnet/nuget", composer: "php/composer", python: "python/wheels", cargo: "rust/cargo" };
+/** The crates a Rust service may depend on (pso-test-pki only serves the framework's own tests). */
+const CARGO_CRATES = ["pso", "pso-core", "pso-data", "pso-http", "pso-json", "pso-macros", "pso-security", "pso-testing"];
 const DIR = Object.fromEntries(Object.entries(ROOTS).map(([eco, rel]) => [eco, join(OUT, ...rel.split("/"))]));
 const DOTNET_IMAGE = "mcr.microsoft.com/dotnet/sdk:10.0.404-noble";
 const PHP_IMAGE = "pso-toolchain-php:8.4";
@@ -60,9 +64,26 @@ if (only.has("python")) {
   for (const p of ["pso-sdk", "pso-fastapi", "pso-django", "pso-testing"]) run(py, ["-m", "pip", "wheel", "--no-deps", "--disable-pip-version-check", "-q", "-w", DIR.python, join(ROOT, "dependency", "python", p)]);
 }
 
-// the kit manifest covers every ecosystem present (one rebuilt with --only keeps the others)
+if (only.has("cargo")) {
+  // source, not binaries: the service compiles the crates with its own toolchain. The workspace manifest travels too (the crates inherit
+  // version, edition and lints from it), restricted to the shipped crates; tests, examples and dev-dependencies stay in the framework.
+  const src = join(ROOT, "dependency", "rust");
+  const workspace = readFileSync(join(src, "Cargo.toml"), "utf8").replace(/\r\n/g, "\n");
+  if (!/^members = \["crates\/\*"\]$/m.test(workspace)) { console.error("dependency/rust/Cargo.toml: expected members = [\"crates/*\"]"); process.exit(1); }
+  writeFileSync(join(DIR.cargo, "Cargo.toml"), workspace.replace(/^members = \["crates\/\*"\]$/m, `members = [${CARGO_CRATES.map((c) => `"crates/${c}"`).join(", ")}]`));
+  for (const crate of CARGO_CRATES) {
+    const from = join(src, "crates", crate);
+    const to = join(DIR.cargo, "crates", crate);
+    cpSync(join(from, "src"), join(to, "src"), { recursive: true });
+    const manifest = readFileSync(join(from, "Cargo.toml"), "utf8").replace(/\r\n/g, "\n");
+    writeFileSync(join(to, "Cargo.toml"), manifest.replace(/\n\[dev-dependencies\]\n(?:(?!\[)[^\n]*\n)*/g, "\n"));
+  }
+}
+
+// the kit manifest covers every ecosystem present (one rebuilt with --only keeps the others); keys are <ecosystem>/<path with />
 const files = {};
-for (const [eco, dir] of Object.entries(DIR)) if (existsSync(dir)) for (const n of readdirSync(dir).sort()) { const p = join(dir, n); if (statSync(p).isFile()) files[`${eco}/${n}`] = sha256(p); }
+const walk = (dir, base = "") => readdirSync(dir).sort().flatMap((n) => { const p = join(dir, n); const rel = base ? `${base}/${n}` : n; return statSync(p).isDirectory() ? walk(p, rel) : [[rel, p]]; });
+for (const [eco, dir] of Object.entries(DIR)) if (existsSync(dir)) for (const [rel, p] of walk(dir)) files[`${eco}/${rel}`] = sha256(p);
 const manifest = { version: VERSION, roots: ROOTS, files };
 writeFileSync(join(OUT, "kit.json"), JSON.stringify(manifest, null, 2) + "\n");
 console.log(`PSO development kits ${VERSION} -> ${relative(ROOT, OUT) || "."}`);

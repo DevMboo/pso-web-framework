@@ -38,6 +38,7 @@ export function servicesServing(root: string, config: WorkspaceConfig, r: Resour
       case "laravel": return existsSync(join(dir, "app", "Http", "Controllers", `${R}Controller.php`));
       case "fastapi": return existsSync(join(dir, "app", "routers", `${plural.replace(/-/g, "_")}.py`));
       case "django": return existsSync(join(dir, plural.replace(/-/g, "_"), "views.py"));
+      case "rust": return existsSync(join(dir, "src", "modules", plural.replace(/-/g, "_"), "mod.rs"));
       default: return false;
     }
   }).map((s) => s.name);

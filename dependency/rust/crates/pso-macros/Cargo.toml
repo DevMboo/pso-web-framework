@@ -1,0 +1,20 @@
+[package]
+name = "pso-macros"
+description = "PSO's procedural macros: #[derive(Json)], and the route and guard declarations; written on proc_macro alone"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+proc-macro = true
+
+[dev-dependencies]
+pso-json = { path = "../pso-json" }
+# the routes! examples expand to pso::Router calls
+pso = { path = "../pso" }
+
+[lints]
+workspace = true

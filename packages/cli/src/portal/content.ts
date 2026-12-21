@@ -48,6 +48,7 @@ export const GROUPS: Record<string, GroupDef[]> = {
     { id: "laravel", title: "Laravel", blurb: "PHP with the pso/laravel package." },
     { id: "fastapi", title: "FastAPI", blurb: "Python, async, with the pso SDK." },
     { id: "django", title: "Django", blurb: "Python, sync, with the pso SDK." },
+    { id: "rust", title: "Rust (experimental)", blurb: "PSO for Rust: the PSO crates on Tokio, behind --experimental." },
   ],
   security: [
     { id: "transport", title: "Keys, TLS and identity", blurb: "TLS and mutual TLS, service identity, keys and secrets.", icon: "key-round" },

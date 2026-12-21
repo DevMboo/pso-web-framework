@@ -17,13 +17,14 @@ import http from "highlight.js/lib/languages/http";
 import python from "highlight.js/lib/languages/python";
 import csharp from "highlight.js/lib/languages/csharp";
 import php from "highlight.js/lib/languages/php";
+import rust from "highlight.js/lib/languages/rust";
 import { renderDiagram } from "./diagrams.ts";
 import { slugify } from "./content.ts";
 import { useIcon } from "./icons.ts";
 
-for (const [n, l] of Object.entries({ typescript, javascript, java, bash, powershell, json, yaml, xml, sql, dockerfile, markdown, ini, http, python, csharp, php })) hljs.registerLanguage(n, l);
-const ALIAS: Record<string, string> = { tsx: "typescript", jsx: "javascript", ts: "typescript", js: "javascript", sh: "bash", shell: "bash", ps1: "powershell", pwsh: "powershell", yml: "yaml", html: "xml", md: "markdown", properties: "ini", "pso-example": "bash", console: "bash", env: "ini", dotenv: "ini", pom: "xml", mjs: "javascript", cjs: "javascript", py: "python", cs: "csharp", toml: "ini", vue: "xml" };
-const LABEL: Record<string, string> = { typescript: "TypeScript", javascript: "JavaScript", java: "Java", bash: "Shell", powershell: "PowerShell", json: "JSON", yaml: "YAML", xml: "XML", sql: "SQL", dockerfile: "Dockerfile", markdown: "Markdown", ini: "Properties", http: "HTTP", text: "Text", python: "Python", csharp: "C#", php: "PHP" };
+for (const [n, l] of Object.entries({ typescript, javascript, java, bash, powershell, json, yaml, xml, sql, dockerfile, markdown, ini, http, python, csharp, php, rust })) hljs.registerLanguage(n, l);
+const ALIAS: Record<string, string> = { tsx: "typescript", jsx: "javascript", ts: "typescript", js: "javascript", sh: "bash", shell: "bash", ps1: "powershell", pwsh: "powershell", yml: "yaml", html: "xml", md: "markdown", properties: "ini", "pso-example": "bash", console: "bash", env: "ini", dotenv: "ini", pom: "xml", mjs: "javascript", cjs: "javascript", py: "python", cs: "csharp", toml: "ini", vue: "xml", rs: "rust" };
+const LABEL: Record<string, string> = { typescript: "TypeScript", javascript: "JavaScript", java: "Java", bash: "Shell", powershell: "PowerShell", json: "JSON", yaml: "YAML", xml: "XML", sql: "SQL", dockerfile: "Dockerfile", markdown: "Markdown", ini: "Properties", http: "HTTP", text: "Text", python: "Python", csharp: "C#", php: "PHP", rust: "Rust" };
 
 export const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 

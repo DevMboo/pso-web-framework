@@ -37,6 +37,7 @@ support/fixtures/pso-cloud-validation/signed/
 /dependency/dotnet/nuget/
 /dependency/php/composer/
 /dependency/python/wheels/
+/dependency/rust/cargo/
 /dependency/kit.json
 
 # Secrets and local state anywhere in the tree: private keys, certificate stores, environment files, generated infrastructure.
@@ -115,6 +116,7 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 dependency/python/.venv/
+dependency/rust/target/
 # the last run of the Dispatch interoperability matrix (evidence is copied to support/docs/implementation/evidence/)
 support/scripts/interop/last-dispatch-matrix.json
 

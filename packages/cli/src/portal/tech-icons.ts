@@ -9,7 +9,7 @@ import { PORTAL_ASSETS } from "./content.ts";
  * the near-black ones. The PSO mark is the project's own logo with its gradient.
  */
 export const TECH_MARKS: Record<string, string> = {
-  react: "React", angular: "Angular", vue: "Vue", spring: "Spring Boot", dotnet: ".NET", laravel: "Laravel", fastapi: "FastAPI", django: "Django",
+  react: "React", angular: "Angular", vue: "Vue", spring: "Spring Boot", dotnet: ".NET", laravel: "Laravel", fastapi: "FastAPI", django: "Django", rust: "Rust",
   java: "Java", php: "PHP", python: "Python", javascript: "JavaScript", typescript: "TypeScript", node: "Node.js",
   docker: "Docker", postgresql: "PostgreSQL", redis: "Redis", rabbitmq: "RabbitMQ", kafka: "Apache Kafka", nginx: "NGINX", keycloak: "Keycloak",
   opentelemetry: "OpenTelemetry", jaeger: "Jaeger", maven: "Apache Maven", npm: "npm", composer: "Composer", nuget: "NuGet", pypi: "PyPI", uv: "uv",
@@ -57,7 +57,7 @@ export function codeMark(o: { lang: string; tech?: string; icon?: string; kind: 
   if (o.tech && o.tech in TECH_MARKS) return o.tech;
   if (o.kind === "command" && o.firstCommand) {
     const tool = o.firstCommand.trim().split(/\s+/)[0]!.replace(/^\.\//, "");
-    const TOOLS: Record<string, string> = { pso: "pso", "pso-dev": "pso", docker: "docker", "docker-compose": "docker", npm: "npm", npx: "npm", mvn: "maven", mvnw: "maven", "mvnw.cmd": "maven", dotnet: "dotnet", composer: "composer", uv: "uv", pip: "pypi", node: "node" };
+    const TOOLS: Record<string, string> = { pso: "pso", "pso-dev": "pso", docker: "docker", "docker-compose": "docker", npm: "npm", npx: "npm", mvn: "maven", mvnw: "maven", "mvnw.cmd": "maven", dotnet: "dotnet", composer: "composer", uv: "uv", pip: "pypi", node: "node", cargo: "rust" };
     if (TOOLS[tool]) return TOOLS[tool]!;
     if (/^php\s+artisan\b/.test(o.firstCommand.trim())) return "laravel";
     if (/^python\s+manage\.py\b/.test(o.firstCommand.trim())) return "django";
@@ -66,6 +66,6 @@ export function codeMark(o: { lang: string; tech?: string; icon?: string; kind: 
   if (o.lang === "dockerfile") return "docker";
   // the Spring Boot section describes Spring Boot code by definition (its own page context, not a guess from the language)
   if (o.lang === "java") return o.section === "spring" ? "spring" : "java";
-  const BY_LANG: Record<string, string> = { typescript: "typescript", javascript: "javascript", csharp: "dotnet", php: "php", python: "python", vue: "vue" };
+  const BY_LANG: Record<string, string> = { typescript: "typescript", javascript: "javascript", csharp: "dotnet", php: "php", python: "python", vue: "vue", rust: "rust" };
   return BY_LANG[o.lang] ?? "";
 }

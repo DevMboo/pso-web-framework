@@ -424,5 +424,6 @@ function writeAll(ctx: Ctx, root: string, files: Record<string, string>, dryRun:
 }
 
 const COMMAND_FALLBACK = (_ctx: Ctx, runtime: string): number => {
+  if (runtime === "rust") throw new CliError("make:client is not available in the experimental Rust runtime yet (it has no service-to-service client)", "Call the other service through the orchestrator for now");
   throw new CliError(`make:client has no generator for ${runtime} services; they call others through their SDK's service client`, "See backends/service-to-service in the documentation");
 };

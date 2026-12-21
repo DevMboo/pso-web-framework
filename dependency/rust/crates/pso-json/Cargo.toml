@@ -1,0 +1,12 @@
+[package]
+name = "pso-json"
+description = "PSO's JSON: a strict RFC 8259 parser with limits, an order-preserving value, a serializer and the ToJson/FromJson traits"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

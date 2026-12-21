@@ -69,6 +69,12 @@ export const TOOLCHAINS: Readonly<Record<Exclude<BackendRuntime, "spring-boot">,
     image: { ref: "ghcr.io/astral-sh/uv:0.13.10-python3.13-trixie-slim" },
     caches: [{ volume: "pso-toolchain-uv", target: "/root/.cache/uv" }],
   },
+  rust: {
+    runtime: "rust",
+    tools: [{ bin: "cargo", versionArgs: ["--version"], parse: /(\d+\.\d+\.\d+)/, min: "1.100.0", role: "Rust and Cargo (build, tests, dependencies; rustup installs the pinned version)", install: "https://rustup.rs" }],
+    image: { ref: "pso-toolchain-rust", build: join(TOOLCHAINS_DIR, "rust") },
+    caches: [{ volume: "pso-toolchain-cargo", target: "/cargo/registry" }],
+  },
 };
 
 const newer = (a: string, b: string): boolean => {

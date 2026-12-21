@@ -39,8 +39,14 @@ const DOTNET_PKG: Record<Provider, { pkg: string; ns: string; call: string }> = 
 /** The PHP client libraries (exact versions, locked by composer.lock); Kafka uses the rdkafka extension of the service image. */
 const PHP_LIB: Record<Provider, [string, string]> = { redis: ["predis/predis", "3.8.2"], rabbitmq: ["php-amqplib/php-amqplib", "3.7.5"], kafka: ["ext-rdkafka", "*"] };
 
+/** Refuses what the runtime cannot do yet: the experimental Rust runtime has no Dispatch client (events can be declared already). */
+export function requireNativeDispatch(runtime: NativeRuntime, service: string): void {
+  if (runtime === "rust") throw new CliError(`${service}: PSO Dispatch is not available in the experimental Rust runtime yet`, "Its events can be declared already (pso make:dispatch-event writes dispatch/<service>.events.json); publishing and consuming come in a later version");
+}
+
 /** Which provider's client is a dependency of the project (null: none). */
 export function installedNativeProvider(dir: string, runtime: NativeRuntime): Provider | null {
+  if (runtime === "rust") return null;
   const read = (...p: string[]): string => { const f = join(dir, ...p); return existsSync(f) ? readFileSync(f, "utf8") : ""; };
   const providers: Provider[] = ["redis", "rabbitmq", "kafka"];
   if (runtime === "dotnet") {
@@ -74,6 +80,7 @@ export interface NativeInstall { writes: Array<[string, string]>; changes: strin
 /** The file changes that install `provider` into a native service (nothing is written here). */
 export function planNativeInstall(svc: ServiceDecl, dir: string, provider: Provider): NativeInstall {
   const runtime = svc.runtime as NativeRuntime;
+  requireNativeDispatch(runtime, svc.name);
   const writes: Array<[string, string]> = [];
   const changes: string[] = [];
   let relock = false;
@@ -138,6 +145,7 @@ export function planNativeInstall(svc: ServiceDecl, dir: string, provider: Provi
 /** The changes that remove the provider client and disable Dispatch (event declarations and handlers stay). */
 export function planNativeRemove(svc: ServiceDecl, dir: string): NativeInstall {
   const runtime = svc.runtime as NativeRuntime;
+  requireNativeDispatch(runtime, svc.name);
   const p = installedNativeProvider(dir, runtime);
   const writes: Array<[string, string]> = []; const changes: string[] = [];
   let relock = false;

@@ -67,6 +67,17 @@
       ]
     },
     {
+      "id": "sdk-rust-source",
+      "kind": "pso-source",
+      "location": "dependency/rust/ (Cargo workspace: pso, pso-core, pso-json, pso-macros, pso-http, pso-security, pso-data, pso-testing; pso-test-pki for its own tests)",
+      "installedAs": "not shipped as is (the shipped crates are copied into dependency/rust/cargo)",
+      "license": "Apache-2.0",
+      "committed": true,
+      "consumers": [
+        "support/scripts/build-sdks.mjs"
+      ]
+    },
+    {
       "id": "kit-dotnet",
       "kind": "pso-package",
       "location": "dependency/dotnet/nuget/",
@@ -101,6 +112,18 @@
       "consumers": [
         "packages/cli/src/runtimes/sdk.ts (vendored into <service>/.pso/vendor/python)",
         "support/scripts/interop/dispatch-matrix.mjs"
+      ]
+    },
+    {
+      "id": "kit-rust",
+      "kind": "pso-package",
+      "location": "dependency/rust/cargo/",
+      "installedAs": "node_modules/@pso/cli/dependency/rust/cargo/",
+      "license": "Apache-2.0",
+      "committed": false,
+      "builtBy": "node support/scripts/build-sdks.mjs --only cargo",
+      "consumers": [
+        "packages/cli/src/runtimes/sdk.ts (vendored into <service>/.pso/vendor/cargo)"
       ]
     },
     {

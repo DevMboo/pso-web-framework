@@ -1,0 +1,15 @@
+[package]
+name = "pso-test-pki"
+description = "Test-only: a certificate authority, server and client certificates made at run time (ECDSA P-256 through ring), so no private key is kept in the repository"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+ring = { workspace = true, features = ["alloc"] }
+
+[lints]
+workspace = true

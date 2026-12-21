@@ -197,6 +197,10 @@
           "to": "node_modules/@pso/cli/dependency/python/wheels"
         },
         {
+          "from": "dependency/rust/cargo",
+          "to": "node_modules/@pso/cli/dependency/rust/cargo"
+        },
+        {
           "from": "packages/cli/toolchains",
           "to": "node_modules/@pso/cli/toolchains"
         },

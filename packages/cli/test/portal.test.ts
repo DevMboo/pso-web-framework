@@ -409,7 +409,8 @@ test("backends: one group per runtime under Backends, in the selector's order, a
   const groups = [...html.matchAll(/<details class="nav-sub" data-group="backends\/([a-z]+)" data-tech="([a-z]+)"( open)?>/g)];
   assert.ok(groups.length >= 1, "Backends has runtime groups");
   for (const g of groups) assert.equal(g[1], g[2], "a group is marked with its runtime");
-  const order = ["spring", "dotnet", "laravel", "fastapi", "django"];
+  // the selector's runtimes, then the experimental ones (Rust is not in the selector)
+  const order = ["spring", "dotnet", "laravel", "fastapi", "django", "rust"];
   const ids = groups.map((g) => g[1]!);
   assert.deepEqual(ids, order.filter((t) => ids.includes(t)), "groups follow the selector's order");
   assert.equal(groups.find((g) => g[1] === "spring")?.[3], " open", "the current page's group is open");

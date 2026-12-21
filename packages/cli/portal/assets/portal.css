@@ -20,7 +20,7 @@
   --pso-pink: #e66fb0; --pso-periwinkle: #7d90ff;
   /* official colours of the technology marks (portal/assets/tech/ATTRIBUTION.md) */
   --brand-react: #61dafb; --brand-angular: #0f0f11; --brand-vue: #4fc08d; --brand-spring: #6db33f; --brand-dotnet: #512bd4; --brand-laravel: #ff2d20;
-  --brand-fastapi: #009688; --brand-django: #092e20; --brand-java: #000000; --brand-php: #777bb4; --brand-python: #3776ab; --brand-javascript: #f7df1e;
+  --brand-fastapi: #009688; --brand-django: #092e20; --brand-rust: #000000; --brand-java: #000000; --brand-php: #777bb4; --brand-python: #3776ab; --brand-javascript: #f7df1e;
   --brand-typescript: #3178c6; --brand-node: #5fa04e; --brand-docker: #2496ed; --brand-postgresql: #4169e1; --brand-redis: #ff4438; --brand-rabbitmq: #ff6600;
   --brand-kafka: #231f20; --brand-nginx: #009639; --brand-keycloak: #4d4d4d; --brand-opentelemetry: #000000; --brand-jaeger: #66cfe3; --brand-maven: #c71a36;
   --brand-npm: #cb3837; --brand-composer: #885630; --brand-nuget: #004880; --brand-pypi: #3775a9; --brand-uv: #de5fe9;
@@ -38,7 +38,7 @@
   --ft-dir: oklch(82% 0.12 75); --ft-ts: oklch(80% 0.11 230); --ft-java: oklch(76% 0.13 45); --ft-sql: oklch(80% 0.15 150); --ft-cfg: oklch(78% 0.1 300); --ft-sh: oklch(80% 0.1 190); --ft-doc: oklch(69% 0.01 80); --cmd-bg: oklch(12% 0.004 75); --cmd-prompt: var(--accent); --out-bar: oklch(44% 0.01 75);
   --shadow-1: 0 8px 24px oklch(4% 0.004 75 / .35); --shadow-pop: 0 24px 64px oklch(4% 0.004 75 / .6);
   --glow: radial-gradient(55% 60% at 80% 0%, color-mix(in oklab, var(--pso-pink) 12%, transparent), transparent 70%);
-  --brand-angular: var(--brand-mark-on-dark); --brand-django: var(--brand-mark-on-dark); --brand-java: var(--brand-mark-on-dark); --brand-kafka: var(--brand-mark-on-dark);
+  --brand-angular: var(--brand-mark-on-dark); --brand-django: var(--brand-mark-on-dark); --brand-rust: var(--brand-mark-on-dark); --brand-java: var(--brand-mark-on-dark); --brand-kafka: var(--brand-mark-on-dark);
   --brand-keycloak: var(--brand-mark-on-dark); --brand-opentelemetry: var(--brand-mark-on-dark); --brand-nuget: oklch(70% 0.1 245);
 }
 :root[data-theme="light"] {
@@ -53,7 +53,7 @@
   --shadow-1: 0 8px 24px oklch(25% 0.02 75 / .08); --shadow-pop: 0 24px 64px oklch(25% 0.02 75 / .18);
   --glow: radial-gradient(55% 60% at 80% 0%, color-mix(in oklab, var(--pso-pink) 9%, transparent), transparent 70%);
   /* the light theme keeps every mark in its official colour (the dark theme lightens the near-black ones) */
-  --brand-angular: #0f0f11; --brand-django: #092e20; --brand-java: #000000; --brand-kafka: #231f20; --brand-keycloak: #4d4d4d; --brand-opentelemetry: #000000; --brand-nuget: #004880;
+  --brand-angular: #0f0f11; --brand-django: #092e20; --brand-rust: #000000; --brand-java: #000000; --brand-kafka: #231f20; --brand-keycloak: #4d4d4d; --brand-opentelemetry: #000000; --brand-nuget: #004880;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -516,7 +516,7 @@ html:not(.tech-js) .tech-bar [role="tablist"], html:not(.tech-js) .tech-select {
 .ti { width: 1em; height: 1em; flex: none; vertical-align: -0.14em; color: var(--brand-mark, currentColor); }
 .ti-react { --brand-mark: var(--brand-react); } .ti-angular { --brand-mark: var(--brand-angular); } .ti-vue { --brand-mark: var(--brand-vue); }
 .ti-spring { --brand-mark: var(--brand-spring); } .ti-dotnet { --brand-mark: var(--brand-dotnet); } .ti-laravel { --brand-mark: var(--brand-laravel); }
-.ti-fastapi { --brand-mark: var(--brand-fastapi); } .ti-django { --brand-mark: var(--brand-django); } .ti-java { --brand-mark: var(--brand-java); }
+.ti-fastapi { --brand-mark: var(--brand-fastapi); } .ti-django { --brand-mark: var(--brand-django); } .ti-rust { --brand-mark: var(--brand-rust); } .ti-java { --brand-mark: var(--brand-java); }
 .ti-php { --brand-mark: var(--brand-php); } .ti-python { --brand-mark: var(--brand-python); } .ti-javascript { --brand-mark: var(--brand-javascript); }
 .ti-typescript { --brand-mark: var(--brand-typescript); } .ti-node { --brand-mark: var(--brand-node); } .ti-docker { --brand-mark: var(--brand-docker); }
 .ti-postgresql { --brand-mark: var(--brand-postgresql); } .ti-redis { --brand-mark: var(--brand-redis); } .ti-rabbitmq { --brand-mark: var(--brand-rabbitmq); }

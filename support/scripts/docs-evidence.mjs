@@ -56,6 +56,12 @@ const PAGE_EVIDENCE = {
   "reference/startup-failures": [["test", "packages/cli/test/docs-startup.test.ts"]],
   "dispatch/operate/diagnostics": [["test", "packages/cli/test/docs-dispatch.test.ts"], ["transcript", "support/docs/implementation/evidence/dispatch-lab.txt"]],
   "concepts/structure/manual-crud-0-1": [["transcript", "support/docs/implementation/evidence/crud-transcript.txt"], ["transcript", "support/docs/implementation/evidence/crud-extensions-gateway-transcript.txt"], ["transcript", "support/docs/implementation/evidence/crud-extensions-maven-transcript.txt"], ["transcript", "support/docs/implementation/evidence/crud-outage-maven-transcript.txt"], ["transcript", "support/docs/implementation/evidence/crud-catalog-startup.log"], ["transcript", "support/docs/implementation/evidence/crud-401-gateway.log"], ["test", "packages/cli/test/spring-crud-example.test.ts"], ["test", "packages/cli/test/spring-crud-extensions.test.ts"], ["test", "packages/cli/test/docs-quality.test.ts"]],
+  // the experimental Rust runtime: transcripts of a real run (create, build, test, dev, curl, refused starts)
+  "backends/rust/overview": [["transcript", "support/docs/implementation/evidence/tutorials/rust-backend.txt"], ["test", "packages/cli/test/runtime-rust.test.ts"]],
+  "backends/rust/configuration": [["transcript", "support/docs/implementation/evidence/tutorials/rust-backend.txt"], ["test", "packages/cli/test/runtime-rust.test.ts"]],
+  "backends/rust/database": [["transcript", "support/docs/implementation/evidence/tutorials/rust-backend.txt"], ["test", "packages/cli/test/runtime-rust.test.ts"]],
+  "backends/rust/security": [["transcript", "support/docs/implementation/evidence/tutorials/rust-backend.txt"], ["test", "packages/cli/test/runtime-rust.test.ts"]],
+  "backends/rust/testing": [["transcript", "support/docs/implementation/evidence/tutorials/rust-backend.txt"], ["test", "packages/cli/test/runtime-rust.test.ts"]],
 };
 
 function replayCorpus() {

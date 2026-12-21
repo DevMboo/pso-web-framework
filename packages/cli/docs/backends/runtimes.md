@@ -1,9 +1,9 @@
 ---
 title: Backend runtimes
-description: Spring Boot stays the default; ASP.NET Core, Laravel, FastAPI and Django services are created, built, tested, run and deployed by the same CLI, each with its ecosystem's own tools and practices, behind the same PSO security, observability and messaging contracts.
+description: Spring Boot stays the default; ASP.NET Core, Laravel, FastAPI and Django services (and, experimentally, Rust) are created, built, tested, run and deployed by the same CLI, each with its ecosystem's own tools and practices, behind the same PSO security, observability and messaging contracts.
 order: 50
 status: implemented
-keywords: [runtime, spring boot, dotnet, asp.net core, laravel, php, fastapi, django, python, toolchain, sdk, nuget, composer, uv]
+keywords: [runtime, spring boot, dotnet, asp.net core, laravel, php, fastapi, django, python, rust, experimental, toolchain, sdk, nuget, composer, uv, cargo]
 related: [backends/spring/project-structure, backends/spring/persistence, dispatch/overview, reference/environment-variables]
 ---
 > [!STATUS]
@@ -17,6 +17,7 @@ pso create service billing --runtime dotnet    # ASP.NET Core (.NET 10 LTS)
 pso create service inventory --runtime laravel # Laravel 13 on PHP 8.4
 pso create service intelligence --runtime fastapi
 pso create service reports --runtime django    # Django 5.2 LTS + Django REST framework
+pso create service catalog --runtime rust --experimental  # PSO for Rust (experimental)
 ```
 
 An unknown runtime is refused before any file is written. The runtime is recorded in `pso.workspace.json`, so `pso build`, `pso test`, `pso dev`, the `make:*` generators, Docker and the infrastructure commands find it on their own.
@@ -32,6 +33,11 @@ Each runtime has its own group under Backends: configuration, database, security
 | [`laravel`](/backends/laravel/overview) | Laravel 13, PHP 8.4 | Composer, `composer.lock` | Eloquent + migrations | PHPUnit | FrankenPHP, non-root |
 | [`fastapi`](/backends/fastapi/overview) | FastAPI, Python 3.13 | `pyproject.toml` + `uv.lock` | SQLAlchemy 2 + Alembic | pytest | Uvicorn, non-root |
 | [`django`](/backends/django/overview) | Django 5.2 LTS + DRF | `pyproject.toml` + `uv.lock` | Django ORM + migrations | pytest-django | Gunicorn, non-root |
+| [`rust`](/backends/rust/overview) (experimental) | PSO for Rust, Rust 1.100 on Tokio | Cargo, `Cargo.lock` | SQL in repository modules + SQL migrations (PSO's own PostgreSQL driver) | `cargo test` + `pso-testing` | the release binary, non-root |
+
+### The experimental runtime
+
+`rust` is **experimental**. `pso create service <name> --runtime rust` is refused until `--experimental` is added, and `--experimental` on any other runtime is refused too, so the flag always means the same thing. The runtime is built on PSO's own crates. Its only third-party crates are Tokio, ring, rustls and tokio-rustls, and PSO never writes its own cryptography or TLS. It follows the same contracts as the other runtimes for security, problems, configuration, logs, health and migrations. It does not call other services or use Dispatch yet. Each of those is refused with a message, never imitated ([its limits](/backends/rust/overview#limits-and-what-goes-wrong)). It is not in the backend selector at the top of the docs, and the examples that follow that selector do not include it; [its own pages](/backends/rust/overview) show its code.
 
 Every direct dependency is pinned to an exact version and the full resolution is locked. No floating versions are generated. Each runtime gets the same reference Product CRUD as the Spring template, with the same API, the same Problem Details and the same scopes, so a client cannot tell them apart.
 
@@ -235,6 +241,7 @@ products/migrations/
 | Laravel | writes an empty migration, `database/migrations/<yyyy_mm_dd_hhmmss>_add_notes.php` |
 | FastAPI | runs `uv run alembic revision -m "add notes" --rev-id=<yyyymmddhhmmss>`: an empty revision you complete |
 | Django | runs `uv run python manage.py makemigrations --name add_notes` (`No changes detected` when no model changed) |
+| Rust | writes the next SQL file, `migrations/V<n>__add_notes.sql`, applied at the service's next start |
 
 The tool runs with the service's `PSO_SERVICE_NAME` and `PSO_SERVICE_PREFIX`, so the settings load without a `.env` file.
 
@@ -242,7 +249,7 @@ The tool runs with the service's `PSO_SERVICE_NAME` and `PSO_SERVICE_PREFIX`, so
 
 ## Tools: installed, or the pinned toolchain image
 
-The CLI uses the ecosystem's own tool (`dotnet`, `php` + `composer`, `uv`) when it is installed and new enough. Otherwise it runs the same command in a pinned toolchain image (Docker), with the project mounted. **PSO never installs a language runtime or changes your system.** Choose explicitly with `--toolchain native|docker` or `PSO_TOOLCHAIN`. `pso doctor` shows, for every runtime, which tools it found and what will be used:
+The CLI uses the ecosystem's own tool (`dotnet`, `php` + `composer`, `uv`, `cargo`) when it is installed and new enough. Otherwise it runs the same command in a pinned toolchain image (Docker), with the project mounted. **PSO never installs a language runtime or changes your system.** Choose explicitly with `--toolchain native|docker` or `PSO_TOOLCHAIN`. `pso doctor` shows, for every runtime, which tools it found and what will be used:
 
 ```text evidence="expected"
 missing dotnet     not found  (dotnet: .NET SDK (build, test, EF Core migrations), >= 10.0.100 - install: https://dotnet.microsoft.com/download/dotnet/10.0)
@@ -252,7 +259,7 @@ ok      php        8.5.11  (laravel: PHP (artisan, tests), >= 8.3.0)
 
 ## The PSO SDKs
 
-Generated services consume versioned PSO packages, never copied source: `Pso.AspNetCore`, `Pso.EntityFrameworkCore` and `Pso.Dispatch.*` (NuGet), `pso/laravel` (Composer), and `pso-sdk`, `pso-fastapi` and `pso-django` (Python). They are vendored per service into `.pso/vendor/<ecosystem>` from the development kit that ships with the CLI (`node_modules/@pso/cli/dependency/`, organized as `dotnet/nuget`, `php/composer` and `python/wheels` with a `kit.json` that records the SHA-256 of every package; a copy that does not match is refused). `PSO_SDK_DIR` points at another kit. Every SDK implements the same contracts:
+Generated services consume versioned PSO packages, never copied source: `Pso.AspNetCore`, `Pso.EntityFrameworkCore` and `Pso.Dispatch.*` (NuGet), `pso/laravel` (Composer), `pso-sdk`, `pso-fastapi` and `pso-django` (Python), and the `pso` crates (Rust, vendored as source). They are vendored per service into `.pso/vendor/<ecosystem>` from the development kit that ships with the CLI (`node_modules/@pso/cli/dependency/`, organized as `dotnet/nuget`, `php/composer`, `python/wheels` and `rust/cargo` with a `kit.json` that records the SHA-256 of every package; a copy that does not match is refused). `PSO_SDK_DIR` points at another kit. Every SDK implements the same contracts:
 
 - **Security.** JWT validation with asymmetric algorithms only, exact issuer, audience, required `exp` and `sub`, a JWKS access policy (private addresses refused unless approved, no redirects), scopes from `scope` and `scp`, roles from a configurable claim, deny by default, and access decided before the body is parsed.
 - **Transport.** TLS and mutual TLS from `PSO_TLS_*`, and service-to-service clients with bounded retries for idempotent requests (a POST or PATCH only with an `Idempotency-Key` and `PSO_UPSTREAM_<NAME>_RETRY_NON_IDEMPOTENT=true`) and an opt-in circuit breaker.
@@ -260,11 +267,13 @@ Generated services consume versioned PSO packages, never copied source: `Pso.Asp
 - **Operations.** Redacted JSON logs with correlation ids, rate limiting, health (`/health/live`, `/health/ready`), metrics, graceful shutdown, and secrets read from files (`PSO_SECRET_FILES`).
 - **Messaging.** PSO Dispatch: the same envelope, signatures, idempotency, retry and dead letters as everywhere else (see [Dispatch in the native runtimes](/dispatch/native-runtimes)).
 
+The Rust crates implement the security, errors and operations contracts. They do not yet implement the service-to-service client or Dispatch ([Rust Dispatch](/backends/rust/dispatch), [Rust calls to other services](/backends/rust/http-client)).
+
 All of them read the same neutral environment (`PSO_SERVICE_NAME`, `PSO_JWT_*`, `PSO_DB_*`, `PSO_DISPATCH_*` and the rest; see the [environment variables](/reference/environment-variables)).
 
 ## Generators
 
-`make:*` follows the runtime. `pso make:controller invoices --service billing` writes a C# controller, a Laravel controller, a FastAPI router or a DRF view set. A generator that has no meaning in a runtime (a Spring port or adapter, for example) fails **before** any file is written and names the native equivalent. Django applications are created with `pso make:app <name> --service <service>`. `pso make:client <service> --service <native service>` generates a typed client of another service from its contract in each runtime's idiom (C# records, PHP readonly DTOs, Pydantic models for FastAPI, dataclasses for Django) on top of the SDK's service client ([generated clients](/backends/service-to-service#generated-clients)).
+`make:*` follows the runtime. `pso make:controller invoices --service billing` writes a C# controller, a Laravel controller, a FastAPI router, a DRF view set, or a Rust module folder (`src/modules/invoices/routes.rs` and `controller.rs`, declared and added to the route table). A generator that has no meaning in a runtime (a Spring port or adapter, for example) fails **before** any file is written and names the native equivalent. Django applications are created with `pso make:app <name> --service <service>`. `pso make:client <service> --service <native service>` generates a typed client of another service from its contract in each runtime's idiom (C# records, PHP readonly DTOs, Pydantic models for FastAPI, dataclasses for Django) on top of the SDK's service client ([generated clients](/backends/service-to-service#generated-clients)).
 
 ## Limits and what is not supported
 

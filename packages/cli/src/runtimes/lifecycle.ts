@@ -14,7 +14,9 @@ export function toolchainMode(ctx: Ctx): ToolchainMode {
   return v;
 }
 
-const lockFile: Record<NativeRuntime, string> = { dotnet: "src", laravel: "composer.lock", fastapi: "uv.lock", django: "uv.lock" };
+/** The lock file of each runtime (.NET: one packages.lock.json per project under src/). */
+export const lockFileOf = (runtime: NativeRuntime): string => (runtime === "dotnet" ? "packages.lock.json" : lockFile[runtime]);
+const lockFile: Record<NativeRuntime, string> = { dotnet: "src", laravel: "composer.lock", fastapi: "uv.lock", django: "uv.lock", rust: "Cargo.lock" };
 
 const tail = (r: { stdout?: string | null; stderr?: string | null }, n = 12): string => `${r.stdout ?? ""}${r.stderr ?? ""}`.split(/\r?\n/).filter(Boolean).slice(-n).join("\n");
 
@@ -36,7 +38,7 @@ export function prepareNativeService(ctx: Ctx, dir: string, runtime: NativeRunti
   const integ = integrationOf(runtime);
   const notes: string[] = [];
   const v = vendorKit(dir, integ.ecosystem);
-  notes.push(`PSO development kit ${v.files.length} package(s) -> ${dir.split(/[\\/]/).slice(-2).join("/")}/.pso/vendor/${integ.ecosystem}`);
+  notes.push(`PSO development kit ${v.files.length} ${integ.ecosystem === "cargo" ? "source file(s)" : "package(s)"} -> ${dir.split(/[\\/]/).slice(-2).join("/")}/.pso/vendor/${integ.ecosystem}`);
   if (ctx.flags["no-lock"] === true) return notes;
   let tc: Toolchain;
   try { tc = resolveToolchain(runtime, toolchainMode(ctx)); }

@@ -1,0 +1,25 @@
+[package]
+name = "pso-data"
+description = "PSO's PostgreSQL client: the wire protocol, SCRAM-SHA-256 through ring, TLS through rustls, a connection pool and SQL migrations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pso-core = { path = "../pso-core" }
+pso-json = { path = "../pso-json" }
+pso-http = { path = "../pso-http" }
+ring = { workspace = true, features = ["alloc"] }
+tokio = { workspace = true, features = ["net", "io-util", "time", "sync"] }
+rustls = { workspace = true, features = ["ring", "std", "tls12"] }
+tokio-rustls = { workspace = true, features = ["ring", "tls12"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+pso-test-pki = { path = "../pso-test-pki" }
+
+[lints]
+workspace = true

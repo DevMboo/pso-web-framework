@@ -8,6 +8,7 @@ import { requireWorkspace, emit, type Command, type Ctx } from "../commands.ts";
 import { relockNative } from "../commands-dispatch.ts";
 import { CliError } from "../fsx.ts";
 import { npmInvocation } from "../proc.ts";
+import { integrationOf, isNativeRuntime } from "../runtimes/integrations.ts";
 import { PSO_SDK_VERSION, vendorKit } from "../runtimes/sdk.ts";
 import { frameworkSpecs } from "../specs.ts";
 import { vendorFramework } from "../vendor.ts";
@@ -168,12 +169,31 @@ function planPython(t: TestTarget): Plan {
   return p;
 }
 
+/** Rust: pso-testing (from the PSO kit, as a path dependency) and tokio for async tests, in [dev-dependencies]. */
+function planRust(t: TestTarget): Plan {
+  const p: Plan = { writes: [], changes: [], kept: [], after: [] };
+  const file = join(t.dir, "Cargo.toml");
+  if (!existsSync(file)) throw new CliError(`${t.name} has no Cargo.toml`);
+  let toml = read(file); const before = toml;
+  const add: string[] = [];
+  if (!/^pso-testing\s*=/m.test(toml)) add.push('pso-testing = { path = ".pso/vendor/cargo/crates/pso-testing" }');
+  // a tokio in [dependencies] serves the tests too
+  if (!/^tokio\s*=/m.test(toml)) add.push('tokio = { version = "1.55", features = ["rt-multi-thread", "macros"] }');
+  if (!add.length) { p.kept.push("pso-testing (already present)"); return p; }
+  if (!/^\[dev-dependencies\]/m.test(toml)) toml = `${toml.replace(/\s*$/, "")}\n\n[dev-dependencies]\n`;
+  toml = toml.replace(/^\[dev-dependencies\][^\n]*\n/m, (m) => `${m}${add.join("\n")}\n`);
+  p.changes.push(`Cargo.toml: [dev-dependencies] + ${add.map((a) => a.split(" ")[0]).join(", ")}`);
+  if (toml !== before) { p.writes.push([file, toml]); p.after.push("kit", "relock"); }
+  return p;
+}
+
 function planFor(t: TestTarget): Plan {
   switch (t.runtime) {
     case "spring-boot": return planSpring(t);
     case "dotnet": return planDotnet(t);
     case "laravel": return planLaravel(t);
     case "fastapi": case "django": return planPython(t);
+    case "rust": return planRust(t);
     default: return planNode(t);
   }
 }
@@ -181,7 +201,7 @@ function planFor(t: TestTarget): Plan {
 function apply(ctx: Ctx, t: TestTarget, p: Plan): string[] {
   const notes: string[] = [];
   for (const [f, c] of p.writes) { mkdirSync(join(f, ".."), { recursive: true }); writeFileSync(f, c); }
-  if (p.after.includes("kit")) { const eco = t.runtime === "dotnet" ? "nuget" : t.runtime === "laravel" ? "composer" : "python"; vendorKit(t.dir, eco); notes.push(`PSO development kit -> .pso/vendor/${eco}`); }
+  if (p.after.includes("kit") && isNativeRuntime(t.runtime)) { const eco = integrationOf(t.runtime).ecosystem; vendorKit(t.dir, eco); notes.push(`PSO development kit -> .pso/vendor/${eco}`); }
   if (p.after.includes("relock")) relockNative(ctx, t.dir, t.runtime as never, notes);
   if (p.after.includes("vendor-node")) { const v = vendorFramework(t.dir); notes.push(`vendored ${v.packages.length} framework package(s) into vendor/pso`); }
   if (p.after.includes("npm-install") && ctx.flags["no-install"] !== true) {

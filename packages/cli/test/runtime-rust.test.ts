@@ -1,0 +1,267 @@
+// The experimental Rust runtime in the CLI: the --experimental gate, the service-rust template (with and without the CRUD), its
+// generators, Rust's test harness read from its text output, the testing:install plan, and what the runtime refuses because it does not
+// have it yet (Dispatch, make:client). No Rust toolchain is needed: the services are created with --no-lock.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { pso, tmp } from "./helpers.ts";
+import { RUNTIMES, isExperimentalRuntime, EXPERIMENTAL_RUNTIMES } from "@pso/core";
+import { integrationOf, nextSqlVersion } from "../src/runtimes/integrations.ts";
+import { nativeMakeFiles, rustModuleRegistration } from "../src/runtimes/generators.ts";
+import { lockFileOf } from "../src/runtimes/lifecycle.ts";
+import { fromLibtest } from "../src/testing/normalize.ts";
+import { planFor } from "../src/testing/adapters.ts";
+import { nativeDenyByDefault } from "../src/commands-security.ts";
+import { nativeHandlers } from "../src/commands-studio.ts";
+
+const dirs: string[] = [];
+after(() => { for (const d of dirs) { try { rmSync(d, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); } catch { /* the OS reaps temp */ } } });
+
+const SKIP = new Set([".pso", "target"]);
+function files(dir: string, base = dir): string[] {
+  return readdirSync(dir).flatMap((n) => { const p = join(dir, n); return SKIP.has(n) ? [] : statSync(p).isDirectory() ? files(p, base) : [relative(base, p).replace(/\\/g, "/")]; });
+}
+
+async function workspace(prefix: string): Promise<string> {
+  const root = tmp(prefix); dirs.push(root);
+  assert.equal((await pso(root, "create", "workspace", "shop")).code, 0);
+  return join(root, "shop");
+}
+
+test("rust is an experimental runtime: pso create asks for --experimental, and the flag belongs to it only", async () => {
+  assert.equal(isExperimentalRuntime("rust"), true);
+  assert.deepEqual([...EXPERIMENTAL_RUNTIMES], ["rust"]);
+  assert.equal(RUNTIMES.rust.packages, "cargo");
+  const ws = await workspace("pso-rust-gate-");
+  const refused = await pso(ws, "create", "service", "catalog", "--runtime", "rust", "--no-lock");
+  assert.equal(refused.code, 1);
+  assert.match(refused.err, /experimental/);
+  assert.match(refused.err, /--runtime rust --experimental/);
+  const misplaced = await pso(ws, "create", "service", "billing", "--runtime", "fastapi", "--experimental", "--no-lock");
+  assert.equal(misplaced.code, 1);
+  assert.match(misplaced.err, /--experimental applies to a service of an experimental runtime/);
+  const unknown = await pso(ws, "create", "service", "billing", "--runtime", "go");
+  assert.match(unknown.err, /experimental, with --experimental: rust/);
+  assert.deepEqual(readdirSync(join(ws, "services")).filter((d) => d !== ".gitkeep"), [], "nothing was written");
+});
+
+test("the service-rust template: the CRUD or none, no marker left, the kit vendored as a source tree, a health test in both", async () => {
+  const ws = await workspace("pso-rust-tpl-");
+  for (const tpl of ["crud", "empty"] as const) {
+    const name = `${tpl}-svc`;
+    const r = await pso(ws, "create", "service", name, "--runtime", "rust", "--experimental", "--template", tpl, "--no-lock");
+    assert.equal(r.code, 0, r.err);
+    const dir = join(ws, "services", name), all = files(dir);
+    for (const f of all) assert.doesNotMatch(readFileSync(join(dir, f), "utf8"), /pso:crud|\{\{\w+\}\}/, `${name}/${f}: marker or variable left`);
+    assert.ok(all.includes("tests/health.rs"), `${name}: health test`);
+    assert.ok(all.includes("migrations/README.md"), `${name}: the migrations folder exists`);
+    const product = all.filter((f) => /product/i.test(f));
+    if (tpl === "empty") assert.deepEqual(product, [], `${name}: CRUD left in ${product.join(", ")}`);
+    else assert.deepEqual(product.sort(), ["migrations/V1__create_products.sql", ...["controller", "mod", "model", "repository", "request", "routes", "service"].map((f) => `src/modules/products/${f}.rs`), "tests/product_request.rs", "tests/products.rs"]);
+    // the shared part (src/app/) and the modules folder exist in both; the CRUD is one module, declared and routed
+    for (const f of ["src/lib.rs", "src/app/mod.rs", "src/app/state.rs", "src/app/routes.rs", "src/modules/mod.rs"]) assert.ok(all.includes(f), `${name}: ${f}`);
+    assert.equal(/pub mod products;/.test(readFileSync(join(dir, "src", "modules", "mod.rs"), "utf8")), tpl === "crud");
+    assert.equal(/modules::products::routes\(\)/.test(readFileSync(join(dir, "src", "app", "routes.rs"), "utf8")), tpl === "crud");
+    assert.match(readFileSync(join(dir, "Cargo.toml"), "utf8"), new RegExp(`name = "${name}"`));
+    // the kit: the PSO workspace manifest and the crates as source, under .pso/vendor/cargo (the paths Cargo.toml names)
+    const kit = join(dir, ".pso", "vendor", "cargo");
+    assert.ok(statSync(join(kit, "Cargo.toml")).isFile());
+    for (const c of ["pso", "pso-json", "pso-testing"]) assert.ok(statSync(join(kit, "crates", c, "src", "lib.rs")).isFile(), c);
+    assert.doesNotMatch(readFileSync(join(kit, "crates", "pso-security", "Cargo.toml"), "utf8"), /dev-dependencies|pso-test-pki/, "dev-dependencies stay in the framework");
+  }
+  const ws2 = JSON.parse(readFileSync(join(ws, "pso.workspace.json"), "utf8")) as { services: Array<{ name: string; runtime: string; health: string }> };
+  assert.deepEqual(ws2.services.map((s) => [s.name, s.runtime, s.health]), [["crud-svc", "rust", "/health/ready"], ["empty-svc", "rust", "/health/ready"]]);
+});
+
+test("the rust integration: lock file, commands, CRUD files, and SQL migrations numbered after the last one", () => {
+  const rust = integrationOf("rust");
+  assert.equal(lockFileOf("rust"), "Cargo.lock");
+  assert.deepEqual(rust.lock, [["cargo", "generate-lockfile"]]);
+  assert.deepEqual(rust.build.at(-1), ["cargo", "clippy", "--locked", "--all-targets", "--", "-D", "warnings"], "the lint gate is part of pso build");
+  const crud = rust.crudFiles({ name: "x", port: 1, prefix: "/x", dbname: "x", crud: true });
+  for (const f of ["src/modules/products/mod.rs", "src/modules/products/repository.rs", "migrations/V1__create_products.sql", "tests/products.rs", "tests/product_request.rs"]) assert.ok(crud(f), f);
+  for (const f of ["src/lib.rs", "src/modules/mod.rs", "src/app/routes.rs", "tests/health.rs", "migrations/README.md"]) assert.ok(!crud(f), f);
+  const dir = tmp("pso-rust-mig-"); dirs.push(dir);
+  assert.equal(nextSqlVersion(join(dir, "migrations")), 1);
+  mkdirSync(join(dir, "migrations"));
+  for (const f of ["V1__a.sql", "V7__b.sql", "README.md", "v3__c.SQL"]) writeFileSync(join(dir, "migrations", f), "");
+  assert.equal(nextSqlVersion(join(dir, "migrations")), 8);
+  assert.deepEqual(Object.keys(rust.migration(dir, "add-stock").files ?? {}), ["migrations/V8__add_stock.sql"]);
+});
+
+test("make:<kind> for a rust service writes one file of src/modules/<name>/ per role, declares it and routes it; elsewhere it is refused", () => {
+  const dir = tmp("pso-rust-make-"); dirs.push(dir);
+  assert.throws(() => nativeMakeFiles("rust", "controller", "orders", dir), /does not have the modules layout/);
+  mkdirSync(join(dir, "src", "modules"), { recursive: true }); mkdirSync(join(dir, "src", "app"));
+  writeFileSync(join(dir, "src", "modules", "mod.rs"), "//! The features.\n\npub mod products;\n");
+  writeFileSync(join(dir, "src", "app", "routes.rs"), "pub fn routes(context: Context) -> (State, Router<State>) {\n    let routes = Router::new();\n    (State::new(context), routes)\n}\n");
+  const controller = nativeMakeFiles("rust", "controller", "orders", dir);
+  assert.deepEqual(Object.keys(controller), ["src/modules/orders/routes.rs", "src/modules/orders/controller.rs"]);
+  assert.match(controller["src/modules/orders/routes.rs"]!, /scopes = \["orders:read"\];\n\n\s+GET "\/orders" scopes\("orders:read"\) => controller::list,/);
+  assert.match(controller["src/modules/orders/controller.rs"]!, /pub\(super\) async fn list/);
+  assert.match(nativeMakeFiles("rust", "dto", "orders", dir)["src/modules/orders/request.rs"]!, /pub struct OrdersRequest/);
+  assert.match(nativeMakeFiles("rust", "entity", "orders", dir)["src/modules/orders/model.rs"]!, /table `orders`/);
+  const service = nativeMakeFiles("rust", "service", "orders", dir);
+  assert.deepEqual(Object.keys(service), ["src/modules/orders/service.rs", "src/modules/orders/repository.rs"], "the service brings the repository it asks");
+  assert.match(service["src/modules/orders/repository.rs"]!, /SELECT 1 FROM orders WHERE id = \$1/);
+  assert.match(nativeMakeFiles("rust", "repository", "orders", dir)["src/modules/orders/repository.rs"]!, /pub async fn exists/);
+  assert.throws(() => nativeMakeFiles("rust", "dispatch-handler", "orders", dir), (e: Error & { hint?: string }) => /not available for a rust service/.test(e.message) && e.hint === "Available: make:controller, make:dto, make:entity, make:service, make:repository");
+  // registration: the module's mod.rs (sorted declarations, the routes re-exported), src/modules/mod.rs, the route table
+  const reg = rustModuleRegistration(dir, controller);
+  assert.equal(reg["src/modules/orders/mod.rs"], "//! Orders: one feature of the service (routes, controller, request, model, service, repository).\n\npub mod controller;\npub mod routes;\n\npub use routes::routes;\n");
+  assert.equal(reg["src/modules/mod.rs"], "//! The features.\n\npub mod orders;\npub mod products;\n");
+  assert.match(reg["src/app/routes.rs"]!, /let routes = Router::new\(\);\n    let routes = routes\.merge\(crate::modules::orders::routes\(\)\);\n    \(State::new/);
+  for (const [rel, text] of Object.entries({ ...controller, ...reg })) { mkdirSync(join(dir, rel, ".."), { recursive: true }); writeFileSync(join(dir, rel), text); }
+  const more = rustModuleRegistration(dir, nativeMakeFiles("rust", "dto", "orders", dir));
+  assert.deepEqual(Object.keys(more), ["src/modules/orders/mod.rs"], "already declared and routed: only the new file is declared");
+  assert.match(more["src/modules/orders/mod.rs"]!, /pub mod controller;\npub mod request;\npub mod routes;/);
+  assert.deepEqual(rustModuleRegistration(dir, controller), {}, "a second run changes nothing");
+});
+
+// what `cargo test --no-fail-fast` prints (Rust 1.100 on Windows): three binaries, a passing test, an assertion, an unexpected panic,
+// a pending scenario and a plain ignored test
+const OUTPUT = `   Compiling catalog v0.1.0
+     Running unittests src\\lib.rs (target\\debug\\deps\\app-0f1e.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\\product_request.rs (target\\debug\\deps\\product_request-1a2b.exe)
+
+running 4 tests
+test a_valid_request_is_normalized ... ok
+test sorting_accepts_only_the_listed_fields ... FAILED
+test validate ... ignored, PENDING: write the scenario of ProductRequest.validate
+test slow_case ... ignored
+
+failures:
+
+---- sorting_accepts_only_the_listed_fields stdout ----
+
+thread 'sorting_accepts_only_the_listed_fields' (20260) panicked at tests\\product_request.rs:3:5:
+assertion \`left == right\` failed
+  left: 401
+ right: 404
+note: run with \`RUST_BACKTRACE=1\` environment variable to display a backtrace
+
+
+failures:
+    sorting_accepts_only_the_listed_fields
+
+test result: FAILED. 1 passed; 1 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\\products.rs (target\\debug\\deps\\products-3c4d.exe)
+
+running 2 tests
+test integration::crud_lifecycle ... FAILED
+test integration::paging ... ok
+
+failures:
+
+---- integration::crud_lifecycle stdout ----
+
+thread 'integration::crud_lifecycle' (20261) panicked at tests\\products.rs:40:18:
+called \`Result::unwrap()\` on an \`Err\` value: "the database is unavailable"
+
+failures:
+    integration::crud_lifecycle
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+`;
+
+test("Rust's test harness is read from its text output: suites per test file, statuses, pending, assertions with left and right", () => {
+  const dir = tmp("pso-rust-libtest-"); dirs.push(dir);
+  mkdirSync(join(dir, "tests"));
+  writeFileSync(join(dir, "tests", "product_request.rs"), "// test\n\n\n\n\n");
+  const suites = fromLibtest(OUTPUT, { project: "catalog", projectDir: dir, runtime: "rust" });
+  assert.deepEqual(suites.map((s) => [s.name, s.file, s.tests.map((t) => `${t.name}=${t.status}`)]), [
+    ["product_request", "tests/product_request.rs", ["a_valid_request_is_normalized=passed", "sorting_accepts_only_the_listed_fields=failed", "validate=incomplete", "slow_case=skipped"]],
+    ["products", "tests/products.rs", ["integration::crud_lifecycle=failed", "integration::paging=passed"]],
+  ]);
+  const assertion = suites[0]!.tests[1]!.diagnostic!;
+  assert.equal(assertion.code, "PSO_TEST_ASSERTION_FAILED");
+  assert.equal(assertion.actual, "401");
+  assert.equal(assertion.expected, "404");
+  assert.deepEqual(assertion.location, { file: "tests/product_request.rs", line: 3, column: 5 });
+  const panic = suites[1]!.tests[0]!.diagnostic!;
+  assert.equal(panic.code, "PSO_TEST_UNEXPECTED_EXCEPTION");
+  assert.match(panic.message, /called `Result::unwrap\(\)` on an `Err` value/);
+  assert.match(suites[0]!.tests[2]!.output ?? "", /PENDING: write the scenario/);
+  // a category plus a filter: the run selects by name, the report keeps the category's tests only
+  const kept = fromLibtest(OUTPUT, { project: "catalog", projectDir: dir, runtime: "rust" }, (n) => n.includes("integration::"));
+  assert.deepEqual(kept.map((s) => s.name), ["products"]);
+});
+
+test("pso test on a rust service: the category is the module, the filter and --failed map to libtest's own selection", () => {
+  const t = { name: "catalog", kind: "service" as const, dir: ".", runtime: "rust", framework: "rust" };
+  const base = { coverage: false, watch: false, reportDir: "r", runnerReportDir: "r", psoTesting: true };
+  const harness = (p: ReturnType<typeof planFor>) => p.argv.slice(p.argv.indexOf("--") + 1);
+  assert.deepEqual(harness(planFor(t, { ...base, category: "unit" })), ["--skip", "integration::", "--skip", "contract::", "--skip", "e2e::", "--color", "never"]);
+  assert.deepEqual(harness(planFor(t, { ...base, category: "integration" })), ["integration::", "--color", "never"]);
+  assert.deepEqual(harness(planFor(t, { ...base, category: "integration", filter: "paging" })), ["paging", "--skip", "contract::", "--skip", "e2e::", "--color", "never"]);
+  assert.deepEqual(harness(planFor(t, { ...base, category: "unit", only: [{ suite: "products", name: "integration::paging" }] })), ["--exact", "integration::paging", "--color", "never"]);
+  const unit = planFor(t, { ...base, category: "unit", coverage: true });
+  assert.equal(unit.fromOutput?.keep?.("integration::paging"), false);
+  assert.equal(unit.fromOutput?.keep?.("products::request::tests::x"), true);
+  assert.deepEqual(unit.unsupported.map((u) => u.option), ["--coverage"]);
+});
+
+test("what the experimental runtime does not have yet is refused, not imitated; its events can be declared and contract-tested", async () => {
+  const ws = await workspace("pso-rust-refuse-");
+  assert.equal((await pso(ws, "create", "service", "catalog", "--runtime", "rust", "--experimental", "--no-lock")).code, 0);
+  const dispatch = await pso(ws, "dispatch:install", "redis", "--service", "catalog");
+  assert.equal(dispatch.code, 1);
+  assert.match(dispatch.err, /PSO Dispatch is not available in the experimental Rust runtime yet/);
+  const client = await pso(ws, "make:client", "catalog", "--service", "catalog");
+  assert.match(client.err, /make:client is not available in the experimental Rust runtime yet/);
+  assert.equal((await pso(ws, "make:dispatch-event", "catalog.product-created", "--service", "catalog")).code, 0);
+  const contract = await pso(ws, "make:test", "catalog.product-created", "--service", "catalog", "--type", "contract");
+  assert.equal(contract.code, 0, contract.err);
+  const text = readFileSync(join(ws, "services", "catalog", "tests", "contract_catalog_product_created.rs"), "utf8");
+  assert.match(text, /^mod contract \{$/m);
+  assert.match(text, /#\[ignore = "PENDING: /);
+  const unit = await pso(ws, "make:test", "ListQuery", "--service", "catalog");
+  assert.equal(unit.code, 0, unit.err);
+  const generated = readFileSync(join(ws, "services", "catalog", "tests", "list_query.rs"), "utf8");
+  assert.match(generated, /fn from_request\(\)/, "the methods of impl ListQuery only");
+  assert.doesNotMatch(generated, /fn validate\(\)|fn parse_sort\(\)/);
+  assert.match(generated, /Act: call app::modules::products::request::ListQuery::from_request/);
+  // deny by default: a Rust service is wired when it starts through pso::Service
+  assert.equal(nativeDenyByDefault(join(ws, "services", "catalog"), "rust"), undefined);
+  const bare = tmp("pso-rust-bare-"); dirs.push(bare);
+  mkdirSync(join(bare, "src")); writeFileSync(join(bare, "src", "main.rs"), "fn main() {}\n");
+  assert.match(nativeDenyByDefault(bare, "rust") ?? "", /pso::Service/);
+  // Studio finds the handlers of /products in the routes! table and the controller beside it
+  assert.deepEqual(nativeHandlers(join(ws, "services", "catalog"), "rust", "products"), ["src/modules/products/routes.rs", "src/modules/products/controller.rs"]);
+  assert.deepEqual(nativeHandlers(join(ws, "services", "catalog"), "rust", "orders"), []);
+});
+
+test("code shown on the Rust pages is the generated code of a service named catalog, line for line and in order", async () => {
+  const ws = await workspace("pso-rust-doccode-");
+  assert.equal((await pso(ws, "create", "service", "catalog", "--runtime", "rust", "--experimental", "--no-lock")).code, 0);
+  const svc = join(ws, "services", "catalog");
+  const norm = (l: string) => l.trim().replace(/\s+/g, " ");
+  const docs = join(import.meta.dirname, "..", "docs", "backends", "rust");
+  const problems: string[] = [];
+  let checked = 0;
+  for (const page of readdirSync(docs)) {
+    const text = readFileSync(join(docs, page), "utf8").replaceAll("\r\n", "\n");
+    // a block titled with exactly a path of the service is that file; "(abridged)", "(generated)" and prose titles are not checked
+    for (const m of text.matchAll(/```[a-z]+ title="((?:src|tests|migrations)\/[\w./-]+)"[^\n]*\n([\s\S]*?)\n```/g)) {
+      const [, file, body] = m as unknown as [string, string, string];
+      let real: string[];
+      try { real = readFileSync(join(svc, ...file.split("/")), "utf8").replaceAll("\r\n", "\n").split("\n").map(norm); } catch { problems.push(`${page}: ${file} is not a generated file`); continue; }
+      let at = 0;
+      for (const line of body.split("\n").map(norm).filter((l) => l !== "" && l !== "..." && l !== "// ...")) {
+        const k = real.findIndex((l, i) => i >= at && l === line);
+        if (k < 0) { problems.push(`${page}: ${file}: "${line}" is not in the generated file (or out of order)`); break; }
+        at = k + 1;
+      }
+      checked++;
+    }
+  }
+  assert.deepEqual(problems, []);
+  assert.ok(checked >= 8, `checked ${checked} code blocks`);
+});

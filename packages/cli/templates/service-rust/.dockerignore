@@ -1,0 +1,6 @@
+target/
+.git
+*.pem
+.env
+.env.*
+tests/

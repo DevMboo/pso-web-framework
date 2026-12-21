@@ -17,6 +17,7 @@ The PSO mark is the project's own logo (`support/assets/branding/pso-logo.svg`).
 | laravel.svg | Laravel | backend framework | #FF2D20 | CC0-1.0 (simple-icons) | https://github.com/laravel/art/tree/5a8325b064634b900f25dbb6f1cafd888b2d2211 |
 | fastapi.svg | FastAPI | backend framework | #009688 | CC0-1.0 (simple-icons) | https://github.com/tiangolo/fastapi/blob/ffb4f77a11f83132b521ba0aac6c95792c19e797/docs/en/docs/img/icon-white.svg |
 | django.svg | Django | backend framework | #092E20 | CC0-1.0 (simple-icons) | https://www.djangoproject.com/community/logos/ |
+| rust.svg | Rust | language (the experimental PSO for Rust runtime) | #000000 | CC-BY-SA-4.0 | https://www.rust-lang.org (guidelines: https://www.rust-lang.org/policies/media-guide) |
 | java.svg | OpenJDK | language (Java, as the OpenJDK mark) | #000000 | BSD-3-Clause | https://hg.openjdk.java.net/duke/duke/file/ca00f100dafc/vector/Agent.svg |
 | php.svg | PHP | language | #777BB4 | CC-BY-SA-4.0 | https://php.net/download-logos.php |
 | python.svg | Python | language | #3776AB | CC0-1.0 (simple-icons) | https://www.python.org/community/logos/ |

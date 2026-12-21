@@ -12,7 +12,7 @@ import { frameworkSpecs } from "./specs.ts";
 import { planNativeInstall, planNativeRemove } from "./runtimes/dispatch-native.ts";
 import { integrationOf, isNativeRuntime, type NativeRuntime } from "./runtimes/integrations.ts";
 import { resolveToolchain } from "./runtimes/toolchain.ts";
-import { runSteps, toolchainMode } from "./runtimes/lifecycle.ts";
+import { lockFileOf, runSteps, toolchainMode } from "./runtimes/lifecycle.ts";
 import { parseYaml, get } from "./yaml-lite.ts";
 import { dispatchHealthOf, formatDispatchHealth } from "./dispatch-health.ts";
 
@@ -115,6 +115,11 @@ const NATIVE_OUTBOX: Record<NativeRuntime, NativeOutbox> = {
     missing: "Add \"pso_django\" to INSTALLED_APPS (its migration creates pso_outbox), then python manage.py migrate",
     publish: "pso_django.dispatch.outbox.publish(\"type\", payload) inside transaction.atomic(); python manage.py pso_worker relays it",
   },
+  rust: {
+    present: () => false,
+    missing: "The transactional outbox is not available in the experimental Rust runtime yet",
+    publish: "",
+  },
 };
 
 
@@ -134,7 +139,7 @@ export function relockNative(ctx: Ctx, dir: string, runtime: NativeRuntime, chan
   try {
     const tc = resolveToolchain(runtime, toolchainMode(ctx));
     runSteps(tc, dir, integ.lock, `locking the dependencies of ${integ.label}`);
-    changes.push(`${runtime === "dotnet" ? "packages.lock.json" : runtime === "laravel" ? "composer.lock" : "uv.lock"}: re-locked (${tc.mode === "native" ? "installed tools" : `toolchain image ${tc.image}`})`);
+    changes.push(`${lockFileOf(runtime)}: re-locked (${tc.mode === "native" ? "installed tools" : `toolchain image ${tc.image}`})`);
   } catch (e) { changes.push(`warning: the lock file could not be updated now (${(e as Error).message.split("\n")[0]}); \`pso build --service ${dir.split(/[\\/]/).pop()}\` updates it`); }
 }
 

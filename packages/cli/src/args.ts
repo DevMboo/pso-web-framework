@@ -23,7 +23,7 @@ export function parseArgs(argv: string[]): Parsed {
   return { command, positionals: rest, flags };
 }
 
-export const BOOLEAN_FLAGS = new Set(["json", "dry-run", "force", "help", "yes", "no-install", "public", "install", "smoke", "mermaid", "write-manifest", "generate", "strict", "no-open", "list", "no-project", "vendor", "dev", "apply", "passphrase-stdin", "password-stdin", "ssh-secret", "purge-applications", "approve", "no-follow", "remove", "verify", "remote"]);
+export const BOOLEAN_FLAGS = new Set(["json", "dry-run", "force", "help", "yes", "no-install", "public", "install", "smoke", "mermaid", "write-manifest", "generate", "strict", "no-open", "list", "no-project", "vendor", "dev", "apply", "passphrase-stdin", "password-stdin", "ssh-secret", "purge-applications", "approve", "no-follow", "remove", "verify", "remote", "experimental"]);
 
 export const str = (v: string | boolean | undefined): string | undefined => (typeof v === "string" ? v : undefined);
 

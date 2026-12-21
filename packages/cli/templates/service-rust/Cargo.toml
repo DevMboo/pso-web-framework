@@ -1,0 +1,48 @@
+# {{name}}: a PSO service in Rust (experimental runtime). The PSO crates come from the development kit in .pso/vendor/cargo.
+[package]
+name = "{{name}}"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[lib]
+name = "app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "{{name}}"
+path = "src/main.rs"
+
+[dependencies]
+pso = { path = ".pso/vendor/cargo/crates/pso" }
+pso-json = { path = ".pso/vendor/cargo/crates/pso-json" }
+
+[dev-dependencies]
+pso-testing = { path = ".pso/vendor/cargo/crates/pso-testing" }
+tokio = { version = "1.55", features = ["rt-multi-thread", "macros"] }
+
+# the service is its own workspace; the PSO kit under .pso is a workspace of its own
+[workspace]
+exclude = [".pso"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = "symbols"

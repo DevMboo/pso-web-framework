@@ -1,0 +1,296 @@
+# PSO for Rust (experimental): transcripts behind the Verified blocks of docs/backends/rust/*.md
+# Captured 2026-12-21 on Windows 11, Rust 1.100.1, PostgreSQL 18 in a local container. Paths are <tmp>; the password and the token are removed.
+
+=== doc-02-create
+created    .dockerignore
+created    .gitignore
+created    Cargo.toml
+created    Dockerfile
+created    clippy.toml
+created    dispatch/catalog.events.json
+created    migrations/README.md
+created    migrations/V1__create_products.sql
+created    rust-toolchain.toml
+created    rustfmt.toml
+created    src/app/mod.rs
+created    src/app/routes.rs
+created    src/app/state.rs
+created    src/lib.rs
+created    src/main.rs
+created    src/modules/mod.rs
+created    src/modules/products/controller.rs
+created    src/modules/products/mod.rs
+created    src/modules/products/model.rs
+created    src/modules/products/repository.rs
+created    src/modules/products/request.rs
+created    src/modules/products/routes.rs
+created    src/modules/products/service.rs
+created    tests/health.rs
+created    tests/product_request.rs
+created    tests/products.rs
+registered "catalog" in pso.workspace.json (port 8081)
+PSO development kit 60 source file(s) -> services/catalog/.pso/vendor/cargo
+locked the dependencies (installed tools)
+
+=== doc-03-build
+[catalog] PSO for Rust (experimental, Rust 1.100): cargo fetch --locked && cargo build --locked --all-targets && cargo clippy --locked --all-targets -- -D warnings
+
+exit=0
+
+=== doc-04-test
+PSO Testing 0.3.0
+
+Project:  catalog
+Runtime:  PSO for Rust (cargo test)
+Category: Unit
+Runner:   cargo test (libtest)
+
+PASS  health             1/1
+PASS  product_request    5/5
+
+Results:
+  Total:         6
+  Passed:        6
+  Failed:        0
+  Skipped:       0
+  Incomplete:    0
+  Cancelled:     0
+
+Status:   PASSED
+Duration: 43.40 s
+Run id:   20261221145356-0d5f132f
+Exit code: 0
+exit=0
+
+=== doc-05-integ-nodb
+PSO Testing 0.3.0
+
+Project:  catalog
+Runtime:  PSO for Rust (cargo test)
+Category: Integration
+Runner:   cargo test (libtest)
+
+FAIL  products      0/3
+
+PSO_TEST_UNEXPECTED_EXCEPTION  The test threw an exception it did not expect
+
+Test:
+  products.integration::paging_sorting_and_filters
+
+Location:
+  tests/products.rs:42:36
+
+Details:
+  PostgreSQL is not configured: set PSO_DB_HOST, PSO_DB_PORT, PSO_DB_USER and PSO_DB_PASSWORD
+
+Exception: panic
+
+(original stack trace: --verbose)
+
+PSO_TEST_UNEXPECTED_EXCEPTION  The test threw an exception it did not expect
+
+Test:
+  products.integration::crud_lifecycle
+
+Location:
+  tests/products.rs:42:36
+
+Details:
+  PostgreSQL is not configured: set PSO_DB_HOST, PSO_DB_PORT, PSO_DB_USER and PSO_DB_PASSWORD
+
+Exception: panic
+
+(original stack trace: --verbose)
+
+PSO_TEST_UNEXPECTED_EXCEPTION  The test threw an exception it did not expect
+
+Test:
+  products.integration::security_and_validation_speak_the_problem_standard
+
+Location:
+  tests/products.rs:42:36
+
+Details:
+  PostgreSQL is not configured: set PSO_DB_HOST, PSO_DB_PORT, PSO_DB_USER and PSO_DB_PASSWORD
+
+Exception: panic
+
+(original stack trace: --verbose)
+
+Reproduce: pso test --service catalog --type integration
+Native:    (cd catalog && cargo test --locked --no-fail-fast -- integration:: --color never)
+
+Results:
+  Total:         3
+  Passed:        0
+  Failed:        3
+  Skipped:       0
+  Incomplete:    0
+  Cancelled:     0
+
+Status:   FAILED
+Duration: 3.80 s
+Run id:   20261221145443-2bb045bd
+Exit code: 1
+exit=1
+
+=== doc-06-integ
+PSO Testing 0.3.0
+
+Project:  catalog
+Runtime:  PSO for Rust (cargo test)
+Category: Integration
+Runner:   cargo test (libtest)
+
+PASS  products      3/3
+
+Results:
+  Total:         3
+  Passed:        3
+  Failed:        0
+  Skipped:       0
+  Incomplete:    0
+  Cancelled:     0
+
+Status:   PASSED
+Duration: 1.38 s
+Run id:   20261221145542-b45308a4
+Exit code: 0
+exit=0
+
+=== doc-07-dev
+Starting 1 service(s)...
+[pso] development identity: signing key created in .infra/identity/dev/ (never committed), public keys at http://127.0.0.1:65110/.well-known/jwks.json
+[pso] catalog: environment: the process environment, services/catalog/.env (5 variables)
+[pso] catalog: development identity: PSO_JWT_ALGORITHMS, PSO_JWT_AUDIENCE, PSO_JWT_ISSUER, PSO_JWT_JWKS_URI
+[catalog]     Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.07s
+[catalog]      Running `target\debug\catalog.exe`
+[catalog] {"ts":"2026-12-21T14:55:51.326Z","level":"info","logger":"pso.data","message":"migrations applied","service":"catalog","versions":[1]}
+[catalog] {"ts":"2026-12-21T14:55:51.326Z","level":"info","logger":"pso.http","message":"service started","service":"catalog","address":"127.0.0.1:8081","prefix":"/catalog","tls":false}
+
+Ready:
+  catalog            http://127.0.0.1:8081      READY/UP
+
+Protected routes accept a development token: pso dev:token  (every scope of the routes; --scopes a,b for fewer)
+
+Press Ctrl+C to stop.
+[catalog] {"ts":"2026-12-21T14:56:01.321Z","level":"info","logger":"pso.access","message":"request","service":"catalog","correlationId":"aca5eb15-d250-4c82-9ac4-50e8d6f1c975","traceId":"720f052251f494a3fbb54fee2ccfd8b1","method":"POST","path":"/catalog/products","status":201,"durationMs":7.4}
+[catalog] {"ts":"2026-12-21T14:56:01.357Z","level":"info","logger":"pso.access","message":"request","service":"catalog","correlationId":"066416bf-ea57-4937-9537-b773dae8e189","traceId":"3d6a216000cb8d6f807d4a48b700a806","method":"GET","path":"/catalog/products","status":200,"durationMs":2.9}
+[catalog] {"ts":"2026-12-21T14:56:01.389Z","level":"info","logger":"pso.access","message":"request","service":"catalog","correlationId":"6844c137-5fb0-465f-87fd-7165fc62d90f","traceId":"31b1598213143d7f8571214c201a0ddf","method":"GET","path":"/catalog/products","status":401,"durationMs":0.1}
+[catalog] {"ts":"2026-12-21T14:56:01.420Z","level":"info","logger":"pso.access","message":"request","service":"catalog","correlationId":"fa8f817d-2286-4ed4-a675-fcb4ec39abde","traceId":"59957d66999fec0af96eb8a2801b86c1","method":"POST","path":"/catalog/products","status":400,"durationMs":0.4}
+[catalog] {"ts":"2026-12-21T14:56:01.454Z","level":"info","logger":"pso.access","message":"request","service":"catalog","correlationId":"39ff6e81-82cc-41b1-8718-16c2104e2d25","traceId":"53ba997c2db3ba57d9b7c73e7a3aa3db","method":"POST","path":"/catalog/products","status":409,"durationMs":1.7}
+
+=== doc-09-curl
+$ curl -i -X POST .../catalog/products
+HTTP/1.1 201 Created
+date: Mon, 21 Dec 2026 14:56:01 GMT
+content-type: application/json
+location: /catalog/products/fc8ee824-abe3-4731-a6f3-ac3eeb4b0907
+x-correlation-id: aca5eb15-d250-4c82-9ac4-50e8d6f1c975
+x-content-type-options: nosniff
+referrer-policy: no-referrer
+x-frame-options: DENY
+cache-control: no-store
+content-length: 205
+
+{"id":"fc8ee824-abe3-4731-a6f3-ac3eeb4b0907","sku":"KB-100","name":"Keyboard","description":null,"price":"49.90","active":true,"createdAt":"2026-12-21T14:56:01.317Z","updatedAt":"2026-12-21T14:56:01.317Z"}
+$ list
+HTTP/1.1 200 OK
+date: Mon, 21 Dec 2026 14:56:01 GMT
+content-type: application/json
+x-correlation-id: 066416bf-ea57-4937-9537-b773dae8e189
+x-content-type-options: nosniff
+referrer-policy: no-referrer
+x-frame-options: DENY
+cache-control: no-store
+content-length: 266
+
+{"items":[{"id":"fc8ee824-abe3-4731-a6f3-ac3eeb4b0907","sku":"KB-100","name":"Keyboard","description":null,"price":"49.90","active":true,"createdAt":"2026-12-21T14:56:01.317Z","updatedAt":"2026-12-21T14:56:01.317Z"}],"page":0,"size":20,"totalItems":1,"totalPages":1}
+$ anon
+HTTP/1.1 401 Unauthorized
+date: Mon, 21 Dec 2026 14:56:01 GMT
+content-type: application/problem+json
+www-authenticate: Bearer
+x-correlation-id: 6844c137-5fb0-465f-87fd-7165fc62d90f
+x-content-type-options: nosniff
+referrer-policy: no-referrer
+x-frame-options: DENY
+cache-control: no-store
+content-length: 298
+
+{"type":"urn:pso:problem:auth-unauthorized","title":"Authentication required","status":401,"detail":"Valid credentials are required to access this resource.","instance":"/catalog/products","code":"PSO_AUTH_UNAUTHORIZED","correlationId":"6844c137-5fb0-465f-87fd-7165fc62d90f","error":"unauthorized"}
+$ invalid
+HTTP/1.1 400 Bad Request
+date: Mon, 21 Dec 2026 14:56:01 GMT
+content-type: application/problem+json
+x-correlation-id: fa8f817d-2286-4ed4-a675-fcb4ec39abde
+x-content-type-options: nosniff
+referrer-policy: no-referrer
+x-frame-options: DENY
+cache-control: no-store
+content-length: 486
+
+{"type":"urn:pso:problem:validation-failed","title":"Validation failed","status":400,"detail":"The request is not valid; see the errors member.","instance":"/catalog/products","code":"PSO_VALIDATION_FAILED","correlationId":"fa8f817d-2286-4ed4-a675-fcb4ec39abde","errors":[{"field":"sku","message":"must have 3 to 64 characters"},{"field":"name","message":"must have 1 to 120 characters"},{"field":"price","message":"must be between 0.00 and 9999999999.99"}],"error":"validation_failed"}
+$ dup
+HTTP/1.1 409 Conflict
+date: Mon, 21 Dec 2026 14:56:01 GMT
+content-type: application/problem+json
+x-correlation-id: 39ff6e81-82cc-41b1-8718-16c2104e2d25
+x-content-type-options: nosniff
+referrer-policy: no-referrer
+x-frame-options: DENY
+cache-control: no-store
+content-length: 256
+
+{"type":"urn:pso:problem:http-conflict","title":"Conflict","status":409,"detail":"a product with sku KB-100 already exists","instance":"/catalog/products","code":"PSO_HTTP_CONFLICT","correlationId":"39ff6e81-82cc-41b1-8718-16c2104e2d25","error":"conflict"}
+$ ready
+HTTP/1.1 200 OK
+date: Mon, 21 Dec 2026 14:56:01 GMT
+content-type: application/json
+x-correlation-id: 7d5910b5-5dfe-490c-a9be-fe0dcacebdc5
+x-content-type-options: nosniff
+referrer-policy: no-referrer
+x-frame-options: DENY
+cache-control: no-store
+content-length: 67
+
+{"status":"UP","checks":{"database":{"status":"UP","detail":"ok"}}}
+=== doc-10-nodb
+PSO: the service cannot start: the migrations cannot run: the database is unavailable: connection refused
+exit=1
+
+=== doc-11-prod
+PSO: the service cannot start: the configuration is not valid:
+  - PSO_JWT_ISSUER, PSO_JWT_AUDIENCE and PSO_JWT_JWKS_URI must be configured in production
+exit=1
+
+=== doc-12-unsup
+PSO: the service cannot start: the configuration is not valid:
+  - PSO_DISPATCH_ENABLED: Dispatch is not available in the experimental Rust runtime yet
+  - PSO_UPSTREAM_BILLING: calling other services (PSO_UPSTREAM_*) is not available in the experimental Rust runtime yet
+exit=1
+
+=== doc-13-make
+created    src/modules/orders/controller.rs
+created    src/modules/orders/routes.rs
+updated    src/app/routes.rs
+updated    src/modules/mod.rs
+created    src/modules/orders/mod.rs
+exit=0
+
+=== doc-14-macro-typo (a scratch crate on the pso crates: a routes! table with a mistyped scope; cargo build)
+error: scope "orders:wirte" is not declared in `scopes = [...]` (declared: orders:read, orders:write)
+ --> src\bin\typo.rs:9:31
+  |
+9 |         POST "/orders" scopes("orders:wirte") => list,
+  |                               ^^^^^^^^^^^^^^
+
+error: could not compile `routes-ui` (bin "typo") due to 1 previous error
+
+=== doc-15-macro-dup (two rows serving the same requests)
+error: GET "/orders/{number}" serves the same requests as GET "/orders/{id}" above: change one of the paths, or remove one route
+ --> src\bin\dup.rs:8:13
+  |
+8 |         GET "/orders/{number}" public => find,
+  |             ^^^^^^^^^^^^^^^^^^
+

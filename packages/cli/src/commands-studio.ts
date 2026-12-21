@@ -150,8 +150,9 @@ Press Ctrl+C to stop.`);
 export { kebabName, loadWorkspace };
 
 /**
- * The files of an ASP.NET Core, Laravel, FastAPI or Django service that serve the first path segment, by each framework's own
- * convention: a controller's [Route], the routes file and its controllers, a router's prefix, a DRF router registration and its view set.
+ * The files of an ASP.NET Core, Laravel, FastAPI, Django or Rust service that serve the first path segment, by each framework's own
+ * convention: a controller's [Route], the routes file and its controllers, a router's prefix, a DRF router registration and its view set,
+ * a Rust Router's paths.
  */
 export function nativeHandlers(dir: string, runtime: string, first: string | undefined): string[] {
   if (!first || first.startsWith(":")) return [];
@@ -199,6 +200,11 @@ export function nativeHandlers(dir: string, runtime: string, first: string | und
       }
       return out;
     }
+    case "rust":
+      // a module's routes.rs names its paths in a routes! table (GET "/products" ...) or in Router calls (.get("/products", ...));
+      // its handlers are the controller.rs beside it
+      return files(join(dir, "src"), ".rs", 2).filter((p) => new RegExp(`(?:\\.(?:get|post|put|patch|delete|route)\\([^"]*|\\b(?:GET|POST|PUT|PATCH|DELETE)\\s+)"/${seg}(/|")`).test(read(p)))
+        .flatMap((p) => [p, ...(/routes\.rs$/.test(p) && existsSync(join(p, "..", "controller.rs")) ? [join(p, "..", "controller.rs")] : [])]).map(rel);
     default: return [];
   }
 }

@@ -16,7 +16,7 @@ import { applyThreshold, readCoverage, scopeCoverage } from "./coverage.ts";
 import { bound } from "./diff.ts";
 import { PROJECT_RESULTS_RETAIN, pruneNewest } from "./export.ts";
 import { ensureProjectWorkReadme } from "@pso/frontend/node";
-import { applyPhpunitEvents, readReports } from "./normalize.ts";
+import { applyPhpunitEvents, fromLibtest, readReports } from "./normalize.ts";
 import { addCounts, countsOf, newRunId, overallStatus, projectStatus, REPORT_SCHEMA, TESTING_VERSION, zeroCounts, type Category, type Diagnostic, type ProjectResult, type TestReport } from "./report.ts";
 
 export interface RunOptions {
@@ -66,7 +66,7 @@ export function selectTargets(root: string, config: WorkspaceConfig, sel: { serv
 /** declared in the project's manifest, and (Node) installed in node_modules: what Studio and testing:install report. */
 export function psoTestingState(t: TestTarget): "installed" | "declared" | "absent" {
   if (hasPsoTesting(t)) return "installed";
-  if (["spring-boot", "dotnet", "laravel", "fastapi", "django"].includes(t.runtime)) return "absent";
+  if (["spring-boot", "dotnet", "laravel", "fastapi", "django", "rust"].includes(t.runtime)) return "absent";
   try { return /"@pso\/testing"/.test(readFileSync(join(t.dir, "package.json"), "utf8")) ? "declared" : "absent"; } catch { return "absent"; }
 }
 
@@ -77,6 +77,7 @@ export function hasPsoTesting(t: TestTarget): boolean {
     case "dotnet": return /Pso\.Testing/.test(read("Directory.Packages.props"));
     case "laravel": return /"pso\/testing"/.test(read("composer.json"));
     case "fastapi": case "django": return /pso-testing/.test(read("pyproject.toml"));
+    case "rust": return /^pso-testing\s*=/m.test(read("Cargo.toml"));
     default: return /"@pso\/testing"/.test(read("package.json")) && existsSync(join(t.dir, "node_modules", "@pso", "testing", "package.json"));
   }
 }
@@ -116,7 +117,7 @@ function execute(command: string, args: string[], cwd: string, o: { env?: Record
 }
 
 const NO_TOOL = /is not recognized as an internal or external command|command not found|ENOENT|No such file or directory.*(mvnw|php|uv|dotnet)|Cannot find module '@pso\/testing|ERR_MODULE_NOT_FOUND.*@pso\/testing|No module named 'pso_testing'|Plugin .* not found|ModuleNotFoundError: No module named 'pytest_cov'|unrecognized arguments: --cov/i;
-const COMPILE = /COMPILATION ERROR|cannot find symbol|error CS\d{4}|Build FAILED|SyntaxError|ParseError: syntax error|ERR_INVALID_TYPESCRIPT_SYNTAX|TS\d{4}:|ImportError while (importing|loading)|Interrupted: \d+ errors? during collection|PHP Parse error|syntax error, unexpected/i;
+const COMPILE = /COMPILATION ERROR|error\[E\d{4}\]|could not compile `|cannot find symbol|error CS\d{4}|Build FAILED|SyntaxError|ParseError: syntax error|ERR_INVALID_TYPESCRIPT_SYNTAX|TS\d{4}:|ImportError while (importing|loading)|Interrupted: \d+ errors? during collection|PHP Parse error|syntax error, unexpected/i;
 const NO_DRIVER = /No code coverage driver (is )?available|No code coverage driver with/i;
 const INFRA = /Cannot connect to the Docker daemon|docker daemon|error during connect|Connection refused.*(5432|6379|5672|9092)|could not connect to server/i;
 
@@ -153,7 +154,7 @@ async function runProject(ctx: Ctx, root: string, t: TestTarget, category: Categ
     return result({ runner: { name: t.runtime, command: "", toolchain: "native", exitCode: null } });
   }
   const command = plan.argv.map((a) => (/[\s"]/.test(a) ? JSON.stringify(a) : a)).join(" ");
-  const runner = (exitCode: number | null) => ({ name: plan.runner, command, toolchain: (tc?.mode ?? "native") as "native" | "docker", ...(tc?.image ? { image: tc.image } : {}), exitCode, reportFormat: plan.reports.length ? "junit/trx" : "none" });
+  const runner = (exitCode: number | null) => ({ name: plan.runner, command, toolchain: (tc?.mode ?? "native") as "native" | "docker", ...(tc?.image ? { image: tc.image } : {}), exitCode, reportFormat: plan.fromOutput ? `${plan.fromOutput.format} (text output)` : "junit/trx" });
   if (!plan.argv.length) {
     errors.push(engineError("PSO_TEST_NO_TESTS_FOUND", `no ${category} test file in ${t.name}`, category === "unit" ? "unit tests are test/**/<name>.test.ts (other categories: <name>.integration.test.ts, .contract.test.ts, .e2e.test.ts)" : `${category} tests are named <name>.${category}.test.ts`));
     return result({ runner: runner(null) });
@@ -188,7 +189,8 @@ async function runProject(ctx: Ctx, root: string, t: TestTarget, category: Categ
 
   let suites: ProjectResult["suites"] = [];
   try {
-    suites = readReports(plan.reports(), { project: t.name, projectDir: t.dir, ...(tc?.mode === "docker" ? { containerDir } : {}), runtime: t.runtime }, (p) => readFileSync(p, "utf8"));
+    const nctx = { project: t.name, projectDir: t.dir, ...(tc?.mode === "docker" ? { containerDir } : {}), runtime: t.runtime };
+    suites = plan.fromOutput ? fromLibtest(r.output, nctx, plan.fromOutput.keep) : readReports(plan.reports(), nctx, (p) => readFileSync(p, "utf8"));
     const oc = plan.outcomes?.();
     if (oc) applyPhpunitEvents(suites, readFileSync(oc.path, "utf8"));
   } catch (e) { errors.push(engineError("PSO_TEST_RUNNER_FAILED", `the runner's report could not be read: ${(e as Error).message}`)); }

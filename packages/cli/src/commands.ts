@@ -4,10 +4,10 @@ import { dirname, join, resolve } from "node:path";
 import {
   derivePrefix, normalizePrefix, servicePrefix, discover, validateProject, buildManifest, serializeManifest, hasErrors, formatDiagnostic, findWorkspaceRoot, loadWorkspace,
   WORKSPACE_FILE, WORKSPACE_DIRS, projectPath, topoOrder, NAME_PATTERNS, type Diagnostic, type Runtime, type ServiceDecl, type WorkspaceConfig,
-  BACKEND_RUNTIMES, DEFAULT_BACKEND_RUNTIME, RUNTIMES, isBackendRuntime,
+  BACKEND_RUNTIMES, DEFAULT_BACKEND_RUNTIME, RUNTIMES, isBackendRuntime, isExperimentalRuntime,
 } from "@pso/core";
 import { integrationOf, isNativeRuntime } from "./runtimes/integrations.ts";
-import { djangoAppRegistration, nativeKinds } from "./runtimes/generators.ts";
+import { djangoAppRegistration, nativeKinds, rustModuleRegistration } from "./runtimes/generators.ts";
 import { prepareNativeService } from "./runtimes/lifecycle.ts";
 import { CliError, writeFiles, type WriteResult } from "./fsx.ts";
 import { str } from "./args.ts";
@@ -148,7 +148,12 @@ async function createProjectIn(ctx: Ctx, role: "orchestrator" | "service"): Prom
   // the backend runtime: optional, Spring Boot by default; an unknown one is refused before anything is written
   const runtime = (str(ctx.flags["runtime"]) ?? (role === "orchestrator" ? "node" : DEFAULT_BACKEND_RUNTIME)) as Runtime;
   if (role === "orchestrator" && runtime !== "node") throw new CliError("The orchestrator runtime is node");
-  if (role === "service" && !isBackendRuntime(runtime)) throw new CliError(`Unsupported service runtime "${runtime}"`, `Supported: ${BACKEND_RUNTIMES.join(", ")} (default: ${DEFAULT_BACKEND_RUNTIME})`);
+  const stable = BACKEND_RUNTIMES.filter((r) => !isExperimentalRuntime(r));
+  const experimental = BACKEND_RUNTIMES.filter((r) => isExperimentalRuntime(r));
+  if (role === "service" && !isBackendRuntime(runtime)) throw new CliError(`Unsupported service runtime "${runtime}"`, `Supported: ${stable.join(", ")} (default: ${DEFAULT_BACKEND_RUNTIME}); experimental, with --experimental: ${experimental.join(", ")}`);
+  // an experimental runtime is a choice the developer states: it may lack capabilities the others have (see backends/runtimes)
+  if (role === "service" && isExperimentalRuntime(runtime) && ctx.flags["experimental"] !== true) throw new CliError(`The ${RUNTIMES[runtime].framework} runtime is experimental`, `Add --experimental to create it: pso create service ${name} --runtime ${runtime} --experimental`);
+  if (ctx.flags["experimental"] === true && !(role === "service" && isExperimentalRuntime(runtime))) throw new CliError("--experimental applies to a service of an experimental runtime", `Experimental: ${experimental.join(", ")}`);
   const native = role === "service" && isNativeRuntime(runtime);
   if (native && str(ctx.flags["structure"]) !== undefined) throw new CliError(`--structure applies to Spring Boot services and the orchestrator`, `A ${RUNTIMES[runtime].framework} service follows the framework's own layout`);
   if (native && str(ctx.flags["package"]) !== undefined) throw new CliError("--package applies to Spring Boot services");
@@ -344,6 +349,10 @@ export function make(kind: string): Command {
         const app = Object.keys(files)[0]!.split("/")[0]!;
         results.push(...writeFiles(p.root, djangoAppRegistration(p.root, app), { dryRun, force: true }).map((r) => ({ ...r, action: r.action === "overwritten" ? "updated" as const : r.action })));
       }
+      // a Rust module is declared (its mod.rs, src/modules/mod.rs) and its routes join the route table (src/app/routes.rs)
+      if (p.runtime === "rust" && !results.some((r) => r.action === "conflict")) {
+        results.push(...writeFiles(p.root, rustModuleRegistration(p.root, files), { dryRun, force: true }).map((r) => ({ ...r, action: r.action === "overwritten" ? "updated" as const : r.action })));
+      }
       return reportWrites(ctx, results);
     },
   };
@@ -397,7 +406,7 @@ export function validateAll(ctx: Ctx): { diagnostics: Diagnostic[]; manifests: A
 
 export const COMMANDS: Record<string, Command> = {
   "create": {
-    usage: "pso create workspace <name> [--layout standard|flat] | orchestrator <name> [--crud-service <service>] | service <name> [--runtime spring-boot|dotnet|laravel|fastapi|django] [--package com.example.name] [--db postgres|none] [--toolchain auto|native|docker] [--no-lock] | fei <name> [--framework react|angular|vue] | mei <name> [--framework react|angular|vue] [--host <fei>] [--register [--public | --scopes a,b]] [--install]  [--template crud|empty] [--structure legacy] [--port <1024-65535>] [--prefix /path] [--dry-run] [--force] [--json]",
+    usage: "pso create workspace <name> [--layout standard|flat] | orchestrator <name> [--crud-service <service>] | service <name> [--runtime spring-boot|dotnet|laravel|fastapi|django|rust] [--experimental] [--package com.example.name] [--db postgres|none] [--toolchain auto|native|docker] [--no-lock] | fei <name> [--framework react|angular|vue] | mei <name> [--framework react|angular|vue] [--host <fei>] [--register [--public | --scopes a,b]] [--install]  [--template crud|empty] [--structure legacy] [--port <1024-65535>] [--prefix /path] [--dry-run] [--force] [--json]",
     summary: "Create a workspace, an orchestrator, a backend service (Spring Boot by default; ASP.NET Core, Laravel, FastAPI or Django with --runtime), or a frontend project (React by default; Angular or Vue with --framework): the application shell (fei) or a microfrontend (mei)",
     run(ctx) {
       const what = ctx.positionals[0];

@@ -14,6 +14,7 @@ export const NATIVE_MAKE: Readonly<Record<NativeRuntime, Readonly<Record<string,
   dotnet: { controller: "an [ApiController] in Controllers/", service: "a scoped service class in Services/", dto: "request / response records in Contracts/", entity: "an entity class in Domain/ (map it in the DbContext)", middleware: "an ASP.NET Core middleware in Middleware/", "dispatch-handler": "an IDispatchHandler<T> in Dispatch/" },
   laravel: { controller: "a controller in app/Http/Controllers", request: "a Form Request in app/Http/Requests", resource: "an API Resource in app/Http/Resources", dto: "a Form Request and an API Resource", entity: "an Eloquent model in app/Models", service: "a service class in app/Services", middleware: "a middleware in app/Http/Middleware", "dispatch-handler": "a Dispatch handler in app/Dispatch" },
   fastapi: { controller: "an APIRouter module in app/routers", dto: "Pydantic schemas in app/schemas", entity: "a SQLAlchemy model in app/models", service: "a service module in app/services", middleware: "an ASGI middleware in app/middleware", "dispatch-handler": "a Dispatch handler in app/dispatch" },
+  rust: { controller: "routes.rs and controller.rs in src/modules/<name>/ (declared, and added to src/app/routes.rs)", dto: "a request body with its rules in src/modules/<name>/request.rs", entity: "a row type in src/modules/<name>/model.rs", service: "the rules in src/modules/<name>/service.rs (with its repository.rs)", repository: "the SQL in src/modules/<name>/repository.rs" },
   django: { controller: "a DRF view set in <app>/views.py", dto: "a DRF serializer in <app>/serializers.py", entity: "a Django model in <app>/models.py", service: "a services module of the app", middleware: "a Django middleware in <app>/middleware.py", "dispatch-handler": "a Dispatch handler in <app>/handlers.py", app: "a Django application (startapp layout)" },
 };
 
@@ -94,6 +95,10 @@ export function nativeMakeFiles(runtime: NativeRuntime, kind: string, rawName: s
       }
       break;
     }
+    case "rust": {
+      const m = snake(name);
+      return rustFiles(root, kind, m, P, route, plural(name), snake(plural(name)));
+    }
     case "django": {
       if (kind === "app") {
         const a = snake(name);
@@ -154,6 +159,189 @@ export function djangoAppRegistration(root: string, app: string): Record<string,
     const at = m.index + m[0].length;
     return `${t.slice(0, at)}COPY ${app} ${app}${nl}${t.slice(at)}`;
   });
+  return out;
+}
+
+// Rust: a feature is a folder of src/modules/<name>/ with one file per role (the layout of the reference products module): routes.rs
+// (paths and scopes), controller.rs (HTTP in and out), request.rs, model.rs, service.rs (rules) and repository.rs (SQL). The code passes
+// the template's lint gate (clippy::all denied, pedantic warned, -D warnings in pso build); rustModuleRegistration declares it.
+const words = (m: string): string => m.replace(/_/g, " ");
+
+const rustRoutes = (m: string, route: string, scope: string): string => `//! The paths of ${words(m)} and who may call each one. The handlers are in \`controller\`. The table is checked when it compiles:
+//! add a row per route, and a scope to \`scopes = [...]\` before a row uses it.
+
+use pso::Router;
+
+use super::controller;
+use crate::State;
+
+/// The routes of \`${route}\`.
+pub fn routes() -> Router<State> {
+    pso::routes! {
+        scopes = ["${scope}:read"];
+
+        GET "${route}" scopes("${scope}:read") => controller::list,
+    }
+}
+`;
+const rustController = (m: string): string => `//! The HTTP side of ${words(m)}: each handler reads the request, asks the service, and answers. No rule and no SQL lives here.
+
+use std::sync::Arc;
+
+use pso::json::Value;
+use pso::{HandlerResult, Request, Response};
+
+use crate::State;
+
+#[allow(clippy::unused_async, reason = "a handler is async; this one does not wait for anything yet")]
+pub(super) async fn list(_state: Arc<State>, _request: Request) -> HandlerResult {
+    Ok(Response::ok(&Value::Array(Vec::new())))
+}
+`;
+const rustRequest = (m: string, P: string): string => `//! What a client may send to the ${words(m)} endpoints. Every rule is checked here, and every broken rule is reported at once, on its
+//! field.
+
+use pso::{FieldProblem, Json, Problem};
+
+/// The body of a request. A member outside the contract is refused.
+#[derive(Clone, Debug, Json)]
+pub struct ${P}Request {
+    /// 1 to 120 characters.
+    pub name: String,
+}
+
+impl ${P}Request {
+    /// The request with its rules checked and its text trimmed.
+    ///
+    /// # Errors
+    /// \`400 Validation failed\` listing each broken rule on its field.
+    pub fn validate(self) -> Result<${P}Request, Problem> {
+        let mut errors = Vec::new();
+        let name = self.name.trim().to_owned();
+        if !(1..=120).contains(&name.chars().count()) {
+            errors.push(FieldProblem::new("name", "must have 1 to 120 characters"));
+        }
+        if errors.is_empty() { Ok(${P}Request { name }) } else { Err(Problem::validation(errors)) }
+    }
+}
+`;
+const rustModel = (m: string, P: string, table: string): string => `//! What the API returns: a ${words(m)}. Its table comes from a migration: \`pso make:migration create-${table.replace(/_/g, "-")} --service <service>\`.
+
+use pso::data::{DataError, Row};
+use pso::{Json, Timestamp, Uuid};
+
+/// A ${words(m)}.
+#[derive(Clone, Debug, PartialEq, Eq, Json)]
+pub struct ${P} {
+    /// The id.
+    pub id: Uuid,
+    /// The name.
+    pub name: String,
+    /// When it was created (UTC).
+    pub created_at: Timestamp,
+}
+
+/// The columns of [\`${P}::from_row\`], in order.
+pub const COLUMNS: &str = "id, name, created_at";
+
+impl ${P} {
+    /// The ${words(m)} in a row of [\`COLUMNS\`] (table \`${table}\`).
+    ///
+    /// # Errors
+    /// When a column does not have the expected type.
+    pub fn from_row(row: &Row) -> Result<${P}, DataError> {
+        Ok(${P} { id: row.get("id")?, name: row.get("name")?, created_at: row.get("created_at")? })
+    }
+}
+`;
+const rustService = (m: string): string => `//! The rules of ${words(m)}: what may be done, and what a missing one means. The SQL is the repository's.
+
+use pso::{Pool, Problem, Uuid};
+
+use super::repository;
+
+/// Succeeds when the ${words(m)} exists.
+///
+/// # Errors
+/// \`404\` when it does not exist; the database problems otherwise.
+pub async fn require(db: &Pool, id: Uuid) -> Result<(), Problem> {
+    let mut db = db.get().await?;
+    if repository::exists(&mut db, id).await? { Ok(()) } else { Err(Problem::not_found().detail(format!("${words(m)} {id} does not exist"))) }
+}
+`;
+const rustRepository = (m: string, table: string): string => `//! The SQL of ${words(m)}: each function is one statement over PostgreSQL, and says what the database said; what that means is the
+//! service's call. Every value travels as a bound parameter (\`$1\`, \`$2\`...), never inside the SQL text.
+
+use pso::Uuid;
+use pso::data::{Connection, DataError};
+
+/// Whether the ${words(m)} exists.
+///
+/// # Errors
+/// The database error.
+pub async fn exists(db: &mut Connection, id: Uuid) -> Result<bool, DataError> {
+    Ok(db.query_opt("SELECT 1 FROM ${table} WHERE id = $1", &[&id]).await?.is_some())
+}
+`;
+
+function rustFiles(root: string, kind: string, m: string, P: string, route: string, scope: string, table: string): Record<string, string> {
+  if (!existsSync(join(root, "src", "modules", "mod.rs"))) throw new CliError("This Rust service does not have the modules layout (src/modules/mod.rs)", "Create the service again with pso create service <name> --runtime rust --experimental, or add src/modules/mod.rs and declare it in src/lib.rs");
+  const dir = `src/modules/${m}`;
+  switch (kind) {
+    case "controller": return { [`${dir}/routes.rs`]: rustRoutes(m, route, scope), [`${dir}/controller.rs`]: rustController(m) };
+    case "dto": return { [`${dir}/request.rs`]: rustRequest(m, P) };
+    case "entity": return { [`${dir}/model.rs`]: rustModel(m, P, table) };
+    // the service asks the repository: it comes too, unless the module has one already
+    case "service": return { [`${dir}/service.rs`]: rustService(m), ...(existsSync(join(root, dir, "repository.rs")) ? {} : { [`${dir}/repository.rs`]: rustRepository(m, table) }) };
+    case "repository": return { [`${dir}/repository.rs`]: rustRepository(m, table) };
+  }
+  throw new CliError(`make:${kind} is not available for a rust service`);
+}
+
+/**
+ * What new files of src/modules/<m>/ need so that they compile and serve: `pub mod <file>;` in the module's mod.rs (created when new),
+ * `pub mod <m>;` in src/modules/mod.rs, and for routes, `pub use routes::routes;` and the module's routes in the route table
+ * (src/app/routes.rs). Returns the files that change; a declaration already present is left as is.
+ */
+export function rustModuleRegistration(root: string, files: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  const read = (rel: string): string | undefined => { const f = join(root, ...rel.split("/")); return out[rel] ?? (existsSync(f) ? readFileSync(f, "utf8") : undefined); };
+  // `pub mod name;` among the module's sorted declarations (after the doc comment when there are none yet)
+  const declare = (text: string, name: string): string => {
+    const nl = text.includes("\r\n") ? "\r\n" : "\n";
+    const lines = text.split(/\r?\n/);
+    if (lines.some((l) => new RegExp(`^pub mod ${name};`).test(l))) return text;
+    const mods = lines.map((l, i) => ({ i, n: /^pub mod (\w+);/.exec(l)?.[1] })).filter((x) => x.n !== undefined);
+    const next = mods.find((x) => x.n! > name);
+    if (next) lines.splice(next.i, 0, `pub mod ${name};`);
+    else if (mods.length) lines.splice(mods[mods.length - 1]!.i + 1, 0, `pub mod ${name};`);
+    else {
+      let end = lines.findIndex((l) => !l.startsWith("//!"));
+      if (end < 0) end = lines.length;
+      lines.splice(end, 0, "", `pub mod ${name};`);
+    }
+    return lines.join(nl).replace(/(\r?\n)*$/, nl);
+  };
+  const modules = new Map<string, string[]>();
+  for (const rel of Object.keys(files)) {
+    const x = /^src\/modules\/(\w+)\/(\w+)\.rs$/.exec(rel);
+    if (x && x[2] !== "mod") modules.set(x[1]!, [...(modules.get(x[1]!) ?? []), x[2]!]);
+  }
+  for (const [m, stems] of modules) {
+    const modRel = `src/modules/${m}/mod.rs`;
+    let mod = read(modRel) ?? `//! ${m.charAt(0).toUpperCase()}${words(m).slice(1)}: one feature of the service (routes, controller, request, model, service, repository).\n`;
+    for (const s of stems) mod = declare(mod, s);
+    if (stems.includes("routes") && !/^pub use routes::routes;/m.test(mod)) mod = `${mod.replace(/(\r?\n)*$/, "")}\n\npub use routes::routes;\n`;
+    if (mod !== read(modRel)) out[modRel] = mod;
+    const all = read("src/modules/mod.rs");
+    if (all !== undefined) { const next = declare(all, m); if (next !== all) out["src/modules/mod.rs"] = next; }
+    const table = read("src/app/routes.rs");
+    const merge = `crate::modules::${m}::routes()`;
+    if (stems.includes("routes") && table !== undefined && !table.includes(merge)) {
+      const anchor = /^([ \t]*)\(State::new\(/m.exec(table);
+      if (anchor) out["src/app/routes.rs"] = `${table.slice(0, anchor.index)}${anchor[1]}let routes = routes.merge(${merge});${table.includes("\r\n") ? "\r\n" : "\n"}${table.slice(anchor.index)}`;
+    }
+  }
   return out;
 }
 

@@ -106,7 +106,35 @@ export const INTEGRATIONS: Readonly<Record<NativeRuntime, RuntimeIntegration>> =
     containerUser: "10001:10001",
     healthcheck: (p, m, h) => curlHealth(p, m, h),
   },
+  rust: {
+    runtime: "rust", label: "PSO for Rust (experimental, Rust 1.100)", ecosystem: "cargo", template: "service-rust",
+    vars: (i) => ({ name: i.name, port: i.port, prefix: i.prefix, dbname: i.dbname, psoVersion: PSO_SDK_VERSION }),
+    crudFiles: () => (rel) => /^src\/modules\/products\/|V1__create_products\.sql$|^tests\/products\.rs$|^tests\/product_request\.rs$/.test(rel),
+    lock: [["cargo", "generate-lockfile"]],
+    install: [["cargo", "fetch", "--locked"]],
+    // the lint gate is part of the build: the template's Cargo.toml denies clippy::all and the panicking shortcuts
+    build: [["cargo", "build", "--locked", "--all-targets"], ["cargo", "clippy", "--locked", "--all-targets", "--", "-D", "warnings"]],
+    test: [["cargo", "test", "--locked"]],
+    // the service reads PORT and HOST (pso dev sets both); cargo rebuilds on the next start, there is no in-process reload
+    dev: () => ["cargo", "run", "--locked"],
+    migration: (dir, name) => ({ files: { [`migrations/V${nextSqlVersion(join(dir, "migrations"))}__${name.replace(/-/g, "_")}.sql`]: sqlMigration(name) } }),
+    containerUser: "10001:10001",
+    healthcheck: (p, m, h) => curlHealth(p, m, h),
+  },
 };
+
+/** The next version of a folder of `V<n>__<name>.sql` migrations (1 when there is none). */
+export function nextSqlVersion(dir: string): number {
+  const versions = existsSync(dir) ? readdirSync(dir).map((f) => /^V(\d+)__.+\.sql$/i.exec(f)?.[1]).filter((v): v is string => !!v).map(Number) : [];
+  return versions.length ? Math.max(...versions) + 1 : 1;
+}
+
+function sqlMigration(name: string): string {
+  return `-- ${name.replace(/-/g, " ")}. Migrations are append-only: an applied file must not change (its checksum is recorded); add a new one.
+-- The service applies it at start, in a transaction, under a database lock.
+
+`;
+}
 
 export const isNativeRuntime = (r: string): r is NativeRuntime => r in INTEGRATIONS;
 export const integrationOf = (r: NativeRuntime): RuntimeIntegration => INTEGRATIONS[r];

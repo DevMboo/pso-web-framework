@@ -8,18 +8,18 @@ import { CliError } from "../fsx.ts";
 /**
  * The PSO development kits of the non-Node runtimes ship with the CLI until they are published to the public registries. They are
  * organized by runtime, the same way in the framework checkout (dependency/, built by support/scripts/build-sdks.mjs) and in the CLI package
- * (@pso/cli/dependency/): dotnet/nuget, php/composer, python/wheels, and kit.json (version, the directory of each ecosystem, SHA-256 of
+ * (@pso/cli/dependency/): dotnet/nuget, php/composer, python/wheels, rust/cargo (the crates as source), and kit.json (version, the directory of each ecosystem, SHA-256 of
  * every file). The former packaged layout, sdk/<version>/{nuget,composer,python} with manifest.json, is still read. A service receives the packages of ITS ecosystem in
  * <service>/.pso/vendor/<ecosystem>/ (ignored by Git: the workspace .gitignore excludes .pso/), and its own package manager configuration
  * names that directory as a source restricted to the PSO packages: nuget.config (packageSourceMapping Pso.*), composer.json (an
- * "artifact" repository for pso/*), pyproject.toml (a uv index for pso-*). Everything else comes from the public registries at the locked
+ * "artifact" repository for pso/*), pyproject.toml (a uv index for pso-*), Cargo.toml (path dependencies on .pso/vendor/cargo/crates/*). Everything else comes from the public registries at the locked
  * versions. The copy is verified against the kit's manifest (SHA-256 of every file) and refreshed when the CLI's kit changes.
  */
 
 /** The version of the development kits this CLI generates projects against (the CLI and the kits are released together). */
 export const PSO_SDK_VERSION = "0.3.0";
 
-export type Ecosystem = "nuget" | "composer" | "python";
+export type Ecosystem = "nuget" | "composer" | "python" | "cargo";
 const here = dirname(fileURLToPath(import.meta.url));
 
 /** `files` keys are `<ecosystem>/<file>` (the same keys a project's .pso-kit.json records); `roots` maps an ecosystem to its directory. */
@@ -70,7 +70,9 @@ export function vendorKit(projectDir: string, eco: Ecosystem, env: NodeJS.Proces
   for (const [rel, h] of wanted) {
     const src = kitFile(kit, rel);
     if (!existsSync(src) || sha256(src) !== h) throw new CliError(`The PSO development kit is damaged: ${rel} does not match its manifest`, "Rebuild it (node support/scripts/build-sdks.mjs) or reinstall PSO (pso update repair)");
-    copyFileSync(src, join(dst, rel.slice(eco.length + 1)));
+    const target = join(dst, ...rel.slice(eco.length + 1).split("/"));
+    mkdirSync(dirname(target), { recursive: true }); // the cargo kit is a source tree
+    copyFileSync(src, target);
   }
   writeFileSync(mark, JSON.stringify({ version: kit.version, files: Object.fromEntries(wanted) }, null, 2) + "\n");
   return { ecosystem: eco, dir: dst, files: wanted.map(([r]) => r), refreshed: true };

@@ -688,6 +688,71 @@
           "artifact": "support/docs/implementation/evidence/tutorials/tutorial-fixes-runs.txt"
         }
       ]
+    },
+    "backends/rust/configuration": {
+      "verified": 2,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/rust-backend.txt"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/cli/test/runtime-rust.test.ts"
+        }
+      ]
+    },
+    "backends/rust/database": {
+      "verified": 2,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/rust-backend.txt"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/cli/test/runtime-rust.test.ts"
+        }
+      ]
+    },
+    "backends/rust/overview": {
+      "verified": 4,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/rust-backend.txt"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/cli/test/runtime-rust.test.ts"
+        }
+      ]
+    },
+    "backends/rust/security": {
+      "verified": 2,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/rust-backend.txt"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/cli/test/runtime-rust.test.ts"
+        }
+      ]
+    },
+    "backends/rust/testing": {
+      "verified": 3,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/rust-backend.txt"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/cli/test/runtime-rust.test.ts"
+        }
+      ]
     }
   }
 }

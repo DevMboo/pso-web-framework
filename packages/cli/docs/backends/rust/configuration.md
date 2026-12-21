@@ -1,0 +1,119 @@
+---
+title: Rust configuration
+description: The environment variables a Rust service reads, their defaults, what production refuses, and what happens to a setting of a capability the experimental runtime does not have yet.
+order: 2
+keywords: [rust, configuration, environment, PSO_ENV, PSO_SERVICE_PREFIX, PSO_DB, PSO_JWT, secrets, experimental]
+related: [backends/rust/overview, backends/rust/security, backends/rust/database, reference/environment-variables, operations/local/local-development]
+---
+A Rust service is configured by the same environment variables as every PSO runtime. `Service::run` reads them once, at start, and checks all of them before the service opens a port. When something is wrong it lists every problem together and the process exits with code 1. A service that started has a valid configuration.
+
+## What a bad configuration looks like
+
+A production service without the JWT settings does not start:
+
+```text evidence="verified"
+PSO: the service cannot start: the configuration is not valid:
+  - PSO_JWT_ISSUER, PSO_JWT_AUDIENCE and PSO_JWT_JWKS_URI must be configured in production
+```
+
+## Service identity and environment
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PSO_SERVICE_NAME` | the name given to `Service::new` (the template passes the service's name) | the kebab-case name, in logs and in the database's `application_name` |
+| `PSO_ENV` | `development` | `development` or `production`. Production requires the JWT settings |
+| `PSO_SERVICE_PREFIX` | none | the path every endpoint is served under (`/catalog`). `pso dev` and the infrastructure engine set it from the workspace |
+| `HOST` | `0.0.0.0` | the address the server binds |
+| `PORT` | `8080` | the port. `pso dev` sets the workspace port |
+
+The prefix is canonical: lower-case letters, digits and `. _ ~ -`, separated by `/`. The probes (`/health/live`, `/health/ready`) and `/metrics` stay outside it.
+
+## Database
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PSO_DB_HOST` | `localhost` | the PostgreSQL host |
+| `PSO_DB_PORT` | `5432` | its port |
+| `PSO_DB_NAME` | the service name, with `_` for `-` | the database |
+| `PSO_DB_USER` | none | the user |
+| `PSO_DB_PASSWORD` | none | the password (`DB_PASSWORD` is accepted too) |
+| `PSO_DB_SSLMODE` | `prefer` | `disable`, `prefer`, `require`, `verify-ca` or `verify-full` |
+| `PSO_DB_POOL_SIZE` | `10` | the most sessions open at once (1 to 1000) |
+
+The service applies its migrations at start, so it needs a database it can reach ([Database](/backends/rust/database)).
+
+## Security
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PSO_JWT_ISSUER`, `PSO_JWT_AUDIENCE`, `PSO_JWT_JWKS_URI` | none | the exact `iss`, the required `aud`, the HTTPS JWKS endpoint. Without them every protected route answers `401`; in production they are required |
+| `PSO_JWT_ALGORITHMS` | `ES256,RS256` | the accepted algorithms, asymmetric only (ES512 is not available in this runtime yet) |
+| `PSO_JWT_ROLES_CLAIM` | `roles` | the dotted claim path of the roles |
+| `PSO_JWT_CLOCK_SKEW_SECONDS` | `30` | the tolerance on `exp` and `nbf` (0 to 300) |
+| `PSO_JWT_JWKS_CA_FILE`, `PSO_JWT_JWKS_PRIVATE_HOSTS` | none | a private authority of the identity provider, and `host:port` approvals for a JWKS endpoint on a private network |
+| `PSO_TLS_CERT_FILE`, `PSO_TLS_KEY_FILE` | none | inbound TLS (set both) |
+| `PSO_TLS_CLIENT_CA_FILE`, `PSO_TLS_CLIENT_AUTH` | none | mutual TLS: `require` needs the client authority |
+| `PSO_CORS_ALLOWED_ORIGINS` | none | the browser origins allowed to call the service (no wildcard) |
+
+[Security](/backends/rust/security) explains each of them.
+
+## Request limits, logs and the rest
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PSO_HTTP_MAX_BODY_BYTES` | `1048576` | the largest request body; a larger one gets `413` before it is read |
+| `PSO_RATE_LIMIT_ENABLED`, `PSO_RATE_LIMIT_LIMIT`, `PSO_RATE_LIMIT_WINDOW_SECONDS`, `PSO_RATE_LIMIT_BURST` | `true`, `600`, `60`, `100` | the per-client rate limit; the probes are never limited |
+| `PSO_RATE_LIMIT_TRUSTED_PROXIES` | none | the proxies whose forwarded client address is believed |
+| `PSO_CORRELATION_HEADER` | `X-Correlation-ID` | the header that carries the correlation id |
+| `PSO_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+| `PSO_LOG_FORMAT` | `json` | `json` (one object per line) or `text` |
+
+## Secrets in files
+
+`PSO_SECRET_FILES` lists variable names whose values are read from `/run/secrets/<NAME>`, the way Docker and the infrastructure engine mount secrets. `PSO_SECRET_FILES=PSO_DB_PASSWORD` reads the password from `/run/secrets/PSO_DB_PASSWORD`, A variable that is already set in the environment keeps its value; the file fills it only when it is unset or empty. A name that is not letters, digits and `_`, or a file that cannot be read, stops the start with that name in the message.
+
+## What the experimental runtime refuses
+
+A setting of a capability this runtime does not have yet stops the start. It is never accepted and silently ignored, because a service that seems configured for Dispatch but never publishes is worse than one that does not start:
+
+```text evidence="verified"
+PSO: the service cannot start: the configuration is not valid:
+  - PSO_DISPATCH_ENABLED: Dispatch is not available in the experimental Rust runtime yet
+  - PSO_UPSTREAM_BILLING: calling other services (PSO_UPSTREAM_*) is not available in the experimental Rust runtime yet
+```
+
+The same happens with `PSO_JWT_REVOCATION_FILE`, `PSO_JWT_INTROSPECTION_URI` and `PSO_OAUTH_TOKEN_URI`. The pages of [Dispatch](/backends/rust/dispatch), [Calls to other services](/backends/rust/http-client) and [Security](/backends/rust/security) say what is missing and what to do instead.
+
+## Where the values come from
+
+- **`pso dev`** sets the name, the prefix and the port from `pso.infra.json` or the workspace. It adds a development identity when no JWT settings are given, then the service's own `services/<name>/.env`. The first lines of its output say which sources it used.
+- **`pso dev --with-dependencies`** and the containers read `.infra/env/<env>/<name>.env`, which the infrastructure engine writes.
+- **Tests** build their settings with `pso_testing::settings`: the process environment plus the overrides the test gives ([Testing](/backends/rust/testing)).
+
+## Settings in code
+
+Handlers do not read the environment. What they need comes through the state built in `src/app/state.rs` from the `Context`, which carries the validated settings (`context.settings`), the database pool (`context.db`) and the logger (`context.logger`):
+
+```rust title="src/app/state.rs"
+/// What every request handler receives.
+#[derive(Debug)]
+pub struct State {
+    /// The PostgreSQL pool (`PSO_DB_*`).
+    pub db: Pool,
+}
+
+impl State {
+    /// The state of the started service.
+    pub fn new(context: Context) -> State {
+        State { db: context.db }
+    }
+}
+```
+
+Add a field to `State` and fill it in `State::new` for anything the handlers share.
+
+## Common mistakes
+
+- **Expecting a default database password or user.** There is none. An empty `PSO_DB_USER` cannot log in, and the start fails at the migrations.
+- **Setting `PSO_ENV=production` on a developer machine** without the JWT settings. It is refused, as above. Leave `PSO_ENV` unset in development.
+- **A prefix with upper-case letters or a trailing space.** It is refused with the rule it broke. In Git Bash, `PSO_SERVICE_PREFIX=/catalog` is rewritten into a Windows path before the program sees it; use `MSYS_NO_PATHCONV=1` there, or let `pso dev` set the prefix.

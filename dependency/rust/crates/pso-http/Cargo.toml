@@ -1,0 +1,22 @@
+[package]
+name = "pso-http"
+description = "PSO's HTTP/1.1 server: a strict request parser, router, the fixed PSO middleware chain, CORS, rate limiting, TLS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pso-core = { path = "../pso-core" }
+pso-json = { path = "../pso-json" }
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros", "signal"] }
+rustls = { workspace = true, features = ["ring", "std", "tls12"] }
+tokio-rustls = { workspace = true, features = ["ring", "tls12"] }
+
+[dev-dependencies]
+pso-test-pki = { path = "../pso-test-pki" }
+
+[lints]
+workspace = true

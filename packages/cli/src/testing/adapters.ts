@@ -36,6 +36,8 @@ export interface RunnerPlan {
   clean?: string[];
   /** a second structured log that states what the JUnit report loses (PHPUnit: why a test is incomplete or skipped) */
   outcomes?: () => { path: string; format: "phpunit-events" } | undefined;
+  /** runners without a report file (Rust's libtest on stable): the results are read from the runner's own output */
+  fromOutput?: { format: "libtest"; keep?: (name: string) => boolean };
 }
 
 export const CATEGORY_TAGS: Record<Exclude<Category, "unit">, string> = { contract: "contract", integration: "integration", e2e: "e2e" };
@@ -149,17 +151,39 @@ function pytestPlan(t: TestTarget, r: PlanRequest): RunnerPlan {
   };
 }
 
+// ------------------------------------------------------------------------------------------------ Rust: libtest, categories by module
+/**
+ * A Rust test's category is the module it sits in: `mod integration { ... }` (names `integration::...`), `mod contract`, `mod e2e`;
+ * every other test is a unit test. libtest selects by substring of the name (a test matching any filter runs, then every --skip applies),
+ * so a category plus a --filter runs the filter's matches outside the other categories and keeps only the category's in the report.
+ */
+function rustPlan(_t: TestTarget, r: PlanRequest): RunnerPlan {
+  const inCategory = (name: string): boolean => r.category === "unit" ? !OTHERS.some((c) => name.includes(`${c}::`)) : name.includes(`${CATEGORY_TAGS[r.category]}::`);
+  const others = OTHERS.filter((c) => c !== (r.category === "unit" ? "" : CATEGORY_TAGS[r.category])).flatMap((c) => ["--skip", `${c}::`]);
+  const harness = r.only?.length ? ["--exact", ...new Set(r.only.map((x) => x.name))]
+    : r.filter ? [r.filter, ...others]
+      : r.category === "unit" ? others : [`${CATEGORY_TAGS[r.category]}::`];
+  const unsupported: RunnerPlan["unsupported"] = [];
+  if (r.coverage) unsupported.push({ option: "--coverage", reason: "Rust coverage needs cargo-llvm-cov, which the experimental Rust runtime does not set up yet" });
+  if (r.watch) unsupported.push({ option: "--watch", reason: "libtest has no watch mode; run `pso test --service <name>` again" });
+  return {
+    runner: "cargo test (libtest)", argv: ["cargo", "test", "--locked", "--no-fail-fast", "--", ...harness, "--color", "never"],
+    reports: () => [], fromOutput: { format: "libtest", keep: inCategory }, unsupported,
+  };
+}
+
 export function planFor(t: TestTarget, r: PlanRequest): RunnerPlan {
   switch (t.runtime) {
     case "spring-boot": return springPlan(t, r);
     case "dotnet": return dotnetPlan(t, r);
     case "laravel": return laravelPlan(t, r);
     case "fastapi": case "django": return pytestPlan(t, r);
+    case "rust": return rustPlan(t, r);
     default: return nodePlan(t, r);
   }
 }
 
 export const FRAMEWORK_LABEL: Record<string, string> = {
-  "spring-boot": "Spring Boot (JUnit 5)", dotnet: "ASP.NET Core (xUnit v3)", laravel: "Laravel (PHPUnit)", fastapi: "FastAPI (pytest)", django: "Django (pytest-django)",
+  "spring-boot": "Spring Boot (JUnit 5)", dotnet: "ASP.NET Core (xUnit v3)", laravel: "Laravel (PHPUnit)", fastapi: "FastAPI (pytest)", django: "Django (pytest-django)", rust: "PSO for Rust (cargo test)",
   node: "Node.js (node:test)", react: "React (node:test, Testing Library)", angular: "Angular (node:test, TestBed)", vue: "Vue (node:test, Vue Test Utils)",
 };

@@ -1,0 +1,21 @@
+[package]
+name = "pso"
+description = "PSO for Rust services: one dependency for the HTTP server, security, PostgreSQL, JSON and the service start-up"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pso-core = { path = "../pso-core" }
+pso-json = { path = "../pso-json" }
+pso-macros = { path = "../pso-macros" }
+pso-http = { path = "../pso-http" }
+pso-security = { path = "../pso-security" }
+pso-data = { path = "../pso-data" }
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+
+[lints]
+workspace = true
