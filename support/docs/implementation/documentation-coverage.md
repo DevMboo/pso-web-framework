@@ -21,19 +21,19 @@ Output blocks across all pages: 110 verified, 134 expected, 15 illustrative. Eve
 | Page | Review status | Result | Output V/E/I | What backs the verified blocks |
 |---|---|---|---|---|
 | cli/workflow | not reviewed |  | 0/2/0 | no verified blocks |
-| cloud/agent-and-enrollment | not reviewed |  | 0/0/0 | no verified blocks |
-| cloud/ci-cd-integration | not reviewed |  | 0/0/0 | no verified blocks |
-| cloud/connect-a-server | not reviewed |  | 0/1/0 | no verified blocks |
-| cloud/credentials-and-security | not reviewed |  | 0/0/0 | no verified blocks |
-| cloud/deploy-a-release | not reviewed |  | 0/1/0 | no verified blocks |
-| cloud/deployment-declarations | not reviewed |  | 0/0/0 | no verified blocks |
-| cloud/environments | not reviewed |  | 0/1/0 | no verified blocks |
-| cloud/nginx-and-existing-infrastructure | not reviewed |  | 0/0/0 | no verified blocks |
-| cloud/overview | not reviewed |  | 0/0/0 | no verified blocks |
-| cloud/pipelines-and-policy | not reviewed |  | 0/0/0 | no verified blocks |
-| cloud/rollback-and-recovery | not reviewed |  | 0/1/0 | no verified blocks |
-| cloud/studio-cloud | not reviewed |  | 0/0/1 | no verified blocks |
-| cloud/troubleshooting | not reviewed |  | 0/1/0 | no verified blocks |
+| operations/servers/agent-and-enrollment | not reviewed |  | 0/0/0 | no verified blocks |
+| operations/ci/ci-cd-integration | not reviewed |  | 0/0/0 | no verified blocks |
+| operations/servers/connect-a-server | not reviewed |  | 0/1/0 | no verified blocks |
+| operations/servers/credentials-and-security | not reviewed |  | 0/0/0 | no verified blocks |
+| operations/servers/deploy-a-release | not reviewed |  | 0/1/0 | no verified blocks |
+| operations/servers/deployment-declarations | not reviewed |  | 0/0/0 | no verified blocks |
+| operations/servers/environments | not reviewed |  | 0/1/0 | no verified blocks |
+| operations/servers/nginx-and-existing-infrastructure | not reviewed |  | 0/0/0 | no verified blocks |
+| operations/servers/overview | not reviewed |  | 0/0/0 | no verified blocks |
+| operations/servers/pipelines-and-policy | not reviewed |  | 0/0/0 | no verified blocks |
+| operations/servers/rollback-and-recovery | not reviewed |  | 0/1/0 | no verified blocks |
+| studio/cloud | not reviewed |  | 0/0/1 | no verified blocks |
+| operations/troubleshooting/cloud | not reviewed |  | 0/1/0 | no verified blocks |
 | concepts/configuration | reviewed, corrected | output blocks proven by test; corrected a pointer to output that was not on the page | 2/1/0 | test |
 | concepts/contracts | reviewed, corrected | removed an unsupported label in a title | 0/1/0 | no verified blocks |
 | concepts/convention-over-configuration | reviewed, no change needed | read; accurate (`{{facts}}` tables are generated from the sources) | 0/2/0 | no verified blocks |
@@ -46,49 +46,49 @@ Output blocks across all pages: 110 verified, 134 expected, 15 illustrative. Eve
 | concepts/runtime-lifecycle | reviewed, no change needed | read against `dev.ts` (5 s probe) and `close()`; accurate | 0/1/1 | no verified blocks |
 | concepts/security-by-default | reviewed, corrected | removed a duplicate of the diagnostics page; made the header claim precise | 0/2/0 | no verified blocks |
 | concepts/structural-discovery | reviewed, corrected | replaced guessed `inspect` output with real output | 1/1/0 | test |
-| decisions/controller-or-service | reviewed, no change needed | read against the generated controllers and the CRUD example; accurate | 0/0/0 | no verified blocks |
-| decisions/dev-or-production-config | not reviewed |  | 0/0/0 | no verified blocks |
-| decisions/gateway-or-service-validation | reviewed, corrected | added that message text is locale-dependent (clients rely on field and code); linked the end-to-end example | 0/0/0 | no verified blocks |
-| decisions/http-or-dispatch | not reviewed |  | 0/0/1 | no verified blocks |
-| decisions/jpa-or-jdbc | not reviewed |  | 0/0/0 | no verified blocks |
-| decisions/local-or-distributed-rate-limit | not reviewed |  | 0/0/0 | no verified blocks |
-| decisions/outbox-or-direct-publish | not reviewed |  | 0/0/0 | no verified blocks |
-| decisions/pretty-or-json-logs | reviewed, corrected | added what `pso dev` does to colour and log files | 0/0/0 | no verified blocks |
-| decisions/redis-rabbitmq-or-kafka | not reviewed |  | 0/0/0 | no verified blocks |
-| decisions/sync-or-async | not reviewed |  | 0/0/0 | no verified blocks |
-| decisions/why-cli-manages-infrastructure | reviewed, no change needed | read against the CLI; accurate | 0/1/0 | no verified blocks |
-| decisions/why-decorators | reviewed, corrected | removed an unsupported claim; added how decorators and registry are cross-checked | 0/0/0 | no verified blocks |
-| decisions/why-deny-by-default | reviewed, corrected | qualified the guard claim; linked the reproduced start-up refusals | 0/2/0 | no verified blocks |
-| decisions/why-directory-conventions | reviewed, no change needed | read against discovery; accurate | 0/1/0 | no verified blocks |
-| decisions/why-dispatch-optional | reviewed, corrected | corrected a caption that called Expected output verified | 0/1/0 | no verified blocks |
-| decisions/why-minimal-bootstrap | reviewed, corrected | corrected a caption that called Expected output verified | 0/1/0 | no verified blocks |
-| decisions/why-module-pso | reviewed, corrected | linked the reproduced PSO_MODULE_* diagnostics | 0/1/0 | no verified blocks |
-| decisions/why-no-code-execution-in-discovery | reviewed, corrected | replaced an unshown claim with its reproduction | 1/0/0 | test |
-| decisions/why-no-typescript-outbox | reviewed, no change needed | read; accurate and consistent with `dispatch:outbox` | 0/0/0 | no verified blocks |
-| decisions/why-routes-pso-mandatory | reviewed, corrected | added what validation reports; empty registry validates OK | 0/2/0 | no verified blocks |
-| decisions/why-spring-independent | reviewed, corrected | removed an unreproducible test count | 0/0/0 | no verified blocks |
-| devops/build-and-deploy | evidence captions only |  | 1/2/0 | replay |
-| devops/ci-cd | not reviewed |  | 0/0/0 | no verified blocks |
-| devops/cloud-descriptors | not reviewed |  | 0/1/0 | no verified blocks |
-| devops/development-environment | not reviewed |  | 0/1/0 | no verified blocks |
-| devops/distribution-and-installation | evidence captions only |  | 0/7/0 | no verified blocks |
-| devops/docker | not reviewed |  | 1/0/3 | replay |
-| devops/environment-configuration | evidence captions only |  | 0/2/2 | no verified blocks |
-| devops/health-and-observability | not reviewed |  | 0/3/0 | no verified blocks |
-| devops/logging | not reviewed |  | 0/5/1 | no verified blocks |
-| devops/observability | not reviewed |  | 0/0/0 | no verified blocks |
-| devops/studio | not reviewed |  | 0/0/0 | no verified blocks |
+| concepts/choices/controller-or-service | reviewed, no change needed | read against the generated controllers and the CRUD example; accurate | 0/0/0 | no verified blocks |
+| concepts/choices/dev-or-production-config | not reviewed |  | 0/0/0 | no verified blocks |
+| concepts/choices/gateway-or-service-validation | reviewed, corrected | added that message text is locale-dependent (clients rely on field and code); linked the end-to-end example | 0/0/0 | no verified blocks |
+| concepts/choices/http-or-dispatch | not reviewed |  | 0/0/1 | no verified blocks |
+| concepts/choices/jpa-or-jdbc | not reviewed |  | 0/0/0 | no verified blocks |
+| concepts/choices/local-or-distributed-rate-limit | not reviewed |  | 0/0/0 | no verified blocks |
+| concepts/choices/outbox-or-direct-publish | not reviewed |  | 0/0/0 | no verified blocks |
+| concepts/choices/pretty-or-json-logs | reviewed, corrected | added what `pso dev` does to colour and log files | 0/0/0 | no verified blocks |
+| concepts/choices/redis-rabbitmq-or-kafka | not reviewed |  | 0/0/0 | no verified blocks |
+| concepts/choices/sync-or-async | not reviewed |  | 0/0/0 | no verified blocks |
+| concepts/why/why-cli-manages-infrastructure | reviewed, no change needed | read against the CLI; accurate | 0/1/0 | no verified blocks |
+| concepts/why/why-decorators | reviewed, corrected | removed an unsupported claim; added how decorators and registry are cross-checked | 0/0/0 | no verified blocks |
+| concepts/why/why-deny-by-default | reviewed, corrected | qualified the guard claim; linked the reproduced start-up refusals | 0/2/0 | no verified blocks |
+| concepts/why/why-directory-conventions | reviewed, no change needed | read against discovery; accurate | 0/1/0 | no verified blocks |
+| concepts/why/why-dispatch-optional | reviewed, corrected | corrected a caption that called Expected output verified | 0/1/0 | no verified blocks |
+| concepts/why/why-minimal-bootstrap | reviewed, corrected | corrected a caption that called Expected output verified | 0/1/0 | no verified blocks |
+| concepts/why/why-module-pso | reviewed, corrected | linked the reproduced PSO_MODULE_* diagnostics | 0/1/0 | no verified blocks |
+| concepts/why/why-no-code-execution-in-discovery | reviewed, corrected | replaced an unshown claim with its reproduction | 1/0/0 | test |
+| concepts/why/why-no-typescript-outbox | reviewed, no change needed | read; accurate and consistent with `dispatch:outbox` | 0/0/0 | no verified blocks |
+| concepts/why/why-routes-pso-mandatory | reviewed, corrected | added what validation reports; empty registry validates OK | 0/2/0 | no verified blocks |
+| concepts/why/why-spring-independent | reviewed, corrected | removed an unreproducible test count | 0/0/0 | no verified blocks |
+| operations/containers/build-and-deploy | evidence captions only |  | 1/2/0 | replay |
+| operations/ci/ci-cd | not reviewed |  | 0/0/0 | no verified blocks |
+| operations/servers/cloud-descriptors | not reviewed |  | 0/1/0 | no verified blocks |
+| operations/local/development-environment | not reviewed |  | 0/1/0 | no verified blocks |
+| operations/releases/distribution-and-installation | evidence captions only |  | 0/7/0 | no verified blocks |
+| operations/containers/docker | not reviewed |  | 1/0/3 | replay |
+| operations/local/environment-configuration | evidence captions only |  | 0/2/2 | no verified blocks |
+| operations/observability/health-and-observability | not reviewed |  | 0/3/0 | no verified blocks |
+| operations/observability/logging | not reviewed |  | 0/5/1 | no verified blocks |
+| operations/observability/observability | not reviewed |  | 0/0/0 | no verified blocks |
+| studio/overview | not reviewed |  | 0/0/0 | no verified blocks |
 | dispatch/contracts | not reviewed |  | 0/1/0 | no verified blocks |
-| dispatch/diagnostics | reviewed, corrected | written from reproduced runs; broker connection checks are a test | 16/0/0 | test, transcript |
+| dispatch/operate/diagnostics | reviewed, corrected | written from reproduced runs; broker connection checks are a test | 16/0/0 | test, transcript |
 | dispatch/events-and-consumers | not reviewed |  | 0/1/0 | no verified blocks |
 | dispatch/installation | not reviewed |  | 0/2/0 | no verified blocks |
-| dispatch/local-and-production | not reviewed |  | 0/0/0 | no verified blocks |
-| dispatch/outbox | not reviewed |  | 0/0/0 | no verified blocks |
+| dispatch/operate/local-and-production | not reviewed |  | 0/0/0 | no verified blocks |
+| dispatch/operate/outbox | not reviewed |  | 0/0/0 | no verified blocks |
 | dispatch/overview | not reviewed |  | 0/0/0 | no verified blocks |
 | dispatch/providers | not reviewed |  | 0/1/0 | no verified blocks |
-| dispatch/reliability | not reviewed |  | 0/0/0 | no verified blocks |
-| dispatch/security-and-observability | not reviewed |  | 0/1/1 | no verified blocks |
-| dispatch/visualization | not reviewed |  | 0/1/0 | no verified blocks |
+| dispatch/operate/reliability | not reviewed |  | 0/0/0 | no verified blocks |
+| dispatch/operate/security-and-observability | not reviewed |  | 0/1/1 | no verified blocks |
+| dispatch/operate/visualization | not reviewed |  | 0/1/0 | no verified blocks |
 | dispatch/walkthrough | not reviewed |  | 2/7/0 | demo-script |
 | getting-started/first-endpoint | not reviewed |  | 0/9/0 | no verified blocks |
 | getting-started/first-microservice | not reviewed |  | 0/3/0 | no verified blocks |
@@ -106,27 +106,27 @@ Output blocks across all pages: 110 verified, 134 expected, 15 illustrative. Eve
 | microservices/maven-dependencies | reviewed, no change needed | read; accurate (release stages are labelled Expected) | 0/1/0 | no verified blocks |
 | microservices/persistence | not reviewed |  | 0/1/0 | no verified blocks |
 | microservices/project-structure | not reviewed |  | 1/0/0 | replay |
-| microservices/security-integration | evidence captions only |  | 0/1/0 | no verified blocks |
-| microservices/service-contracts | reviewed, corrected | real `make:resource` output and drift message | 2/0/0 | test |
-| microservices/service-registration | not reviewed |  | 0/2/0 | no verified blocks |
-| microservices/service-to-service | not reviewed |  | 0/0/0 | no verified blocks |
+| backends/security-integration | evidence captions only |  | 0/1/0 | no verified blocks |
+| backends/service-contracts | reviewed, corrected | real `make:resource` output and drift message | 2/0/0 | test |
+| backends/service-registration | not reviewed |  | 0/2/0 | no verified blocks |
+| backends/service-to-service | not reviewed |  | 0/0/0 | no verified blocks |
 | microservices/spring-boot-integration | not reviewed |  | 0/0/0 | no verified blocks |
 | orchestrator/architecture | not reviewed |  | 0/0/0 | no verified blocks |
 | orchestrator/bootstrap | not reviewed |  | 1/1/0 | demo-script |
-| orchestrator/channels | not reviewed |  | 0/0/0 | no verified blocks |
+| orchestrator/connections/channels | not reviewed |  | 0/0/0 | no verified blocks |
 | orchestrator/controllers | not reviewed |  | 0/1/0 | no verified blocks |
 | orchestrator/dependency-injection | not reviewed |  | 0/1/0 | no verified blocks |
-| orchestrator/dto-validation | not reviewed |  | 1/3/1 | demo-script |
-| orchestrator/dtos | not reviewed |  | 0/1/0 | no verified blocks |
-| orchestrator/file-uploads | not reviewed |  | 0/1/0 | no verified blocks |
-| orchestrator/guards | not reviewed |  | 0/2/0 | no verified blocks |
-| orchestrator/middleware-and-filters | not reviewed |  | 0/2/0 | no verified blocks |
+| orchestrator/requests/dto-validation | not reviewed |  | 1/3/1 | demo-script |
+| orchestrator/requests/dtos | not reviewed |  | 0/1/0 | no verified blocks |
+| orchestrator/requests/file-uploads | not reviewed |  | 0/1/0 | no verified blocks |
+| orchestrator/requests/guards | not reviewed |  | 0/2/0 | no verified blocks |
+| orchestrator/requests/middleware-and-filters | not reviewed |  | 0/2/0 | no verified blocks |
 | orchestrator/module | not reviewed |  | 0/1/0 | no verified blocks |
-| orchestrator/request-lifecycle | not reviewed |  | 0/3/0 | no verified blocks |
+| orchestrator/requests/request-lifecycle | not reviewed |  | 0/3/0 | no verified blocks |
 | orchestrator/routes | evidence captions only |  | 0/2/0 | no verified blocks |
 | orchestrator/services-and-providers | not reviewed |  | 0/1/0 | no verified blocks |
-| orchestrator/upstream-clients | not reviewed |  | 1/0/0 | demo-script |
-| reference/choosing-an-approach | not reviewed |  | 0/0/0 | no verified blocks |
+| orchestrator/connections/upstream-clients | not reviewed |  | 1/0/0 | demo-script |
+| concepts/choices/choosing-an-approach | not reviewed |  | 0/0/0 | no verified blocks |
 | reference/conformance | not reviewed |  | 0/0/0 | no verified blocks |
 | reference/diagnostics-catalog | reviewed, corrected | written from reproduced runs; every mistake is a test | 16/0/0 | test, transcript |
 | reference/environment-variables | not reviewed |  | 0/0/0 | no verified blocks |
@@ -135,18 +135,18 @@ Output blocks across all pages: 110 verified, 134 expected, 15 illustrative. Eve
 | reference/migration | not reviewed |  | 0/0/0 | no verified blocks |
 | reference/startup-failures | reviewed, corrected | written from reproduced runs; every refusal is a test | 9/2/0 | test |
 | reference/troubleshooting | reviewed, corrected | removed 12 unsupported claims; corrected PSO_ROUTE_007; stated which page owns what | 0/1/0 | no verified blocks |
-| security/attack-prevention | not reviewed |  | 0/0/0 | no verified blocks |
-| security/auditing | not reviewed |  | 0/2/0 | no verified blocks |
+| security/protection/attack-prevention | not reviewed |  | 0/0/0 | no verified blocks |
+| security/protection/auditing | not reviewed |  | 0/2/0 | no verified blocks |
 | security/authentication | not reviewed |  | 0/1/0 | no verified blocks |
 | security/authorization | not reviewed |  | 0/1/0 | no verified blocks |
 | security/checklist | not reviewed |  | 0/0/0 | no verified blocks |
-| security/keys-and-pem | not reviewed |  | 2/0/0 | replay |
-| security/rate-limiting | not reviewed |  | 1/0/0 | demo-script |
-| security/secrets | not reviewed |  | 0/3/0 | no verified blocks |
+| security/transport/keys-and-pem | not reviewed |  | 2/0/0 | replay |
+| security/protection/rate-limiting | not reviewed |  | 1/0/0 | demo-script |
+| security/transport/secrets | not reviewed |  | 0/3/0 | no verified blocks |
 | security/secure-routing | not reviewed |  | 0/1/0 | no verified blocks |
 | security/security-configuration | not reviewed |  | 0/0/0 | no verified blocks |
-| security/service-identity | not reviewed |  | 0/0/0 | no verified blocks |
-| security/tls-and-mtls | not reviewed |  | 0/0/0 | no verified blocks |
+| security/transport/service-identity | not reviewed |  | 0/0/0 | no verified blocks |
+| security/transport/tls-and-mtls | not reviewed |  | 0/0/0 | no verified blocks |
 | spring/configuration | not reviewed |  | 0/1/0 | no verified blocks |
 | spring/database-and-h2 | not reviewed |  | 0/0/0 | no verified blocks |
 | spring/dispatch | not reviewed |  | 0/0/0 | no verified blocks |
