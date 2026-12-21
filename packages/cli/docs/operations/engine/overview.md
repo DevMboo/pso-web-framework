@@ -9,7 +9,9 @@ related: [operations/engine/contract, operations/engine/resource-lifecycle, oper
 > [!STATUS]
 > **Implemented and verified (since 0.2.0).** Unit and CLI tests with real files, the real Docker Compose parser and the real nginx; a reference workspace (`support/fixtures/pso-reference`: one orchestrator, two Spring services, two shells, three microfrontends, Keycloak, TLS and mutual TLS) provisioned, started in containers, validated through the edge, used in real Chrome and deployed with an automatic rollback. Remote Linux hosts are a deployment target over SSH ([remote hosts](/operations/servers/remote-hosts)).
 >
-> **Not validated:** a deployment to a real production server; services of the experimental Rust runtime in containers.
+> A service of the experimental Rust runtime was also run in the stack: a workspace with an orchestrator and a Rust service with PostgreSQL and `mtls: true`, built with `pso docker:build --vendor` and started with `pso docker:up`, answered the reference CRUD through the edge, and refused a direct connection without a client certificate.
+>
+> **Not validated:** a deployment to a real production server.
 >
 > **By design:** PSO creates no DNS records at a provider.
 

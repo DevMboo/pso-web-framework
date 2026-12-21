@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const RUST = join(ROOT, "dependency", "rust");
 const FUZZ = join(RUST, "fuzz");
-const IMAGE = "pso-fuzz-rust:1";
+const IMAGE = "pso-fuzz-rust:2";
 const ALL = ["http_head", "chunked", "json", "base64", "jwt", "jwks", "config"];
 
 const arg = (name, fallback) => {
@@ -51,15 +51,21 @@ const run = (command) => docker([
 
 if (run("cargo run --quiet --release --bin seeds").status !== 0) { console.error("the seed corpus could not be written"); process.exit(2); }
 
+// a finding is an input libFuzzer saved; a target that stopped without one could not be built or run, which is not a finding
 const findings = [];
+const failures = [];
 for (const target of targets) {
   console.log(`\n== ${target}: ${seconds} s`);
   const flags = [`-max_total_time=${seconds}`, "-rss_limit_mb=2048", "-timeout=5", `-jobs=${jobs}`, `-workers=${jobs}`, "-print_final_stats=1"];
   const r = run(`cargo fuzz run --release ${target} corpus/${target} -- ${flags.join(" ")}`);
   const dir = join(FUZZ, "artifacts", target);
   const crashes = existsSync(dir) ? readdirSync(dir).filter((f) => /^(crash|timeout|oom|leak)-/.test(f)) : [];
-  if (r.status !== 0 || crashes.length) findings.push(`${target}: ${crashes.length ? crashes.join(", ") : `exit ${r.status}`}`);
+  if (crashes.length) findings.push(`${target}: ${crashes.join(", ")}`);
+  else if (r.status !== 0) failures.push(`${target}: exit ${r.status}`);
 }
 
-console.log(findings.length ? `\nFINDINGS (inputs under dependency/rust/fuzz/artifacts/):\n  ${findings.join("\n  ")}` : `\nno findings: ${targets.length} target(s), ${seconds} s each`);
-process.exit(findings.length ? 1 : 0);
+if (failures.length) console.error(`\nCOULD NOT RUN (see the output above):\n  ${failures.join("\n  ")}`);
+
+if (findings.length) console.log(`\nFINDINGS (inputs under dependency/rust/fuzz/artifacts/):\n  ${findings.join("\n  ")}`);
+else if (!failures.length) console.log(`\nno findings: ${targets.length} target(s), ${seconds} s each`);
+process.exit(findings.length ? 1 : failures.length ? 2 : 0);

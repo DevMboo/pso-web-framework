@@ -6,4 +6,7 @@ ARG NIGHTLY=nightly-2026-12-15
 RUN rustup toolchain install "$NIGHTLY" --profile minimal \
  && cargo +"$NIGHTLY" install cargo-fuzz --version =0.13.2 --locked \
  && rustup default "$NIGHTLY"
+# dependency/rust/rust-toolchain.toml pins the stable release for the workspace and outranks rustup's default: the environment
+# variable outranks the file, so every cargo and rustc in this image is the nightly
+ENV RUSTUP_TOOLCHAIN=$NIGHTLY
 WORKDIR /work/fuzz

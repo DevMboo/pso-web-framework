@@ -9,7 +9,9 @@ prerequisites: [A PSO workspace (pso create workspace), Rust 1.100 or newer thro
 > [!STATUS]
 > **Distribution:** the PSO crates (`pso`, `pso-json`, `pso-testing` and the crates they use) are not on crates.io. They ship as source in the CLI's development kit and are copied into each service's `.pso/vendor/cargo` folder, which `Cargo.toml` points at.
 >
-> **Not validated:** a Rust service has run alone, in development and as its production image, against PostgreSQL and a development identity provider. It has not been run in the heterogeneous Docker stack (edge, orchestrator, mutual TLS between services) or deployed to a server with `pso deploy`.
+> **Implemented and verified (experimental).** A Rust service ran in development and as its production image against PostgreSQL and a development identity provider. It also ran in the Docker stack started by `pso docker:up`: edge, a Node orchestrator, the service with `mtls: true`, PostgreSQL and the `pso-dev` identity provider. The reference CRUD answered through the edge (201, 200; 401 without a token; 403 without the write scope). A direct connection to the service without a client certificate was refused during the TLS handshake.
+>
+> **Not validated:** a deployment to a server with `pso deploy`.
 
 PSO for Rust is an **experimental** runtime: the command that creates the service asks for `--experimental`, and what the runtime does not have yet is refused with a message instead of imitated. Its pages list those gaps where they belong ([Dispatch](/backends/rust/dispatch), [Calls to other services](/backends/rust/http-client)).
 
