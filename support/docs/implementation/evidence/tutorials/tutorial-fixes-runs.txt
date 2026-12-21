@@ -1,0 +1,994 @@
+# Real runs after the fixes of the problems the 0.3.2 tutorials found (CHANGELOG: "what the tutorials found in the native runtimes").
+# CLI of this repository (node packages/cli/bin/pso.js), 2026-12-21. Temporary directories are shown as <tmp>.
+
+################################ tutorial steps, laravel
+# tutorial steps after the 0.3.2 tutorial fixes, backend: laravel, run 2026-12-21T05:30Z with the CLI of this repository
+
+######## transactional-outbox (workspace shop)
+
+$ pso create service catalog --runtime laravel
+created    .dockerignore
+created    .gitignore
+created    Dockerfile
+created    app/Http/Controllers/ProductController.php
+created    app/Http/Requests/ProductRequest.php
+created    app/Http/Resources/ProductResource.php
+created    app/Models/Product.php
+created    app/Providers/AppServiceProvider.php
+created    app/Services/ProductService.php
+created    artisan
+created    bootstrap/app.php
+created    bootstrap/cache/.gitignore
+created    bootstrap/providers.php
+created    composer.json
+created    config/app.php
+created    config/database.php
+created    database/migrations/0001_01_01_000001_create_cache_table.php
+created    database/migrations/2026_01_01_000001_create_products_table.php
+created    dispatch/catalog.events.json
+created    phpunit.xml
+created    public/index.php
+created    routes/api.php
+created    routes/console.php
+created    storage/app/.gitignore
+created    storage/framework/cache/.gitignore
+created    storage/framework/views/.gitignore
+created    storage/logs/.gitignore
+created    tests/Feature/HealthTest.php
+created    tests/Feature/ProductApiTest.php
+created    tests/TestCase.php
+created    tests/Unit/.gitkeep
+created    tests/Unit/ProductRulesTest.php
+registered "catalog" in pso.workspace.json (port 8081)
+PSO development kit 2 package(s) -> services/catalog/.pso/vendor/composer
+locked the dependencies (toolchain image pso-toolchain-php:c47ad8ca9f28e5bc)
+[exit 0]
+
+$ pso dispatch:install redis --service catalog
+composer.json: + predis/predis 3.8.2
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+composer.lock: re-locked (toolchain image pso-toolchain-php:c47ad8ca9f28e5bc)
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso dispatch:outbox --service catalog
+catalog (Laravel 13 (PHP 8.4)): the transactional outbox is already set up; nothing to change
+publish: inject Pso\Laravel\Outbox and call $outbox->publish('type', $payload) inside DB::transaction(); php artisan pso:work relays it
+[exit 0]
+
+$ pso make:dispatch-event products.created --service catalog --fields productId:string,sku:string --key productId
+overwritten dispatch/catalog.events.json
+
+next: publish it with the service's Dispatch (or its transactional outbox); consumers declare it with --consume-only, then pso dispatch:validate
+[exit 0]
+
+$ grep -A1 "\"name\": \"predis/predis\"" services/catalog/composer.lock
+            "name": "predis/predis",
+            "version": "v3.8.2",
+
+######## event-driven, consuming service (workspace lab)
+
+$ pso create service billing --runtime laravel --template empty --no-lock
+created    .dockerignore
+created    .gitignore
+created    Dockerfile
+created    app/Providers/AppServiceProvider.php
+created    artisan
+created    bootstrap/app.php
+created    bootstrap/cache/.gitignore
+created    bootstrap/providers.php
+created    composer.json
+created    config/app.php
+created    config/database.php
+created    database/migrations/0001_01_01_000001_create_cache_table.php
+created    dispatch/billing.events.json
+created    phpunit.xml
+created    public/index.php
+created    routes/api.php
+created    routes/console.php
+created    storage/app/.gitignore
+created    storage/framework/cache/.gitignore
+created    storage/framework/views/.gitignore
+created    storage/logs/.gitignore
+created    tests/Feature/HealthTest.php
+created    tests/TestCase.php
+created    tests/Unit/.gitkeep
+registered "billing" in pso.workspace.json (port 8081)
+PSO development kit 2 package(s) -> services/billing/.pso/vendor/composer
+[exit 0]
+
+$ pso dispatch:install redis --service billing
+composer.json: + predis/predis 3.8.2
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+composer.lock: re-locked (toolchain image pso-toolchain-php:c47ad8ca9f28e5bc)
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso make:dispatch-event orders.placed --service billing --consume-only --from gw --channel orders.placed --fields orderId:string,fail?:boolean --key orderId
+overwritten dispatch/billing.events.json
+
+next: pso make:dispatch-handler orders.placed --service billing, then pso dispatch:validate
+[exit 0]
+
+$ pso make:dispatch-handler orders.placed --service billing
+created app/Dispatch/OrdersPlacedHandler.php
+overwritten app/Providers/AppServiceProvider.php
+next: implement the handler (delivery is at least once: make it idempotent), then pso dispatch:validate
+[exit 0]
+
+=== done
+
+################################ tutorial steps, fastapi
+# tutorial steps after the 0.3.2 tutorial fixes, backend: fastapi, run 2026-12-21T05:30Z with the CLI of this repository
+
+######## transactional-outbox (workspace shop)
+
+$ pso create service catalog --runtime fastapi
+created    .dockerignore
+created    .gitignore
+created    .python-version
+created    Dockerfile
+created    alembic.ini
+created    app/__init__.py
+created    app/db.py
+created    app/dispatch/__init__.py
+created    app/main.py
+created    app/models/__init__.py
+created    app/models/product.py
+created    app/routers/__init__.py
+created    app/routers/products.py
+created    app/schemas/__init__.py
+created    app/schemas/product.py
+created    app/services/__init__.py
+created    app/services/product_service.py
+created    dispatch/catalog.events.json
+created    migrations/env.py
+created    migrations/script.py.mako
+created    migrations/versions/0001_create_pso_outbox.py
+created    migrations/versions/0002_create_products.py
+created    pyproject.toml
+created    tests/conftest.py
+created    tests/test_health.py
+created    tests/test_product_schema.py
+created    tests/test_products.py
+registered "catalog" in pso.workspace.json (port 8081)
+PSO development kit 4 package(s) -> services/catalog/.pso/vendor/python
+locked the dependencies (installed tools)
+[exit 0]
+
+$ pso dispatch:install redis --service catalog
+pyproject.toml: pso-sdk[redis] (the redis client, locked in uv.lock)
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+uv.lock: re-locked (installed tools)
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso dispatch:outbox --service catalog
+catalog (FastAPI (Python 3.13)): the transactional outbox is already set up; nothing to change
+publish: await Outbox(session, dispatch).publish("type", payload) (pso_fastapi.database) inside async with session.begin(); the service's relay sends it
+[exit 0]
+
+$ pso make:dispatch-event products.created --service catalog --fields productId:string,sku:string --key productId
+overwritten dispatch/catalog.events.json
+
+next: publish it with the service's Dispatch (or its transactional outbox); consumers declare it with --consume-only, then pso dispatch:validate
+[exit 0]
+
+######## event-driven, consuming service (workspace lab)
+
+$ pso create service billing --runtime fastapi --template empty --no-lock
+created    .dockerignore
+created    .gitignore
+created    .python-version
+created    Dockerfile
+created    alembic.ini
+created    app/__init__.py
+created    app/db.py
+created    app/dispatch/__init__.py
+created    app/main.py
+created    app/models/__init__.py
+created    app/routers/__init__.py
+created    app/schemas/__init__.py
+created    app/services/__init__.py
+created    dispatch/billing.events.json
+created    migrations/env.py
+created    migrations/script.py.mako
+created    migrations/versions/0001_create_pso_outbox.py
+created    pyproject.toml
+created    tests/conftest.py
+created    tests/test_health.py
+registered "billing" in pso.workspace.json (port 8081)
+PSO development kit 4 package(s) -> services/billing/.pso/vendor/python
+[exit 0]
+
+$ pso dispatch:install redis --service billing
+pyproject.toml: pso-sdk[redis] (the redis client, locked in uv.lock)
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+uv.lock: re-locked (installed tools)
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso make:dispatch-event orders.placed --service billing --consume-only --from gw --channel orders.placed --fields orderId:string,fail?:boolean --key orderId
+overwritten dispatch/billing.events.json
+
+next: pso make:dispatch-handler orders.placed --service billing, then pso dispatch:validate
+[exit 0]
+
+$ pso make:dispatch-handler orders.placed --service billing
+created app/dispatch/orders_placed.py
+overwritten app/main.py
+next: implement the handler (delivery is at least once: make it idempotent), then pso dispatch:validate
+[exit 0]
+
+=== done
+
+################################ tutorial steps, django
+# tutorial steps after the 0.3.2 tutorial fixes, backend: django, run 2026-12-21T05:30Z with the CLI of this repository
+
+######## transactional-outbox (workspace shop)
+
+$ pso create service catalog --runtime django
+created    .dockerignore
+created    .gitignore
+created    .python-version
+created    Dockerfile
+created    config/__init__.py
+created    config/settings.py
+created    config/test_settings.py
+created    config/urls.py
+created    config/wsgi.py
+created    dispatch/catalog.events.json
+created    manage.py
+created    products/__init__.py
+created    products/apps.py
+created    products/migrations/0001_initial.py
+created    products/migrations/__init__.py
+created    products/models.py
+created    products/serializers.py
+created    products/services.py
+created    products/tests/__init__.py
+created    products/tests/test_api.py
+created    products/tests/test_rules.py
+created    products/urls.py
+created    products/views.py
+created    pyproject.toml
+created    tests/__init__.py
+created    tests/test_health.py
+registered "catalog" in pso.workspace.json (port 8081)
+PSO development kit 4 package(s) -> services/catalog/.pso/vendor/python
+locked the dependencies (installed tools)
+[exit 0]
+
+$ pso dispatch:install redis --service catalog
+pyproject.toml: pso-sdk[redis] (the redis client, locked in uv.lock)
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+uv.lock: re-locked (installed tools)
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso dispatch:outbox --service catalog
+catalog (Django 5.2 LTS (Python 3.13)): the transactional outbox is already set up; nothing to change
+publish: pso_django.dispatch.outbox.publish("type", payload) inside transaction.atomic(); python manage.py pso_worker relays it
+[exit 0]
+
+$ pso make:dispatch-event products.created --service catalog --fields productId:string,sku:string --key productId
+overwritten dispatch/catalog.events.json
+
+next: publish it with the service's Dispatch (or its transactional outbox); consumers declare it with --consume-only, then pso dispatch:validate
+[exit 0]
+
+######## event-driven, consuming service (workspace lab)
+
+$ pso create service billing --runtime django --template empty --no-lock
+created    .dockerignore
+created    .gitignore
+created    .python-version
+created    Dockerfile
+created    config/__init__.py
+created    config/settings.py
+created    config/test_settings.py
+created    config/urls.py
+created    config/wsgi.py
+created    dispatch/billing.events.json
+created    manage.py
+created    pyproject.toml
+created    tests/__init__.py
+created    tests/test_health.py
+registered "billing" in pso.workspace.json (port 8081)
+PSO development kit 4 package(s) -> services/billing/.pso/vendor/python
+[exit 0]
+
+$ pso dispatch:install redis --service billing
+pyproject.toml: pso-sdk[redis] (the redis client, locked in uv.lock)
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+uv.lock: re-locked (installed tools)
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso make:dispatch-event orders.placed --service billing --consume-only --from gw --channel orders.placed --fields orderId:string,fail?:boolean --key orderId
+overwritten dispatch/billing.events.json
+
+next: pso make:dispatch-handler orders.placed --service billing, then pso dispatch:validate
+[exit 0]
+
+$ pso make:app billing --service billing
+created    billing/__init__.py
+created    billing/apps.py
+created    billing/migrations/__init__.py
+created    billing/models.py
+created    billing/tests/__init__.py
+created    billing/urls.py
+updated    Dockerfile
+updated    config/settings.py
+updated    config/urls.py
+[exit 0]
+
+$ pso make:dispatch-handler orders.placed --service billing
+created billing/handlers.py
+next: implement the handler (delivery is at least once: make it idempotent), then pso dispatch:validate
+[exit 0]
+
+$ grep -n billing services/billing/config/settings.py services/billing/Dockerfile
+services/billing/config/settings.py:1:"""Django settings of the billing service. PSO configures security, problems, the database and observability from the PSO environment."""
+services/billing/config/settings.py:15:ALLOWED_HOSTS = [h for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "billing,localhost,127.0.0.1").split(",") if h]
+services/billing/config/settings.py:21:    "billing",
+services/billing/config/settings.py:32:DATABASES = {"default": pso_django.database.default(service="billing")}
+services/billing/Dockerfile:2:# billing: Django service image. Dependencies are installed exactly as locked in uv.lock (the build fails if the lock is stale); the PSO
+services/billing/Dockerfile:15:COPY billing billing
+
+=== done
+
+################################ tutorial steps, dotnet
+# tutorial steps after the 0.3.2 tutorial fixes, backend: dotnet, run 2026-12-21T05:30Z with the CLI of this repository
+
+######## transactional-outbox (workspace shop)
+
+$ pso create service catalog --runtime dotnet
+created    .config/dotnet-tools.json
+created    .dockerignore
+created    .gitignore
+created    Catalog.slnx
+created    Directory.Build.props
+created    Directory.Packages.props
+created    Dockerfile
+created    global.json
+created    nuget.config
+created    src/Catalog/Catalog.csproj
+created    src/Catalog/Contracts/ProductContracts.cs
+created    src/Catalog/Controllers/ProductsController.cs
+created    src/Catalog/Data/CatalogDbContext.cs
+created    src/Catalog/Data/Migrations/20260101000000_InitialCreate.Designer.cs
+created    src/Catalog/Data/Migrations/20260101000000_InitialCreate.cs
+created    src/Catalog/Data/Migrations/CatalogDbContextModelSnapshot.cs
+created    src/Catalog/Domain/Product.cs
+created    src/Catalog/Program.cs
+created    src/Catalog/Services/ProductService.cs
+created    src/Catalog/appsettings.json
+created    src/Catalog/dispatch/catalog.events.json
+created    tests/Catalog.Tests/Catalog.Tests.csproj
+created    tests/Catalog.Tests/HealthTests.cs
+created    tests/Catalog.Tests/ProductContractTests.cs
+created    tests/Catalog.Tests/ProductsApiTests.cs
+registered "catalog" in pso.workspace.json (port 8081)
+PSO development kit 6 package(s) -> services/catalog/.pso/vendor/nuget
+locked the dependencies (toolchain image mcr.microsoft.com/dotnet/sdk:10.0.404-noble)
+[exit 0]
+
+$ pso dispatch:install redis --service catalog
+src/Catalog/Catalog.csproj: + Pso.Dispatch.Redis (version from Directory.Packages.props)
+src/Catalog/Program.cs: pso.AddRedisDispatch()
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+packages.lock.json: re-locked (toolchain image mcr.microsoft.com/dotnet/sdk:10.0.404-noble)
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso dispatch:outbox --service catalog
+catalog (ASP.NET Core (.NET 10 LTS)): the transactional outbox is already set up; nothing to change
+publish: inject IPsoOutbox and call outbox.Add("type", payload) before SaveChangesAsync(); the relay runs when PSO_DISPATCH_OUTBOX_ENABLED=true
+[exit 0]
+
+$ pso make:dispatch-event products.created --service catalog --fields productId:string,sku:string --key productId
+overwritten src/Catalog/dispatch/catalog.events.json
+
+next: publish it with the service's Dispatch (or its transactional outbox); consumers declare it with --consume-only, then pso dispatch:validate
+[exit 0]
+
+######## event-driven, consuming service (workspace lab)
+
+$ pso create service billing --runtime dotnet --template empty --no-lock
+created    .config/dotnet-tools.json
+created    .dockerignore
+created    .gitignore
+created    Billing.slnx
+created    Directory.Build.props
+created    Directory.Packages.props
+created    Dockerfile
+created    global.json
+created    nuget.config
+created    src/Billing/Billing.csproj
+created    src/Billing/Data/BillingDbContext.cs
+created    src/Billing/Program.cs
+created    src/Billing/appsettings.json
+created    src/Billing/dispatch/billing.events.json
+created    tests/Billing.Tests/Billing.Tests.csproj
+created    tests/Billing.Tests/HealthTests.cs
+registered "billing" in pso.workspace.json (port 8081)
+PSO development kit 6 package(s) -> services/billing/.pso/vendor/nuget
+[exit 0]
+
+$ pso dispatch:install redis --service billing
+src/Billing/Billing.csproj: + Pso.Dispatch.Redis (version from Directory.Packages.props)
+src/Billing/Program.cs: pso.AddRedisDispatch()
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+packages.lock.json: re-locked (toolchain image mcr.microsoft.com/dotnet/sdk:10.0.404-noble)
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso make:dispatch-event orders.placed --service billing --consume-only --from gw --channel orders.placed --fields orderId:string,fail?:boolean --key orderId
+overwritten src/Billing/dispatch/billing.events.json
+
+next: pso make:dispatch-handler orders.placed --service billing, then pso dispatch:validate
+[exit 0]
+
+$ pso make:dispatch-handler orders.placed --service billing
+created src/Billing/Dispatch/OrdersPlacedHandler.cs
+overwritten src/Billing/Program.cs
+next: implement the handler (delivery is at least once: make it idempotent), then pso dispatch:validate
+[exit 0]
+
+$ cat services/billing/src/Billing/Dispatch/OrdersPlacedHandler.cs
+using Pso.Dispatch;
+
+namespace Billing.Dispatch;
+
+/// <summary>The payload of the event (camelCase JSON properties).</summary>
+public sealed record OrdersPlaced(string OrderId, bool? Fail);
+
+/// <summary>Consumer of a PSO Dispatch event: pso.AddHandler&lt;OrdersPlacedHandler, OrdersPlaced&gt;("orders.placed") in Program.cs. Delivery is at least once: make it idempotent.</summary>
+public sealed class OrdersPlacedHandler(ILogger<OrdersPlacedHandler> log) : IDispatchHandler<OrdersPlaced>
+{
+    public Task HandleAsync(OrdersPlaced payload, ConsumeContext context, CancellationToken ct)
+    {
+        log.LogInformation("handled {Event} {Id}", context.Envelope.Type, context.Envelope.Id);
+        return Task.CompletedTask;
+    }
+}
+
+=== done
+
+################################ pso build of a new FastAPI and Django service
+# fastapi, 2026-12-21T05:30Z: pso create workspace shop; pso create service catalog --runtime fastapi
+$ pso build --service catalog
+[catalog] FastAPI (Python 3.13): uv sync --locked && uv run python -m compileall -q app
+catalog          uv.lock  103272 bytes  sha256:73ad1e21bf40
+[exit 0]
+
+# django, 2026-12-21T05:30Z: pso create workspace shop; pso create service catalog --runtime django
+$ pso build --service catalog
+[catalog] Django 5.2 LTS (Python 3.13): uv sync --locked && uv run python manage.py check --deploy --fail-level ERROR --settings config.test_settings
+catalog          uv.lock  77546 bytes  sha256:6f6d44a7637b
+[exit 0]
+
+
+################################ fixed commands, laravel
+# fixes run, laravel, 2026-12-21T05:23Z
+
+$ pso create workspace shop
+created    .gitignore
+created    .infra/.gitignore
+created    .infra/custom/README.md
+created    README.md
+created    docs/README.md
+created    frontends/modules/.gitkeep
+created    orchestrators/.gitkeep
+created    pso.workspace.json
+created    services/.gitkeep
+created    shared/README.md
+created    tests/README.md
+[exit 0]
+
+$ pso create service catalog --runtime laravel
+created    .dockerignore
+created    .gitignore
+created    Dockerfile
+created    app/Http/Controllers/ProductController.php
+created    app/Http/Requests/ProductRequest.php
+created    app/Http/Resources/ProductResource.php
+created    app/Models/Product.php
+created    app/Providers/AppServiceProvider.php
+created    app/Services/ProductService.php
+created    artisan
+created    bootstrap/app.php
+created    bootstrap/cache/.gitignore
+created    bootstrap/providers.php
+created    composer.json
+created    config/app.php
+created    config/database.php
+created    database/migrations/0001_01_01_000001_create_cache_table.php
+created    database/migrations/2026_01_01_000001_create_products_table.php
+created    dispatch/catalog.events.json
+created    phpunit.xml
+created    public/index.php
+created    routes/api.php
+created    routes/console.php
+created    storage/app/.gitignore
+created    storage/framework/cache/.gitignore
+created    storage/framework/views/.gitignore
+created    storage/logs/.gitignore
+created    tests/Feature/HealthTest.php
+created    tests/Feature/ProductApiTest.php
+created    tests/TestCase.php
+created    tests/Unit/.gitkeep
+created    tests/Unit/ProductRulesTest.php
+registered "catalog" in pso.workspace.json (port 8081)
+PSO development kit 2 package(s) -> services/catalog/.pso/vendor/composer
+locked the dependencies (toolchain image pso-toolchain-php:c47ad8ca9f28e5bc)
+[exit 0]
+
+$ pso dispatch:install redis --service catalog
+composer.json: + predis/predis 3.8.2
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+composer.lock: re-locked (toolchain image pso-toolchain-php:c47ad8ca9f28e5bc)
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso dispatch:outbox --service catalog
+catalog (Laravel 13 (PHP 8.4)): the transactional outbox is already set up; nothing to change
+publish: inject Pso\Laravel\Outbox and call $outbox->publish('type', $payload) inside DB::transaction(); php artisan pso:work relays it
+[exit 0]
+
+$ pso build --service catalog
+[catalog] Laravel 13 (PHP 8.4): composer install --no-interaction --no-progress && composer install --no-dev --dry-run --no-interaction && php artisan route:list --json (in pso-toolchain-php:c47ad8ca9f28e5bc)
+catalog          composer.lock  340629 bytes  sha256:77058b858d47
+[exit 0]
+
+$ pso deploy:plan --target native --dir <tmp>/fix-laravel/deploy --release 1.0.0
+error: The native target deploys programs a service manager runs (a Spring Boot jar, a Node package); catalog (Laravel 13 (PHP 8.4)) is deployed as an image
+hint: Use the environment deployment: pso deploy:plan --env <name>, then pso deploy --env <name> --yes
+[exit 1]
+
+$ pso create service orders --runtime laravel
+created    .dockerignore
+created    .gitignore
+created    Dockerfile
+created    app/Http/Controllers/ProductController.php
+created    app/Http/Requests/ProductRequest.php
+created    app/Http/Resources/ProductResource.php
+created    app/Models/Product.php
+created    app/Providers/AppServiceProvider.php
+created    app/Services/ProductService.php
+created    artisan
+created    bootstrap/app.php
+created    bootstrap/cache/.gitignore
+created    bootstrap/providers.php
+created    composer.json
+created    config/app.php
+created    config/database.php
+created    database/migrations/0001_01_01_000001_create_cache_table.php
+created    database/migrations/2026_01_01_000001_create_products_table.php
+created    dispatch/orders.events.json
+created    phpunit.xml
+created    public/index.php
+created    routes/api.php
+created    routes/console.php
+created    storage/app/.gitignore
+created    storage/framework/cache/.gitignore
+created    storage/framework/views/.gitignore
+created    storage/logs/.gitignore
+created    tests/Feature/HealthTest.php
+created    tests/Feature/ProductApiTest.php
+created    tests/TestCase.php
+created    tests/Unit/.gitkeep
+created    tests/Unit/ProductRulesTest.php
+registered "orders" in pso.workspace.json (port 8082)
+PSO development kit 2 package(s) -> services/orders/.pso/vendor/composer
+locked the dependencies (toolchain image pso-toolchain-php:c47ad8ca9f28e5bc)
+[exit 0]
+
+$ pso make:client catalog --service orders
+error: No contract describes service "catalog"
+hint: "catalog" is a laravel service, which has no contract folder of its own: write <name>.contract.json with "service": "catalog" in the contracts folder of the orchestrator
+[exit 1]
+
+=== done
+
+################################ fixed commands, fastapi
+# fixes run, fastapi, 2026-12-21T05:28Z
+
+$ pso create workspace shop
+created    .gitignore
+created    .infra/.gitignore
+created    .infra/custom/README.md
+created    README.md
+created    docs/README.md
+created    frontends/modules/.gitkeep
+created    orchestrators/.gitkeep
+created    pso.workspace.json
+created    services/.gitkeep
+created    shared/README.md
+created    tests/README.md
+[exit 0]
+
+$ pso create service catalog --runtime fastapi
+created    .dockerignore
+created    .gitignore
+created    .python-version
+created    Dockerfile
+created    alembic.ini
+created    app/__init__.py
+created    app/db.py
+created    app/dispatch/__init__.py
+created    app/main.py
+created    app/models/__init__.py
+created    app/models/product.py
+created    app/routers/__init__.py
+created    app/routers/products.py
+created    app/schemas/__init__.py
+created    app/schemas/product.py
+created    app/services/__init__.py
+created    app/services/product_service.py
+created    dispatch/catalog.events.json
+created    migrations/env.py
+created    migrations/script.py.mako
+created    migrations/versions/0001_create_pso_outbox.py
+created    migrations/versions/0002_create_products.py
+created    pyproject.toml
+created    tests/conftest.py
+created    tests/test_health.py
+created    tests/test_product_schema.py
+created    tests/test_products.py
+registered "catalog" in pso.workspace.json (port 8081)
+PSO development kit 4 package(s) -> services/catalog/.pso/vendor/python
+locked the dependencies (installed tools)
+[exit 0]
+
+$ pso dispatch:install redis --service catalog
+pyproject.toml: pso-sdk[redis] (the redis client, locked in uv.lock)
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+uv.lock: re-locked (installed tools)
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso dispatch:outbox --service catalog
+catalog (FastAPI (Python 3.13)): the transactional outbox is already set up; nothing to change
+publish: await Outbox(session, dispatch).publish("type", payload) (pso_fastapi.database) inside async with session.begin(); the service's relay sends it
+[exit 0]
+
+$ pso build --service catalog
+[catalog] FastAPI (Python 3.13): uv sync --locked && uv run python -m compileall -q app
+catalog          uv.lock  104067 bytes  sha256:93182e31df66
+[exit 0]
+
+$ pso deploy:plan --target native --dir <tmp>/fix-fastapi/deploy --release 1.0.0
+error: The native target deploys programs a service manager runs (a Spring Boot jar, a Node package); catalog (FastAPI (Python 3.13)) is deployed as an image
+hint: Use the environment deployment: pso deploy:plan --env <name>, then pso deploy --env <name> --yes
+[exit 1]
+
+$ pso create service orders --runtime fastapi
+created    .dockerignore
+created    .gitignore
+created    .python-version
+created    Dockerfile
+created    alembic.ini
+created    app/__init__.py
+created    app/db.py
+created    app/dispatch/__init__.py
+created    app/main.py
+created    app/models/__init__.py
+created    app/models/product.py
+created    app/routers/__init__.py
+created    app/routers/products.py
+created    app/schemas/__init__.py
+created    app/schemas/product.py
+created    app/services/__init__.py
+created    app/services/product_service.py
+created    dispatch/orders.events.json
+created    migrations/env.py
+created    migrations/script.py.mako
+created    migrations/versions/0001_create_pso_outbox.py
+created    migrations/versions/0002_create_products.py
+created    pyproject.toml
+created    tests/conftest.py
+created    tests/test_health.py
+created    tests/test_product_schema.py
+created    tests/test_products.py
+registered "orders" in pso.workspace.json (port 8082)
+PSO development kit 4 package(s) -> services/orders/.pso/vendor/python
+locked the dependencies (installed tools)
+[exit 0]
+
+$ pso make:client catalog --service orders
+error: No contract describes service "catalog"
+hint: "catalog" is a fastapi service, which has no contract folder of its own: write <name>.contract.json with "service": "catalog" in the contracts folder of the orchestrator
+[exit 1]
+
+=== done
+
+################################ fixed commands, django
+# fixes run, django, 2026-12-21T05:28Z
+
+$ pso create workspace shop
+created    .gitignore
+created    .infra/.gitignore
+created    .infra/custom/README.md
+created    README.md
+created    docs/README.md
+created    frontends/modules/.gitkeep
+created    orchestrators/.gitkeep
+created    pso.workspace.json
+created    services/.gitkeep
+created    shared/README.md
+created    tests/README.md
+[exit 0]
+
+$ pso create service catalog --runtime django
+created    .dockerignore
+created    .gitignore
+created    .python-version
+created    Dockerfile
+created    config/__init__.py
+created    config/settings.py
+created    config/test_settings.py
+created    config/urls.py
+created    config/wsgi.py
+created    dispatch/catalog.events.json
+created    manage.py
+created    products/__init__.py
+created    products/apps.py
+created    products/migrations/0001_initial.py
+created    products/migrations/__init__.py
+created    products/models.py
+created    products/serializers.py
+created    products/services.py
+created    products/tests/__init__.py
+created    products/tests/test_api.py
+created    products/tests/test_rules.py
+created    products/urls.py
+created    products/views.py
+created    pyproject.toml
+created    tests/__init__.py
+created    tests/test_health.py
+registered "catalog" in pso.workspace.json (port 8081)
+PSO development kit 4 package(s) -> services/catalog/.pso/vendor/python
+locked the dependencies (installed tools)
+[exit 0]
+
+$ pso dispatch:install redis --service catalog
+pyproject.toml: pso-sdk[redis] (the redis client, locked in uv.lock)
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+uv.lock: re-locked (installed tools)
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso dispatch:outbox --service catalog
+catalog (Django 5.2 LTS (Python 3.13)): the transactional outbox is already set up; nothing to change
+publish: pso_django.dispatch.outbox.publish("type", payload) inside transaction.atomic(); python manage.py pso_worker relays it
+[exit 0]
+
+$ pso build --service catalog
+[catalog] Django 5.2 LTS (Python 3.13): uv sync --locked && uv run python manage.py check --deploy --fail-level ERROR --settings config.test_settings
+catalog          uv.lock  78341 bytes  sha256:5cf54d0dd12e
+[exit 0]
+
+$ pso deploy:plan --target native --dir <tmp>/fix-django/deploy --release 1.0.0
+error: The native target deploys programs a service manager runs (a Spring Boot jar, a Node package); catalog (Django 5.2 LTS (Python 3.13)) is deployed as an image
+hint: Use the environment deployment: pso deploy:plan --env <name>, then pso deploy --env <name> --yes
+[exit 1]
+
+$ pso create service orders --runtime django
+created    .dockerignore
+created    .gitignore
+created    .python-version
+created    Dockerfile
+created    config/__init__.py
+created    config/settings.py
+created    config/test_settings.py
+created    config/urls.py
+created    config/wsgi.py
+created    dispatch/orders.events.json
+created    manage.py
+created    products/__init__.py
+created    products/apps.py
+created    products/migrations/0001_initial.py
+created    products/migrations/__init__.py
+created    products/models.py
+created    products/serializers.py
+created    products/services.py
+created    products/tests/__init__.py
+created    products/tests/test_api.py
+created    products/tests/test_rules.py
+created    products/urls.py
+created    products/views.py
+created    pyproject.toml
+created    tests/__init__.py
+created    tests/test_health.py
+registered "orders" in pso.workspace.json (port 8082)
+PSO development kit 4 package(s) -> services/orders/.pso/vendor/python
+locked the dependencies (installed tools)
+[exit 0]
+
+$ pso make:client catalog --service orders
+error: No contract describes service "catalog"
+hint: "catalog" is a django service, which has no contract folder of its own: write <name>.contract.json with "service": "catalog" in the contracts folder of the orchestrator
+[exit 1]
+
+$ pso make:app billing --service orders
+created    billing/__init__.py
+created    billing/apps.py
+created    billing/migrations/__init__.py
+created    billing/models.py
+created    billing/tests/__init__.py
+created    billing/urls.py
+updated    Dockerfile
+updated    config/settings.py
+updated    config/urls.py
+[exit 0]
+
+$ grep billing (settings, urls, Dockerfile)
+services/orders/config/settings.py:22:    "billing",
+services/orders/config/urls.py:12:    path(f"{_prefix}/" if _prefix else "", include("billing.urls")),
+services/orders/Dockerfile:15:COPY billing billing
+
+$ pso test --service orders
+PSO Testing 0.3.0
+
+Project:  orders
+Runtime:  Django (pytest-django)
+Category: Unit
+Runner:   pytest
+
+PASS  products.tests.test_api      2/2
+PASS  tests.test_health            2/2
+PASS  products.tests.test_rules   10/10
+
+Results:
+  Total:        14
+  Passed:       14
+  Failed:        0
+  Skipped:       0
+  Incomplete:    0
+  Cancelled:     0
+
+Status:   PASSED
+Duration: 11.30 s
+Run id:   20261221052907-ee6265c6
+Exit code: 0
+[exit 0]
+
+=== done
+
+################################ fixed commands, dotnet
+# fixes run, dotnet, 2026-12-21T05:29Z
+
+$ pso create workspace shop
+created    .gitignore
+created    .infra/.gitignore
+created    .infra/custom/README.md
+created    README.md
+created    docs/README.md
+created    frontends/modules/.gitkeep
+created    orchestrators/.gitkeep
+created    pso.workspace.json
+created    services/.gitkeep
+created    shared/README.md
+created    tests/README.md
+[exit 0]
+
+$ pso create service catalog --runtime dotnet
+created    .config/dotnet-tools.json
+created    .dockerignore
+created    .gitignore
+created    Catalog.slnx
+created    Directory.Build.props
+created    Directory.Packages.props
+created    Dockerfile
+created    global.json
+created    nuget.config
+created    src/Catalog/Catalog.csproj
+created    src/Catalog/Contracts/ProductContracts.cs
+created    src/Catalog/Controllers/ProductsController.cs
+created    src/Catalog/Data/CatalogDbContext.cs
+created    src/Catalog/Data/Migrations/20260101000000_InitialCreate.Designer.cs
+created    src/Catalog/Data/Migrations/20260101000000_InitialCreate.cs
+created    src/Catalog/Data/Migrations/CatalogDbContextModelSnapshot.cs
+created    src/Catalog/Domain/Product.cs
+created    src/Catalog/Program.cs
+created    src/Catalog/Services/ProductService.cs
+created    src/Catalog/appsettings.json
+created    src/Catalog/dispatch/catalog.events.json
+created    tests/Catalog.Tests/Catalog.Tests.csproj
+created    tests/Catalog.Tests/HealthTests.cs
+created    tests/Catalog.Tests/ProductContractTests.cs
+created    tests/Catalog.Tests/ProductsApiTests.cs
+registered "catalog" in pso.workspace.json (port 8081)
+PSO development kit 6 package(s) -> services/catalog/.pso/vendor/nuget
+locked the dependencies (toolchain image mcr.microsoft.com/dotnet/sdk:10.0.404-noble)
+[exit 0]
+
+$ pso dispatch:install redis --service catalog
+src/Catalog/Catalog.csproj: + Pso.Dispatch.Redis (version from Directory.Packages.props)
+src/Catalog/Program.cs: pso.AddRedisDispatch()
+dispatch/pso.dispatch.json: provider redis (enabled stays false)
+.infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
+packages.lock.json: re-locked (toolchain image mcr.microsoft.com/dotnet/sdk:10.0.404-noble)
+Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
+[exit 0]
+
+$ pso dispatch:outbox --service catalog
+catalog (ASP.NET Core (.NET 10 LTS)): the transactional outbox is already set up; nothing to change
+publish: inject IPsoOutbox and call outbox.Add("type", payload) before SaveChangesAsync(); the relay runs when PSO_DISPATCH_OUTBOX_ENABLED=true
+[exit 0]
+
+$ pso build --service catalog
+[catalog] ASP.NET Core (.NET 10 LTS): dotnet tool restore && dotnet restore && dotnet build -c Release --no-restore -nologo -v q (in mcr.microsoft.com/dotnet/sdk:10.0.404-noble)
+catalog          src/Catalog/packages.lock.json  17177 bytes  sha256:c27ba3fb5159
+[exit 0]
+
+$ pso deploy:plan --target native --dir <tmp>/fix-dotnet/deploy --release 1.0.0
+error: The native target deploys programs a service manager runs (a Spring Boot jar, a Node package); catalog (ASP.NET Core (.NET 10 LTS)) is deployed as an image
+hint: Use the environment deployment: pso deploy:plan --env <name>, then pso deploy --env <name> --yes
+[exit 1]
+
+$ pso create service orders --runtime dotnet
+created    .config/dotnet-tools.json
+created    .dockerignore
+created    .gitignore
+created    Directory.Build.props
+created    Directory.Packages.props
+created    Dockerfile
+created    Orders.slnx
+created    global.json
+created    nuget.config
+created    src/Orders/Contracts/ProductContracts.cs
+created    src/Orders/Controllers/ProductsController.cs
+created    src/Orders/Data/Migrations/20260101000000_InitialCreate.Designer.cs
+created    src/Orders/Data/Migrations/20260101000000_InitialCreate.cs
+created    src/Orders/Data/Migrations/OrdersDbContextModelSnapshot.cs
+created    src/Orders/Data/OrdersDbContext.cs
+created    src/Orders/Domain/Product.cs
+created    src/Orders/Orders.csproj
+created    src/Orders/Program.cs
+created    src/Orders/Services/ProductService.cs
+created    src/Orders/appsettings.json
+created    src/Orders/dispatch/orders.events.json
+created    tests/Orders.Tests/HealthTests.cs
+created    tests/Orders.Tests/Orders.Tests.csproj
+created    tests/Orders.Tests/ProductContractTests.cs
+created    tests/Orders.Tests/ProductsApiTests.cs
+registered "orders" in pso.workspace.json (port 8082)
+PSO development kit 6 package(s) -> services/orders/.pso/vendor/nuget
+locked the dependencies (toolchain image mcr.microsoft.com/dotnet/sdk:10.0.404-noble)
+[exit 0]
+
+$ pso make:client catalog --service orders
+error: No contract describes service "catalog"
+hint: "catalog" is a dotnet service, which has no contract folder of its own: write <name>.contract.json with "service": "catalog" in the contracts folder of the orchestrator
+[exit 1]
+
+$ pso make:dispatch-event orders.placed --service catalog --consume-only --from gateway --channel orders.placed --fields orderId:string,fail?:boolean --key orderId
+overwritten src/Catalog/dispatch/catalog.events.json
+
+next: pso make:dispatch-handler orders.placed --service catalog, then pso dispatch:validate
+[exit 0]
+
+$ pso make:dispatch-handler orders.placed --service catalog
+created src/Catalog/Dispatch/OrdersPlacedHandler.cs
+overwritten src/Catalog/Program.cs
+next: implement the handler (delivery is at least once: make it idempotent), then pso dispatch:validate
+[exit 0]
+
+$ grep record services/catalog/src/Catalog/Dispatch/OrdersPlacedHandler.cs
+6:public sealed record OrdersPlaced(string OrderId, System.Text.Json.JsonElement? Fail);
+
+=== done

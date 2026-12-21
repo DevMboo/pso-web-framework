@@ -27,7 +27,7 @@ export interface RuntimeIntegration {
   lock: string[][];
   /** installs the locked dependencies */
   install: string[][];
-  /** compiles / packages */
+  /** compiles / checks; `pso build` runs it after `install`, so it never repeats an install step */
   build: string[][];
   test: string[][];
   /** the development server (with reload), on `port` */
@@ -85,7 +85,7 @@ export const INTEGRATIONS: Readonly<Record<NativeRuntime, RuntimeIntegration>> =
     crudFiles: () => (rel) => /routers\/products\.py$|schemas\/product\.py$|models\/product\.py$|services\/product_service\.py$|0002_create_products\.py$|test_products\.py$|test_product_schema\.py$/.test(rel),
     lock: [["uv", "lock"]],
     install: [["uv", "sync", "--locked"]],
-    build: [["uv", "sync", "--locked"], ["uv", "run", "python", "-m", "compileall", "-q", "app"]],
+    build: [["uv", "run", "python", "-m", "compileall", "-q", "app"]],
     test: [["uv", "run", "pytest", "-q"]],
     dev: (port) => ["uv", "run", "uvicorn", "app.main:app", "--reload", "--host", "0.0.0.0", "--port", String(port)],
     migration: (_dir, name) => ({ argv: ["uv", "run", "alembic", "revision", "-m", name.replace(/-/g, " "), `--rev-id=${stamp()}`] }),
@@ -98,7 +98,7 @@ export const INTEGRATIONS: Readonly<Record<NativeRuntime, RuntimeIntegration>> =
     crudFiles: () => (rel) => /^products\//.test(rel),
     lock: [["uv", "lock"]],
     install: [["uv", "sync", "--locked"]],
-    build: [["uv", "sync", "--locked"], ["uv", "run", "python", "manage.py", "check", "--deploy", "--fail-level", "ERROR", "--settings", "config.test_settings"]],
+    build: [["uv", "run", "python", "manage.py", "check", "--deploy", "--fail-level", "ERROR", "--settings", "config.test_settings"]],
     test: [["uv", "run", "pytest", "-q"]],
     dev: (port) => ["uv", "run", "python", "manage.py", "runserver", `0.0.0.0:${port}`],
     worker: ["python", "manage.py", "pso_worker"],

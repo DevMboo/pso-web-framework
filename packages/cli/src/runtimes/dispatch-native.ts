@@ -37,7 +37,7 @@ const DOTNET_PKG: Record<Provider, { pkg: string; ns: string; call: string }> = 
   kafka: { pkg: "Pso.Dispatch.Kafka", ns: "Pso.Dispatch.Kafka", call: "AddKafkaDispatch" },
 };
 /** The PHP client libraries (exact versions, locked by composer.lock); Kafka uses the rdkafka extension of the service image. */
-const PHP_LIB: Record<Provider, [string, string]> = { redis: ["predis/predis", "3.8.0"], rabbitmq: ["php-amqplib/php-amqplib", "3.7.5"], kafka: ["ext-rdkafka", "*"] };
+const PHP_LIB: Record<Provider, [string, string]> = { redis: ["predis/predis", "3.8.2"], rabbitmq: ["php-amqplib/php-amqplib", "3.7.5"], kafka: ["ext-rdkafka", "*"] };
 
 /** Which provider's client is a dependency of the project (null: none). */
 export function installedNativeProvider(dir: string, runtime: NativeRuntime): Provider | null {

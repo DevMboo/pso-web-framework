@@ -33,16 +33,39 @@ export function nativeDispatchEvent(dir: string, runtime: NativeRuntime, service
   return { [rel]: JSON.stringify(doc, null, 2) + "\n" };
 }
 
-function declared(dir: string, runtime: NativeRuntime, service: string, event: string): boolean {
+interface DeclaredEvent { name?: string; version?: number; schema?: { properties?: Record<string, { type?: string | string[] }>; required?: string[] } }
+
+/** The declaration of `event` in the service's events file (its highest version), or undefined. */
+function declared(dir: string, runtime: NativeRuntime, service: string, event: string): DeclaredEvent | undefined {
   try {
     const abs = join(dir, ...eventsFileOf(dir, runtime, service).split("/"));
-    return (JSON.parse(readFileSync(abs, "utf8")) as { events?: Array<{ name?: string }> }).events?.some((e) => e.name === event) ?? false;
-  } catch { return false; }
+    const all = ((JSON.parse(readFileSync(abs, "utf8")) as { events?: DeclaredEvent[] }).events ?? []).filter((e) => e.name === event);
+    return all.sort((a, b) => Number(b.version ?? 1) - Number(a.version ?? 1))[0];
+  } catch { return undefined; }
+}
+
+const CS_TYPE: Readonly<Record<string, string>> = { string: "string", integer: "long", number: "decimal", boolean: "bool" };
+
+/**
+ * The C# payload record of a declared event: one positional property per declared field, in the declared order, optional ones nullable.
+ * Properties are PascalCase; the JSON stays camelCase (the PSO SDK reads payloads with the web defaults of System.Text.Json).
+ */
+export function csharpPayloadRecord(name: string, schema: DeclaredEvent["schema"]): string {
+  const required = new Set(schema?.required ?? []);
+  const params = Object.entries(schema?.properties ?? {}).map(([field, def]) => {
+    // an optional field is declared as ["<type>", "null"]
+    const types = Array.isArray(def.type) ? def.type : [def.type ?? ""];
+    const nullable = !required.has(field) || types.includes("null");
+    const t = CS_TYPE[types.find((x) => x !== "null") ?? ""] ?? "System.Text.Json.JsonElement";
+    return `${t}${nullable ? "?" : ""} ${field.charAt(0).toUpperCase()}${field.slice(1)}`;
+  });
+  return `public sealed record ${name}(${params.join(", ")});`;
 }
 
 /** The consumer of a declared event, generated and registered. Returns what was written and what the developer still has to do. */
 export function nativeDispatchHandler(dir: string, runtime: NativeRuntime, service: string, event: string, o: { group?: string; dryRun: boolean; force: boolean }): { files: string[]; notes: string[] } {
-  if (!declared(dir, runtime, service, event)) throw new CliError(`${service} does not declare ${event}`, `Declare it first: pso make:dispatch-event ${event} --consume-only --service ${service} (the producer's declaration, with publish: false)`);
+  const decl = declared(dir, runtime, service, event);
+  if (!decl) throw new CliError(`${service} does not declare ${event}`, `Declare it first: pso make:dispatch-event ${event} --consume-only --service ${service} (the producer's declaration, with publish: false)`);
   const base = event.replace(/\./g, "-");
   const files = nativeMakeFiles(runtime, "dispatch-handler", base, dir);
   const g = o.group ? o.group : undefined;
@@ -58,6 +81,8 @@ export function nativeDispatchHandler(dir: string, runtime: NativeRuntime, servi
   };
   const P = pascal(base);
   if (runtime === "dotnet") {
+    // the payload record carries the declared fields (the generic template has a placeholder Id)
+    for (const [k, v] of Object.entries(files)) files[k] = v.replace(`public sealed record ${P}(string Id);`, () => csharpPayloadRecord(P, decl.schema));
     const proj = eventsFileOf(dir, runtime, service).split("/")[1]!;
     const reg = `pso.AddHandler<${proj}.Dispatch.${P}Handler, ${proj}.Dispatch.${P}>("${event}"${g ? `, "${g}"` : ""});`;
     edit(`src/${proj}/Program.cs`, (t) => (t.includes(`${P}Handler`) ? t : /^var pso = builder\.AddPso\(\);\r?$/m.test(t) ? t.replace(/^var pso = builder\.AddPso\(\);\r?$/m, (m) => `${m}\n${reg}`) : undefined), `register it in Program.cs: ${reg}`);

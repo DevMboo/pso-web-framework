@@ -89,13 +89,13 @@ catalog          composer.lock  338323 bytes  sha256:6676e28efc0c
 
 ```text tech="fastapi" evidence="verified"
 $ pso build --service catalog
-[catalog] FastAPI (Python 3.13): uv sync --locked && uv sync --locked && uv run python -m compileall -q app
+[catalog] FastAPI (Python 3.13): uv sync --locked && uv run python -m compileall -q app
 catalog          uv.lock  103272 bytes  sha256:73ad1e21bf40
 ```
 
 ```text tech="django" evidence="verified"
 $ pso build --service catalog
-[catalog] Django 5.2 LTS (Python 3.13): uv sync --locked && uv sync --locked && uv run python manage.py check --deploy --fail-level ERROR --settings config.test_settings
+[catalog] Django 5.2 LTS (Python 3.13): uv sync --locked && uv run python manage.py check --deploy --fail-level ERROR --settings config.test_settings
 catalog          uv.lock  77546 bytes  sha256:6f6d44a7637b
 ```
 
@@ -343,19 +343,19 @@ Nothing has been changed. Run `pso deploy` with the same options and --yes to ap
 ```
 
 ```text tech="dotnet" unavailable
-An ASP.NET Core service is deployed as its image: use the environment deployment of step 4. Its pso build records packages.lock.json, which is not a program a service manager can run.
+An ASP.NET Core service is deployed as its image: use the environment deployment of step 4. Its pso build records packages.lock.json, which is not a program a service manager can run, so pso deploy:plan --target native refuses the workspace and names the environment deployment.
 ```
 
 ```text tech="laravel" unavailable
-A Laravel service is deployed as its image: use the environment deployment of step 4. Its pso build records composer.lock, which is not a program a service manager can run.
+A Laravel service is deployed as its image: use the environment deployment of step 4. Its pso build records composer.lock, which is not a program a service manager can run, so pso deploy:plan --target native refuses the workspace and names the environment deployment.
 ```
 
 ```text tech="fastapi" unavailable
-A FastAPI service is deployed as its image: use the environment deployment of step 4. Its pso build records uv.lock, which is not a program a service manager can run.
+A FastAPI service is deployed as its image: use the environment deployment of step 4. Its pso build records uv.lock, which is not a program a service manager can run, so pso deploy:plan --target native refuses the workspace and names the environment deployment.
 ```
 
 ```text tech="django" unavailable
-A Django service is deployed as its image: use the environment deployment of step 4. Its pso build records uv.lock, which is not a program a service manager can run.
+A Django service is deployed as its image: use the environment deployment of step 4. Its pso build records uv.lock, which is not a program a service manager can run, so pso deploy:plan --target native refuses the workspace and names the environment deployment.
 ```
 
 The first plan is refused on purpose: a release must not depend on a local development build of the PSO Java artifacts.

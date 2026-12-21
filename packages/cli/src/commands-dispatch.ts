@@ -84,12 +84,39 @@ CREATE INDEX IF NOT EXISTS pso_outbox_pending ON pso_outbox (next_attempt_at) WH
 `;
 
 /** Where the outbox of each native SDK is, and the one migration it needs. */
-const NATIVE_OUTBOX: Record<NativeRuntime, string> = {
-  dotnet: "The generated service already has it: modelBuilder.AddPsoOutbox() in the DbContext and its migration, and pso.AddPsoDatabase<YourDbContext>() registers IPsoOutbox (plus the relay when PSO_DISPATCH_OUTBOX_ENABLED=true). Add IPsoOutbox.Add(...) before SaveChangesAsync; for a DbContext of your own, add modelBuilder.AddPsoOutbox() and an EF Core migration",
-  laravel: "The pso_outbox migration ships with pso/laravel (php artisan migrate creates it). Publish with Pso\\Laravel\\Outbox::publish() inside DB::transaction(); php artisan pso:work relays it",
-  fastapi: "Use pso_fastapi.database.Outbox with your SQLAlchemy session (it writes to pso_outbox in the same transaction) and add the table to an Alembic revision (pso.outbox.OUTBOX_TABLE_SQL)",
-  django: "Add \"pso_django\" to INSTALLED_APPS (its migration creates pso_outbox) and publish with pso_django.dispatch.outbox() inside transaction.atomic(); python manage.py pso_worker relays it",
+/**
+ * The transactional outbox of the native runtimes is part of their PSO SDK. `dispatch:outbox` checks that the service has the piece its
+ * runtime needs (the table or the app), says how to publish, and changes nothing; it fails only when that piece is missing.
+ */
+interface NativeOutbox { present(dir: string): boolean; missing: string; publish: string }
+const filesUnder = (dir: string, ext: string, depth = 4): string[] => {
+  if (depth < 0 || !existsSync(dir)) return [];
+  return readdirSafe(dir).flatMap((f) => { const q = join(dir, f); if (f === "bin" || f === "obj" || f === ".venv" || f === "vendor" || f === "node_modules") return []; if (f.endsWith(ext)) return [q]; try { return filesUnder(q, ext, depth - 1); } catch { return []; } });
 };
+const anyFile = (files: string[], re: RegExp): boolean => files.some((f) => { try { return re.test(readFileSync(f, "utf8")); } catch { return false; } });
+const NATIVE_OUTBOX: Record<NativeRuntime, NativeOutbox> = {
+  dotnet: {
+    present: (dir) => anyFile(filesUnder(join(dir, "src"), ".cs"), /\.AddPsoOutbox\(\)/),
+    missing: "Call modelBuilder.AddPsoOutbox() in OnModelCreating of your DbContext and add an EF Core migration (pso make:migration add-pso-outbox); pso.AddPsoDatabase<YourDbContext>() then registers IPsoOutbox",
+    publish: "inject IPsoOutbox and call outbox.Add(\"type\", payload) before SaveChangesAsync(); the relay runs when PSO_DISPATCH_OUTBOX_ENABLED=true",
+  },
+  laravel: {
+    present: () => true, // the pso_outbox migration ships with pso/laravel: php artisan migrate creates the table
+    missing: "",
+    publish: "inject Pso\\Laravel\\Outbox and call $outbox->publish('type', $payload) inside DB::transaction(); php artisan pso:work relays it",
+  },
+  fastapi: {
+    present: (dir) => anyFile(filesUnder(join(dir, "migrations"), ".py"), /pso_outbox/),
+    missing: "Add an Alembic revision that creates the table: op.execute(TABLE_SQL) with from pso.outbox import TABLE_SQL (pso make:migration create-pso-outbox writes the revision file)",
+    publish: "await Outbox(session, dispatch).publish(\"type\", payload) (pso_fastapi.database) inside async with session.begin(); the service's relay sends it",
+  },
+  django: {
+    present: (dir) => anyFile(filesUnder(dir, ".py", 2).filter((f) => /settings\.py$/.test(f)), /["']pso_django["']/),
+    missing: "Add \"pso_django\" to INSTALLED_APPS (its migration creates pso_outbox), then python manage.py migrate",
+    publish: "pso_django.dispatch.outbox.publish(\"type\", payload) inside transaction.atomic(); python manage.py pso_worker relays it",
+  },
+};
+
 
 function target(ctx: Ctx): { root: string; svc: ServiceDecl; dir: string } {
   const { root, config } = requireWorkspace(ctx);
@@ -312,7 +339,13 @@ export const DISPATCH_COMMANDS: Record<string, Command> = {
     run(ctx) {
       const { svc, dir } = target(ctx);
       const dry = ctx.flags["dry-run"] === true;
-      if (isNativeRuntime(svc.runtime)) throw new CliError(`${svc.name} (${svc.runtime}) has its transactional outbox in the PSO SDK already`, NATIVE_OUTBOX[svc.runtime as NativeRuntime]);
+      if (isNativeRuntime(svc.runtime)) {
+        const o = NATIVE_OUTBOX[svc.runtime];
+        if (!o.present(dir)) throw new CliError(`${svc.name} (${integrationOf(svc.runtime).label}) has the PSO outbox in its SDK, but this project does not set it up`, o.missing);
+        emit(ctx, { service: svc.name, runtime: svc.runtime, changed: [], present: true, publish: o.publish },
+          `${svc.name} (${integrationOf(svc.runtime).label}): the transactional outbox is already set up; nothing to change\npublish: ${o.publish}`);
+        return 0;
+      }
       if (svc.runtime !== "spring-boot") throw new CliError("The transactional outbox is implemented for Spring Boot and the native runtimes", "Node services publish directly; there is no TypeScript outbox in this version");
       const ymlFile = join(dir, "src/main/resources/application.yml");
       let yml = readFileSync(ymlFile, "utf8");

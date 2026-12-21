@@ -114,5 +114,48 @@ export function nativeMakeFiles(runtime: NativeRuntime, kind: string, rawName: s
   throw new CliError(`make:${kind} is not available for a ${runtime} service`);
 }
 
+/**
+ * What a new Django application needs besides its own files, so that it runs: its name in INSTALLED_APPS, its urls.py under the service
+ * prefix in config/urls.py, and its folder in the image (Dockerfile). Returns the files that change; an entry already present is left as is.
+ */
+export function djangoAppRegistration(root: string, app: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const edit = (rel: string, change: (text: string, nl: string) => string | undefined): void => {
+    const f = join(root, ...rel.split("/"));
+    if (!existsSync(f)) return;
+    const text = readFileSync(f, "utf8");
+    const next = change(text, text.includes("\r\n") ? "\r\n" : "\n");
+    if (next !== undefined && next !== text) out[rel] = next;
+  };
+  // inserts a line before the closing bracket of the list assigned to `name`
+  const appendToList = (t: string, nl: string, name: string, line: string): string | undefined => {
+    const m = new RegExp(`^${name}\\s*=\\s*\\[[^\\]]*\\]`, "m").exec(t);
+    if (!m) return undefined;
+    const close = m.index + m[0].length - 1;
+    let before = t.slice(0, close).replace(/[ \t]*$/, "");
+    // the last entry needs its comma (a comment at the end of its line stays after it)
+    const last = /([^\s,\[])([ \t]*(#[^\n]*)?)(\r?\n?)$/.exec(before);
+    if (last) before = `${before.slice(0, last.index)}${last[1]},${last[2]}${last[4]}`;
+    return `${before}${before.endsWith("\n") ? "" : nl}${line}${nl}${t.slice(close)}`;
+  };
+  edit("config/settings.py", (t, nl) => {
+    const m = /^INSTALLED_APPS\s*=\s*\[[^\]]*\]/m.exec(t);
+    if (!m || new RegExp(`["']${app}["']`).test(m[0])) return undefined;
+    return appendToList(t, nl, "INSTALLED_APPS", `    "${app}",`);
+  });
+  edit("config/urls.py", (t, nl) => {
+    if (t.includes(`include("${app}.urls")`)) return undefined;
+    return appendToList(t, nl, "urlpatterns", `    path(f"{_prefix}/" if _prefix else "", include("${app}.urls")),`);
+  });
+  edit("Dockerfile", (t, nl) => {
+    if (new RegExp(`^COPY ${app} ${app}\\s*$`, "m").test(t)) return undefined;
+    const m = /^COPY config config[^\n]*\n/m.exec(t);
+    if (!m) return undefined;
+    const at = m.index + m[0].length;
+    return `${t.slice(0, at)}COPY ${app} ${app}${nl}${t.slice(at)}`;
+  });
+  return out;
+}
+
 export const nativeKinds = (): string[] => [...new Set(Object.values(NATIVE_MAKE).flatMap((k) => Object.keys(k)))].sort();
 export { camel };

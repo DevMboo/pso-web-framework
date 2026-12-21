@@ -161,20 +161,15 @@ from app.routers import orders  # noqa: E402
 app.include_router(orders.router, prefix=pso.prefix)   # under the service prefix, like products in catalog
 ```
 
-```python tech="django" title="services/orders: orders/urls.py, config/urls.py and config/settings.py (added lines)"
-# orders/urls.py
+```python tech="django" title="services/orders/orders/urls.py (added lines, before urlpatterns = router.urls)"
 from orders.views_orders import OrdersViewSet
+
 router.register("orders", OrdersViewSet, basename="orders")
-
-# config/urls.py, after the pso_django line: the app under the service prefix, like products in catalog
-path(f"{_prefix}/" if _prefix else "", include("orders.urls")),
-
-# config/settings.py
-INSTALLED_APPS = [..., "orders"]
 ```
 
-An empty Django service has no application yet: `make:controller` refuses with `No Django application yet` until
-`pso make:app orders --service orders` creates one.
+`pso make:app orders --service orders` has already registered the application: `"orders"` in `INSTALLED_APPS`, its `urls.py`
+under the service prefix in `config/urls.py`, and `COPY orders orders` in the `Dockerfile`. An empty Django service has no
+application yet: `make:controller` refuses with `No Django application yet` until `make:app` creates one.
 
 ```tree title="orchestrators/gateway/src/modules (after this step)"
 modules/
@@ -867,12 +862,12 @@ the client gave a failure, all with the request's `correlationId`:
 
 | What you see | Why | What to do |
 |---|---|---|
-| `error: No contract describes service "catalog"` | no `*.contract.json` with `"service": "catalog"` in a contract folder | write it as in step 3; the hint `pso make:contract ... --service catalog` works only for a Spring Boot `catalog` |
+| `error: No contract describes service "catalog"` | no `*.contract.json` with `"service": "catalog"` in a contract folder | write it as in step 3; for a `catalog` that is not Spring Boot the hint names the orchestrator's contract folder |
 | `make:contract is not available for a fastapi service` (or dotnet, laravel, django) | only Node projects and Spring Boot services have a contract folder | put the contract in `orchestrators/gateway/src/.app/contracts/` |
 | `502 PSO_UPSTREAM_UNKNOWN_SERVICE` from `orders` | `PSO_UPSTREAM_CATALOG` is not set for this process | `pso dev:env --service orders`; add it to `services/orders/.env` |
 | `PsoHttpException` of kind `POLICY` (Spring Boot), before any request | `catalog` is not under `pso.http.client.services` | declare it as in step 5 |
 | every call answers `404` | the base URL or `_PREFIX` lacks `/catalog`, so the path misses the service's prefix | include the prefix; the contract's paths are relative to it |
-| `routes:inspect /orders` names the FastAPI router, but `/orders` answers `404` | `routes:inspect` reads the router file; the application serves it only after `include_router` | add the two lines of step 2 to `app/main.py` |
+| `routes:inspect /orders` marks the FastAPI router `not included in app/main.py`, and `/orders` answers `404` | the application serves a router only after `include_router` | add the two lines of step 2 to `app/main.py` |
 | `PSO_INFRA_CALLS` from `pso infra:plan` | `calls` names something that is not a service of the workspace, the service itself, or the orchestrator | name another service |
 | the Spring Boot `orders` started with `pso dev --with-dependencies` calls `https://catalog:8081` | `environment` values also go into `.infra/env/local/orders.env`, which fills what the process does not set | set `CATALOG_BASE_URL=http://localhost:8081/catalog` in the shell that runs `pso dev` |
 | `catalog` answers `403` to `orders` | the call carried no token, or one without `products:read` | forward the caller's token or give `orders` its own credentials (step 4, *Use it*) |

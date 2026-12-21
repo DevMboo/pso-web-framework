@@ -21,6 +21,30 @@
 - The Probe column of PSO Studio's Services page showed "no response" next to a healthy container. It now names the check that
   decided.
 
+### Fixed: what the tutorials found in the native runtimes
+- `pso dispatch:install redis` in a Laravel service pinned `predis/predis` 3.8.0, which Composer refuses (security advisory), so
+  `composer.lock` was not updated and `pso test` stopped with `PSO_TEST_DEPENDENCY_MISSING`. The pin is now 3.8.2, and the lock
+  is updated.
+- `pso make:dispatch-handler` in an ASP.NET Core service wrote the payload record as `(string Id)` whatever the event declared. The
+  record now has one property per declared field (`OrdersPlaced(string OrderId, bool? Fail)`), and optional fields are nullable.
+- `pso make:app` in a Django service wrote the application's files only. It now also adds the application to `INSTALLED_APPS`,
+  includes its `urls.py` under the service prefix in `config/urls.py`, and adds `COPY <app> <app>` to the `Dockerfile`. Each
+  change is made only if it is missing.
+- `pso dispatch:outbox` in an ASP.NET Core, Laravel, FastAPI or Django service always failed (exit 1), and some hints were out of
+  date (`OUTBOX_TABLE_SQL`, a static `Outbox::publish()`, `INSTALLED_APPS` for a service that already has it). The command now
+  checks what the SDK's outbox needs in that service. If it is set up, it prints how to publish and exits 0. If something is missing,
+  it exits 1 and says what to add.
+- `pso make:client` for a service without a contract suggested `pso make:contract --service <name>`, which ASP.NET Core, Laravel,
+  FastAPI and Django services do not support. For these services the hint now names the orchestrator's contract folder.
+- `pso routes:inspect` named a FastAPI router as the handler even when `app/main.py` did not include it, so the service answered
+  `404`. Such a router is now marked "not included in app/main.py", with the line to add.
+- `pso deploy:plan --target native` failed on an ASP.NET Core, Laravel, FastAPI or Django service with "artifact missing or does
+  not match its checksum", because these services record a lock file, not a program. It now says directly that they are deployed as
+  images, and points to `pso deploy:plan --env <name>`.
+- `pso build` printed and ran `uv sync --locked` twice for FastAPI and Django services.
+- `support/scripts/interop/dispatch-matrix.mjs` used the paths from before the repository reorganization (`/repo/scripts/...`), so
+  no agent started.
+
 ### Fixed: empty tables in PSO Studio
 - The Deployment page of a workspace without a frontend shell (FEI) said "Nothing matches. Adjust the filters to see rows." under
   Frontend publication, on a page with no filter. It now says that there is no frontend to publish, and shows `pso create fei <name>`.

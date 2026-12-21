@@ -98,7 +98,7 @@ The layout is Django's own: one application per business area, with the usual mo
 
 `<app>` is the only application of the service (`products` in a new one). Each generated file says in its docstring where to register it: a view set in the app's `urls.py`, a model imported in `models.py`, a middleware in `MIDDLEWARE`.
 
-The generators write files only. After `pso make:app`, add the application to `INSTALLED_APPS`, include its `urls.py` in `config/urls.py` and add a `COPY <app> <app>` line to the `Dockerfile`; the generated `Dockerfile` copies only `config`, `products`, `dispatch` and `manage.py`. The same applies to the `clients/` folder that `pso make:client` creates.
+`pso make:app` also registers the new application: it adds it to `INSTALLED_APPS`, includes its `urls.py` under the service prefix in `config/urls.py` and adds a `COPY <app> <app>` line to the `Dockerfile`, each only when it is not there yet (the output lists them as `updated`). The other generators write files only. The `clients/` folder that `pso make:client` creates still needs its own `COPY clients clients` line in the `Dockerfile`.
 
 `pso make:repository` is refused: the Django model manager already is the repository, so query it from a service function.
 

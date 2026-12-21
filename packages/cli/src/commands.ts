@@ -7,7 +7,7 @@ import {
   BACKEND_RUNTIMES, DEFAULT_BACKEND_RUNTIME, RUNTIMES, isBackendRuntime,
 } from "@pso/core";
 import { integrationOf, isNativeRuntime } from "./runtimes/integrations.ts";
-import { nativeKinds } from "./runtimes/generators.ts";
+import { djangoAppRegistration, nativeKinds } from "./runtimes/generators.ts";
 import { prepareNativeService } from "./runtimes/lifecycle.ts";
 import { CliError, writeFiles, type WriteResult } from "./fsx.ts";
 import { str } from "./args.ts";
@@ -337,7 +337,14 @@ export function make(kind: string): Command {
       const app = str(ctx.flags["app"]); if (app) opts.app = app;
       if (p.runtime === "spring-boot" && kind === "controller") opts.servicePrefix = springPrefixOf(ctx, p.root);
       const { files } = makeFiles(p.runtime, kind, name, p.root, opts);
-      return reportWrites(ctx, writeFiles(p.root, files, { dryRun: ctx.flags["dry-run"] === true, force: ctx.flags["force"] === true }));
+      const dryRun = ctx.flags["dry-run"] === true;
+      const results = writeFiles(p.root, files, { dryRun, force: ctx.flags["force"] === true });
+      // a Django application is registered where Django and the image look for it (settings, URLs, Dockerfile)
+      if (p.runtime === "django" && kind === "app" && !results.some((r) => r.action === "conflict")) {
+        const app = Object.keys(files)[0]!.split("/")[0]!;
+        results.push(...writeFiles(p.root, djangoAppRegistration(p.root, app), { dryRun, force: true }).map((r) => ({ ...r, action: r.action === "overwritten" ? "updated" as const : r.action })));
+      }
+      return reportWrites(ctx, results);
     },
   };
 }

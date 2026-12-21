@@ -168,8 +168,8 @@ packages.lock.json: re-locked (toolchain image mcr.microsoft.com/dotnet/sdk:10.0
 Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
 
 $ pso dispatch:outbox --service catalog
-error: catalog (dotnet) has its transactional outbox in the PSO SDK already
-hint: The generated service already has it: modelBuilder.AddPsoOutbox() in the DbContext and its migration, and pso.AddPsoDatabase<YourDbContext>() registers IPsoOutbox (plus the relay when PSO_DISPATCH_OUTBOX_ENABLED=true). Add IPsoOutbox.Add(...) before SaveChangesAsync; for a DbContext of your own, add modelBuilder.AddPsoOutbox() and an EF Core migration
+catalog (ASP.NET Core (.NET 10 LTS)): the transactional outbox is already set up; nothing to change
+publish: inject IPsoOutbox and call outbox.Add("type", payload) before SaveChangesAsync(); the relay runs when PSO_DISPATCH_OUTBOX_ENABLED=true
 
 $ pso make:dispatch-event products.created --service catalog --fields productId:string,sku:string --key productId
 overwritten src/Catalog/dispatch/catalog.events.json
@@ -177,15 +177,15 @@ overwritten src/Catalog/dispatch/catalog.events.json
 
 ```text tech="laravel" evidence="verified"
 $ pso dispatch:install redis --service catalog
-composer.json: + predis/predis 3.8.0
+composer.json: + predis/predis 3.8.2
 dispatch/pso.dispatch.json: provider redis (enabled stays false)
 .infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
-warning: the lock file could not be updated now (locking the dependencies of Laravel 13 (PHP 8.4): `composer update --no-install --no-interaction --no-progress --no-scripts` failed (in pso-toolchain-php:c47ad8ca9f28e5bc)); `pso build --service catalog` updates it
+composer.lock: re-locked (toolchain image pso-toolchain-php:c47ad8ca9f28e5bc)
 Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
 
 $ pso dispatch:outbox --service catalog
-error: catalog (laravel) has its transactional outbox in the PSO SDK already
-hint: The pso_outbox migration ships with pso/laravel (php artisan migrate creates it). Publish with Pso\Laravel\Outbox::publish() inside DB::transaction(); php artisan pso:work relays it
+catalog (Laravel 13 (PHP 8.4)): the transactional outbox is already set up; nothing to change
+publish: inject Pso\Laravel\Outbox and call $outbox->publish('type', $payload) inside DB::transaction(); php artisan pso:work relays it
 
 $ pso make:dispatch-event products.created --service catalog --fields productId:string,sku:string --key productId
 overwritten dispatch/catalog.events.json
@@ -200,8 +200,8 @@ uv.lock: re-locked (installed tools)
 Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
 
 $ pso dispatch:outbox --service catalog
-error: catalog (fastapi) has its transactional outbox in the PSO SDK already
-hint: Use pso_fastapi.database.Outbox with your SQLAlchemy session (it writes to pso_outbox in the same transaction) and add the table to an Alembic revision (pso.outbox.OUTBOX_TABLE_SQL)
+catalog (FastAPI (Python 3.13)): the transactional outbox is already set up; nothing to change
+publish: await Outbox(session, dispatch).publish("type", payload) (pso_fastapi.database) inside async with session.begin(); the service's relay sends it
 
 $ pso make:dispatch-event products.created --service catalog --fields productId:string,sku:string --key productId
 overwritten dispatch/catalog.events.json
@@ -216,20 +216,19 @@ uv.lock: re-locked (installed tools)
 Next: declare your events in dispatch/*.events.json, then set "enabled": true in dispatch/pso.dispatch.json (or PSO_DISPATCH_ENABLED=true in an environment) with the broker address (PSO_DISPATCH_REDIS_URL). See /docs/dispatch/overview.
 
 $ pso dispatch:outbox --service catalog
-error: catalog (django) has its transactional outbox in the PSO SDK already
-hint: Add "pso_django" to INSTALLED_APPS (its migration creates pso_outbox) and publish with pso_django.dispatch.outbox() inside transaction.atomic(); python manage.py pso_worker relays it
+catalog (Django 5.2 LTS (Python 3.13)): the transactional outbox is already set up; nothing to change
+publish: pso_django.dispatch.outbox.publish("type", payload) inside transaction.atomic(); python manage.py pso_worker relays it
 
 $ pso make:dispatch-event products.created --service catalog --fields productId:string,sku:string --key productId
 overwritten dispatch/catalog.events.json
 ```
 
 In Spring Boot, `pso dispatch:outbox` does the work: it adds the next Flyway migration and enables the relay. In the other backends
-the outbox is part of the PSO SDK and the generated service already has the table, so the command changes nothing. It explains
-where the outbox is and ends with exit code `1`, which a script would treat as a failure. Two hints are out of date:
-
-- The FastAPI service already has the table in `migrations/versions/0001_create_pso_outbox.py`, which imports `pso.outbox.TABLE_SQL`
-  (not `OUTBOX_TABLE_SQL`). The `Outbox` class is also exported as `pso_fastapi.Outbox`.
-- In Django, `outbox` is an object, not a function: you call `outbox.publish(...)`, as in step 3.
+the outbox is part of the PSO SDK and the generated service already has the table, so the command changes nothing: it checks
+what the outbox needs in that service, prints how to publish and exits `0`. It exits `1` only when something is missing (for example
+a DbContext of your own without `AddPsoOutbox()`), with what to add. In FastAPI the table comes from
+`migrations/versions/0001_create_pso_outbox.py`, which imports `pso.outbox.TABLE_SQL`; the `Outbox` class is also exported as
+`pso_fastapi.Outbox`.
 
 Where the table comes from, in each backend:
 
@@ -652,8 +651,7 @@ Status:   PASSED
 ```
 
 The Spring Boot tests run against an embedded PostgreSQL with the real Flyway migrations, `V2__pso_outbox.sql` included. The other
-backends test on SQLite in memory. Before the Laravel run, `composer.lock` had to be repaired: see [What can go
-wrong](#what-can-go-wrong). Without that repair, `pso test` stops with `PSO_TEST_DEPENDENCY_MISSING` before any test runs.
+backends test on SQLite in memory.
 
 ## 5. How the relay behaves
 
@@ -765,8 +763,7 @@ pass. [Replay failed rows](/dispatch/operate/outbox#replay-failed-rows) has ever
 | `payload of "products.created" violates its schema` | the payload does not match the declaration; the transaction rolls back, as intended | fix the payload, or declare a new version |
 | rows stay pending | no relay runs: the relay setting is missing, the Laravel or Django worker is not running, or the broker is unreachable (`pso dispatch:doctor`) | see the relay table in step 5 |
 | a row has `failed_at` set | it reached the maximum attempts | fix the cause, then replay it (step 7) |
-| Laravel: `warning: the lock file could not be updated now` after `dispatch:install`, then `PSO_TEST_DEPENDENCY_MISSING` | Composer refuses the pinned `predis/predis 3.8.0` because of a security advisory, so `composer.lock` lacks it | in `composer.json`, require `predis/predis` `3.8.2`, then run `composer update predis/predis --no-install` (in the toolchain image if PHP is not installed) |
-| `pso dispatch:outbox` exits with `1` in ASP.NET Core, Laravel, FastAPI or Django | these backends have the outbox in their SDK; the command only explains it | nothing to do: the table already exists |
+| `pso dispatch:outbox` exits with `1` in ASP.NET Core, FastAPI or Django | the service lacks the piece the SDK's outbox needs (a DbContext without `AddPsoOutbox()`, no Alembic revision for `pso_outbox`, `pso_django` removed from `INSTALLED_APPS`) | add what the hint names |
 
 ## Common mistakes
 

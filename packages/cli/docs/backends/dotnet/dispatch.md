@@ -173,7 +173,7 @@ var pso = builder.AddPso();
 pso.AddHandler<Billing.Dispatch.OrdersPlacedHandler, Billing.Dispatch.OrdersPlaced>("orders.placed");
 ```
 
-The generated handler is a skeleton. Its payload record has a single `Id` property, whatever the declared schema says:
+The generated handler is a skeleton. Its payload record has one property per declared field, in PascalCase (the JSON stays camelCase); an optional field would be nullable:
 
 ```csharp title="src/Billing/Dispatch/OrdersPlacedHandler.cs"
 using Pso.Dispatch;
@@ -181,7 +181,7 @@ using Pso.Dispatch;
 namespace Billing.Dispatch;
 
 /// <summary>The payload of the event (camelCase JSON properties).</summary>
-public sealed record OrdersPlaced(string Id);
+public sealed record OrdersPlaced(string OrderId, decimal Total);
 
 /// <summary>Consumer of a PSO Dispatch event: pso.AddHandler&lt;OrdersPlacedHandler, OrdersPlaced&gt;("orders.placed") in Program.cs. Delivery is at least once: make it idempotent.</summary>
 public sealed class OrdersPlacedHandler(ILogger<OrdersPlacedHandler> log) : IDispatchHandler<OrdersPlaced>
@@ -194,7 +194,7 @@ public sealed class OrdersPlacedHandler(ILogger<OrdersPlacedHandler> log) : IDis
 }
 ```
 
-Make the record match the declaration (`orderId`, `total`), then write the handler. Each message is handled in its own DI scope, so a scoped `DbContext` works exactly as in a request:
+Then write the handler. Each message is handled in its own DI scope, so a scoped `DbContext` works exactly as in a request:
 
 ```csharp title="src/Billing/Dispatch/OrdersPlacedHandler.cs (after your changes)"
 using Billing.Data;
@@ -244,7 +244,7 @@ With Dispatch enabled, `/health/ready` includes a `dispatch` check on the broker
 
 ## Common mistakes
 
-- Keeping the generated `OrdersPlaced(string Id)` record. Its properties stay empty, because the payload has no `id`.
+- Adding a field to the declaration without adding it to the record. The handler never sees it; add the property, or regenerate the handler with `--force`.
 - Publishing with `PublishAsync` right after `SaveChangesAsync` where losing the event matters. Use the outbox.
 - A handler that isn't idempotent. Redelivery after a crash is normal.
 - Declaring the event only in the consumer. The publisher must declare it too (`PSO_DISPATCH_016`).

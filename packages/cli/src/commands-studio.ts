@@ -171,8 +171,24 @@ export function nativeHandlers(dir: string, runtime: string, first: string | und
       const ctrls = [...new Set(lines.flatMap((l) => [...l.matchAll(/([A-Za-z0-9_]+)::class/g)].map((m) => m[1]!)))];
       return lines.length ? [rel(routes), ...ctrls.map((c) => join(dir, "app", "Http", "Controllers", `${c}.php`)).filter(existsSync).map(rel)] : [];
     }
-    case "fastapi":
-      return files(join(dir, "app"), ".py", 2).filter((p) => new RegExp(`prefix\\s*=\\s*["']/${seg}["']`).test(read(p))).map(rel);
+    case "fastapi": {
+      // a router answers only once app/main.py includes it: name the others as such (the service answers 404 for them)
+      const main = read(join(dir, "app", "main.py"));
+      const included = new Set<string>();
+      const alias = new Map<string, string>();
+      for (const m of main.matchAll(/^from\s+app\.routers(?:\.([A-Za-z0-9_]+))?\s+import\s+([^\n#]+)/gm)) {
+        for (const part of m[2]!.replace(/[()]/g, "").split(",").map((x) => x.trim()).filter(Boolean)) {
+          const [name, as] = part.split(/\s+as\s+/).map((x) => x.trim());
+          if (m[1]) alias.set(as ?? name!, m[1]); // from app.routers.orders import router [as x]
+          else alias.set(`${as ?? name!}.router`, name!); // from app.routers import orders [as x]
+        }
+      }
+      for (const m of main.matchAll(/include_router\(\s*([A-Za-z0-9_.]+)/g)) { const leaf = alias.get(m[1]!); if (leaf) included.add(leaf); }
+      return files(join(dir, "app"), ".py", 2).filter((p) => new RegExp(`prefix\\s*=\\s*["']/${seg}["']`).test(read(p))).map((p) => {
+        const leaf = p.split(sep).pop()!.replace(/\.py$/, "");
+        return /[\\/]routers[\\/]/.test(p) && !included.has(leaf) ? `${rel(p)} (not included in app/main.py: add app.include_router(${leaf}.router, prefix=pso.prefix))` : rel(p);
+      });
+    }
     case "django": {
       const out: string[] = [];
       for (const urls of files(dir, "urls.py", 1)) {

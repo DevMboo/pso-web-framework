@@ -13,7 +13,7 @@ export class CliError extends Error {
 
 export interface WriteResult {
   path: string;
-  action: "created" | "unchanged" | "conflict" | "overwritten";
+  action: "created" | "unchanged" | "conflict" | "overwritten" | "updated";
 }
 
 /** True when `target` is inside `root` (after resolution), never equal to a sibling prefix like root-evil. */

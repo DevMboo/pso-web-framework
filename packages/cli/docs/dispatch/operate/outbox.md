@@ -24,26 +24,29 @@ pso dispatch:outbox --service orders-service     # migration V<n>__pso_outbox.sq
 ```
 
 ```text tech="dotnet" unavailable
-pso dispatch:outbox does not apply: the outbox is part of the PSO SDK. The generated service already has it: modelBuilder.AddPsoOutbox() in the DbContext and its migration; pso.AddPsoDatabase<YourDbContext>()
-registers IPsoOutbox, and the relay runs when PSO_DISPATCH_OUTBOX_ENABLED=true. Install a provider with: pso dispatch:install redis --service billing
+The outbox is part of the PSO SDK. The generated service already has it: modelBuilder.AddPsoOutbox() in the DbContext and its migration; pso.AddPsoDatabase<YourDbContext>()
+registers IPsoOutbox, and the relay runs when PSO_DISPATCH_OUTBOX_ENABLED=true. pso dispatch:outbox --service billing checks it and changes nothing.
+Install a provider with: pso dispatch:install redis --service billing
 ```
 
 ```text tech="laravel" unavailable
-pso dispatch:outbox does not apply: the outbox is part of the PSO SDK. The pso_outbox migration ships with pso/laravel (php artisan migrate creates it); php artisan pso:work relays it.
+The outbox is part of the PSO SDK. The pso_outbox migration ships with pso/laravel (php artisan migrate creates it); inject Pso\Laravel\Outbox and call publish() inside
+DB::transaction(); php artisan pso:work relays it. pso dispatch:outbox --service inventory says so and changes nothing.
 Install a provider with: pso dispatch:install rabbitmq --service inventory
 ```
 
 ```text tech="fastapi" unavailable
-pso dispatch:outbox does not apply: the outbox is part of the PSO SDK. pso_fastapi's Outbox writes to pso_outbox with your SQLAlchemy session; the generated first Alembic revision creates the table
-(pso.outbox.TABLE_SQL), and the relay runs in the application's lifespan. Install a provider with: pso dispatch:install kafka --service intelligence
+The outbox is part of the PSO SDK. pso_fastapi's Outbox writes to pso_outbox with your SQLAlchemy session; the generated first Alembic revision creates the table
+(pso.outbox.TABLE_SQL), and the relay runs in the application's lifespan. pso dispatch:outbox --service intelligence checks that a revision creates it.
+Install a provider with: pso dispatch:install kafka --service intelligence
 ```
 
 ```text tech="django" unavailable
-pso dispatch:outbox does not apply: the outbox is part of the PSO SDK. Add "pso_django" to INSTALLED_APPS (its migration creates pso_outbox); python manage.py pso_worker relays it.
-Install a provider with: pso dispatch:install kafka --service reports
+The outbox is part of the PSO SDK. The generated service has "pso_django" in INSTALLED_APPS (its migration creates pso_outbox); python manage.py pso_worker relays it.
+pso dispatch:outbox --service reports checks that line. Install a provider with: pso dispatch:install kafka --service reports
 ```
 
-`pso dispatch:outbox` applies to Spring Boot services; for the native runtimes it says that the SDK already contains the outbox and what to do.
+`pso dispatch:outbox` changes Spring Boot services. For the native runtimes it checks the piece the SDK's outbox needs (the `AddPsoOutbox()` call, the Alembic revision, `pso_django` in `INSTALLED_APPS`), prints how to publish and exits `0`; it exits `1` only when that piece is missing, with what to add.
 
 In a layered service the event is published from the transactional service in `application/service/`, with its payload record
 from `application/event/` (`pso make:dispatch-event orders.created --fields "orderId:string"`):

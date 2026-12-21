@@ -18,7 +18,7 @@ PHP brings one difference. A web request lives only as long as the request, so n
 pso dispatch:install redis --service billing      # or rabbitmq, kafka
 ```
 
-The command adds the PHP client with an exact version (`predis/predis` 3.8.0 for Redis Streams, `php-amqplib/php-amqplib` 3.7.5 for RabbitMQ, the `rdkafka` extension of the image for Kafka), re-locks `composer.lock` and records the choice in `dispatch/pso.dispatch.json`. Dispatch stays **disabled** until an environment enables it, because a service should not need a broker before it publishes anything.
+The command adds the PHP client with an exact version (`predis/predis` 3.8.2 for Redis Streams, `php-amqplib/php-amqplib` 3.7.5 for RabbitMQ, the `rdkafka` extension of the image for Kafka), re-locks `composer.lock` and records the choice in `dispatch/pso.dispatch.json`. Dispatch stays **disabled** until an environment enables it, because a service should not need a broker before it publishes anything.
 
 ## 2. Configure it
 

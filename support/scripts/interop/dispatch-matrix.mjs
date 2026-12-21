@@ -61,13 +61,13 @@ const repo = `type=bind,src=${hostPath(ROOT)},dst=/repo,readonly`;
 // npm workspace links on a Docker Desktop host point at /mnt/host/<drive>/<path>: the same checkout mounted there makes them resolve
 const hostAlias = /^[A-Za-z]:/.test(ROOT) ? [`type=bind,src=${hostPath(ROOT)},dst=/mnt/host/${ROOT[0].toLowerCase()}${hostPath(ROOT.slice(2))},readonly`] : [];
 const AGENTS = {
-  ts: { image: "node:24.18.0-slim", cmd: ["node", "/repo/scripts/interop/agents/ts_agent.ts"], mounts: [repo, ...hostAlias] },
-  python: { image: `pso-interop-python:${RUN}`, cmd: ["python", "/repo/scripts/interop/agents/python_agent.py"], mounts: [repo] },
-  dotnet: { image: "mcr.microsoft.com/dotnet/aspnet:10.0.15-noble", cmd: ["dotnet", "/agent/Pso.InteropAgent.dll"], mounts: [repo, `type=bind,src=${hostPath(join(work, "dotnet"))},dst=/agent,readonly`], env: { CL_EVENTS_DIR: "/repo/scripts/interop/dispatch" } },
-  php: { image: "", cmd: ["php", "/repo/scripts/interop/agents/php_agent.php"], mounts: [repo], env: { CL_AUTOLOAD: "/repo/dependency/php/pso-laravel/vendor/autoload.php" } },
+  ts: { image: "node:24.18.0-slim", cmd: ["node", "/repo/support/scripts/interop/agents/ts_agent.ts"], mounts: [repo, ...hostAlias] },
+  python: { image: `pso-interop-python:${RUN}`, cmd: ["python", "/repo/support/scripts/interop/agents/python_agent.py"], mounts: [repo] },
+  dotnet: { image: "mcr.microsoft.com/dotnet/aspnet:10.0.15-noble", cmd: ["dotnet", "/agent/Pso.InteropAgent.dll"], mounts: [repo, `type=bind,src=${hostPath(join(work, "dotnet"))},dst=/agent,readonly`], env: { CL_EVENTS_DIR: "/repo/support/scripts/interop/dispatch" } },
+  php: { image: "", cmd: ["php", "/repo/support/scripts/interop/agents/php_agent.php"], mounts: [repo], env: { CL_AUTOLOAD: "/repo/dependency/php/pso-laravel/vendor/autoload.php" } },
   spring: { image: "eclipse-temurin:21.0.8_9-jre-noble", cmd: ["java", "-XX:TieredStopAtLevel=1", "-jar", "/agent/agent.jar"], mounts: [`type=bind,src=${hostPath(join(work, "spring"))},dst=/agent,readonly`] },
-  fastapi: { image: `pso-interop-python:${RUN}`, cmd: ["python", "/repo/scripts/interop/agents/fastapi_agent.py"], mounts: [repo] },
-  django: { image: `pso-interop-python:${RUN}`, cmd: ["python", "/repo/scripts/interop/agents/django_agent.py"], mounts: [repo] },
+  fastapi: { image: `pso-interop-python:${RUN}`, cmd: ["python", "/repo/support/scripts/interop/agents/fastapi_agent.py"], mounts: [repo] },
+  django: { image: `pso-interop-python:${RUN}`, cmd: ["python", "/repo/support/scripts/interop/agents/django_agent.py"], mounts: [repo] },
 };
 AGENTS.laravel = AGENTS.php;
 if (RUNTIMES.some((r) => ["python", "fastapi", "django"].includes(r))) {
@@ -83,15 +83,15 @@ if (RUNTIMES.some((r) => ["python", "fastapi", "django"].includes(r))) {
 if (RUNTIMES.includes("dotnet")) {
   mkdirSync(join(work, "dotnet"), { recursive: true });
   must(docker("run", "--rm", "--mount", `type=bind,src=${hostPath(ROOT)},dst=/repo`, "--mount", `type=bind,src=${hostPath(join(work, "dotnet"))},dst=/out`, "--mount", "type=volume,src=pso-nuget-cache,dst=/root/.nuget/packages",
-    "mcr.microsoft.com/dotnet/sdk:10.0.404-noble", "dotnet", "publish", "/repo/scripts/interop/agents/dotnet/Pso.InteropAgent.csproj", "-c", "Release", "-o", "/out", "-nologo", "-v", "q"), ".NET agent build");
+    "mcr.microsoft.com/dotnet/sdk:10.0.404-noble", "dotnet", "publish", "/repo/support/scripts/interop/agents/dotnet/Pso.InteropAgent.csproj", "-c", "Release", "-o", "/out", "-nologo", "-v", "q"), ".NET agent build");
 }
 if (RUNTIMES.includes("spring")) {
   // the Spring agent depends on the PSO starters of THIS checkout: installed into a Maven cache volume, then the agent is packaged against them
   mkdirSync(join(work, "spring"), { recursive: true });
   const mvn = (dir, ...a) => docker("run", "--rm", "--mount", `type=bind,src=${hostPath(ROOT)},dst=/repo`, "--mount", "type=volume,src=pso-interop-m2,dst=/root/.m2", "-w", dir, "maven:3.9.9-eclipse-temurin-21", "mvn", "-q", "-B", ...a);
   must(mvn("/repo/dependency/java", "-DskipTests", "-Dmaven.javadoc.skip=true", "-Dgpg.skip=true", "install"), "dependency/java install (Maven)");
-  must(mvn("/repo/scripts/interop/agents/spring", "-DskipTests", "package"), "Spring agent build");
-  must(docker("run", "--rm", "--mount", `type=bind,src=${hostPath(ROOT)},dst=/repo`, "--mount", `type=bind,src=${hostPath(join(work, "spring"))},dst=/out`, "busybox:1.36", "cp", "/repo/scripts/interop/agents/spring/target/agent.jar", "/out/agent.jar"), "Spring agent copy");
+  must(mvn("/repo/support/scripts/interop/agents/spring", "-DskipTests", "package"), "Spring agent build");
+  must(docker("run", "--rm", "--mount", `type=bind,src=${hostPath(ROOT)},dst=/repo`, "--mount", `type=bind,src=${hostPath(join(work, "spring"))},dst=/out`, "busybox:1.36", "cp", "/repo/support/scripts/interop/agents/spring/target/agent.jar", "/out/agent.jar"), "Spring agent copy");
 }
 if (RUNTIMES.includes("php") || RUNTIMES.includes("laravel")) AGENTS.php.image = spawnSync("docker", ["images", "pso-toolchain-php", "--format", "{{.Repository}}:{{.Tag}}"], { encoding: "utf8" }).stdout.trim().split("\n")[0];
 

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { NAME_PATTERNS, contractSchemaProblems, findWorkspaceRoot, loadWorkspace } from "@pso/core";
 import { CliError, writeFiles } from "./fsx.ts";
 import { str } from "./args.ts";
@@ -10,7 +10,7 @@ import { makeFiles } from "./generators.ts";
 import { emptyPlan, modulePaths, reader, type Plan } from "./http-gen.ts";
 import { addNamedImport, addToArrayProperty } from "./ts-edit.ts";
 import { runPlan } from "./commands-http.ts";
-import { requireConsistent, springStructure } from "./project-structure.ts";
+import { orchestratorComponentDir, requireConsistent, springStructure } from "./project-structure.ts";
 import { isNativeClientRuntime, nativeClientPlan } from "./client-gen-native.ts";
 
 /**
@@ -325,6 +325,20 @@ function registerProvider(root: string, plan: Plan, mod: string, cls: string, sp
   if (text !== reader(root, emptyPlan())(rel)) plan.update[rel] = text;
 }
 
+/**
+ * Where a missing contract of `target` goes. Spring Boot and Node projects have a contract folder (pso make:contract writes there); the
+ * other runtimes have none, so their contract lives in the orchestrator's folder, written by hand with "service": "<target>".
+ */
+function contractHint(ctx: Ctx, target: string): string {
+  const root = findWorkspaceRoot(ctx.cwd);
+  const ws = root ? loadWorkspace(root).config : undefined;
+  const svc = ws?.services.find((x) => x.name === target);
+  if (!ws || !svc || svc.runtime === "spring-boot" || svc.runtime === "node") return `Create one first: pso make:contract <name> --service ${target} (or pso make:resource), then add its schemas`;
+  const orch = ws.services.find((x) => x.role === "orchestrator");
+  const folder = orch && root ? `${relative(root, orchestratorComponentDir(join(root, ...orch.path.split("/")), "contracts")).split("\\").join("/")}/` : "the contracts folder of the orchestrator";
+  return `"${target}" is a ${svc.runtime} service, which has no contract folder of its own: write <name>.contract.json with "service": "${target}" in ${folder}`;
+}
+
 function pickContract(ctx: Ctx, target: string): FoundContract | undefined {
   const root = findWorkspaceRoot(ctx.cwd);
   if (!root) return undefined;
@@ -332,7 +346,7 @@ function pickContract(ctx: Ctx, target: string): FoundContract | undefined {
   const wanted = str(ctx.flags["contract"]);
   if (wanted !== undefined) {
     const c = all.find((x) => x.contract.name === wanted);
-    if (!c) throw new CliError(`No contract "${wanted}" for service "${target}"`, all.length ? `Contracts of "${target}": ${all.map((x) => x.contract.name).join(", ")}` : `pso make:contract ${wanted} --service ${target}`);
+    if (!c) throw new CliError(`No contract "${wanted}" for service "${target}"`, all.length ? `Contracts of "${target}": ${all.map((x) => x.contract.name).join(", ")}` : contractHint(ctx, target));
     return c;
   }
   if (all.length > 1) throw new CliError(`Service "${target}" has ${all.length} contracts: choose one with --contract`, all.map((x) => `${x.contract.name}  (${x.file})`).join("\n"));
@@ -352,7 +366,7 @@ export function makeClientCommand(): Command {
       const found = pickContract(ctx, target);
       const force = ctx.flags["force"] === true, dryRun = ctx.flags["dry-run"] === true;
       if (p.runtime === "node") {
-        if (!found) throw new CliError(`No contract describes service "${target}"`, `Create one first: pso make:contract <name> --service ${target} (or pso make:resource), then add its schemas`);
+        if (!found) throw new CliError(`No contract describes service "${target}"`, contractHint(ctx, target));
         const c = check(found, "node");
         const P = modulePaths(p.root);
         if (!P.modular) throw new CliError("make:client needs the modular orchestrator structure", "`pso structure:inspect` shows how to migrate");
@@ -369,7 +383,7 @@ export function makeClientCommand(): Command {
         return code;
       }
       if (isNativeClientRuntime(p.runtime)) {
-        if (!found) throw new CliError(`No contract describes service "${target}"`, `Create one first: pso make:contract <name> --service ${target} (or pso make:resource), then add its schemas`);
+        if (!found) throw new CliError(`No contract describes service "${target}"`, contractHint(ctx, target));
         const c = check(found, p.runtime);
         const g = nativeClientPlan(p.runtime, c, p.root);
         guard(p.root, g.files, force);

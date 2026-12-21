@@ -380,6 +380,10 @@
         {
           "kind": "transcript",
           "artifact": "support/docs/implementation/evidence/tutorials/event-driven-matrix.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/tutorial-fixes-runs.txt"
         }
       ]
     },
@@ -426,6 +430,10 @@
         {
           "kind": "transcript",
           "artifact": "support/docs/implementation/evidence/tutorials/production-deployment-runs.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/tutorial-fixes-runs.txt"
         }
       ]
     },
@@ -674,6 +682,10 @@
         {
           "kind": "transcript",
           "artifact": "support/docs/implementation/evidence/tutorials/transactional-outbox-django.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/tutorial-fixes-runs.txt"
         }
       ]
     }

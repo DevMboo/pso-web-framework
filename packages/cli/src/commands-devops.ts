@@ -80,6 +80,12 @@ function planFor(ctx: Ctx) {
   if (!dest || !isAbsolute(resolve(dest))) throw new CliError("--dir <deployment directory> is required for the native target");
   const abs = resolve(dest);
   const arts = readArtifacts(root);
+  // ASP.NET Core, Laravel, FastAPI and Django services are deployed as their image: pso build records their lock file, which proves
+  // the build but is not a program a service manager can run, so the native target refuses them instead of copying it
+  const imageOnly = arts.filter((a) => isNativeRuntime(a.runtime));
+  if (imageOnly.length) {
+    throw new CliError(`The native target deploys programs a service manager runs (a Spring Boot jar, a Node package); ${imageOnly.map((a) => `${a.service} (${isNativeRuntime(a.runtime) ? integrationOf(a.runtime).label : a.runtime})`).join(", ")} ${imageOnly.length === 1 ? "is" : "are"} deployed as ${imageOnly.length === 1 ? "an image" : "images"}`, "Use the environment deployment: pso deploy:plan --env <name>, then pso deploy --env <name> --yes");
+  }
   for (const a of arts) {
     const f = join(ARTIFACTS(root), a.service, a.file);
     if (!existsSync(f) || sha256(f) !== a.sha256) throw new CliError(`Artifact ${a.service}/${a.file} is missing or does not match its recorded checksum`, "Run `pso build` again");
