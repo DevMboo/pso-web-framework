@@ -12,6 +12,15 @@
 - The error pages of the edge (`502`, `503`, ... shown in front of an application) use the same palette, in both color schemes;
   their style hash in the Content-Security-Policy follows automatically.
 
+### Fixed: `pso services:health` sees services running in containers
+- `pso services:health` and `pso services:inspect` only probed the declared port on this machine. A service started with
+  `pso docker:up` publishes no port (only the edge does), so it was reported `DOWN` while it was healthy. When nothing answers on
+  the port, they now report the health check of the workspace's running container (`UP catalog container shop-local-catalog-1
+  (Docker health check) healthy`). A stopped container is named next to `DOWN`. A port that answers still decides, because that is
+  the process `pso dev` started. `--json` adds `via` (`host` or `container`), `container` and `containerHealth`.
+- The Probe column of PSO Studio's Services page showed "no response" next to a healthy container. It now names the check that
+  decided.
+
 ### Fixed: the native runtimes (ASP.NET Core, Laravel, FastAPI, Django)
 - `pso make:migration` wrote a Flyway SQL file into any service, which none of these runtimes reads. It now runs the runtime's own
   tool (`dotnet ef migrations add`, a Laravel migration file, an Alembic revision, `manage.py makemigrations`), natively or in the PSO

@@ -145,8 +145,22 @@ process answers there. A Spring Boot `catalog` shows the same trap from the othe
 answered on 8081, just not at `/actuator/health`. When the result does not match what you started, find the owner of the port
 (`netstat -ano | findstr :8081` on Windows, `lsof -i :8081` elsewhere) before you debug your code.
 
-In Docker, `pso docker:ps` shows the containers of *this* workspace and the state of their health checks, which run inside the
-container, so another program on your machine cannot answer for them.
+In Docker, the services publish no port on your machine (only the edge does). When nothing answers on a service's port,
+`services:health` reads the workspace's own container instead and reports its Docker health check, which runs inside the container,
+so another program on your machine cannot answer for it. A port that answers still wins: that is the process `pso dev` started.
+A real run with the stack of [Your first application](/tutorials/first-application) started by `pso docker:up`, then with `catalog` stopped:
+
+```text evidence="verified"
+$ pso services:health
+UP    catalog            container shop-local-catalog-1 (Docker health check)  healthy
+UP    gateway            container shop-local-gateway-1 (Docker health check)  healthy
+$ docker compose -f .infra/docker/local/compose.yml stop catalog
+$ pso services:health
+DOWN  catalog            http://127.0.0.1:8081/health/ready  (container shop-local-catalog-1 exited)
+UP    gateway            container shop-local-gateway-1 (Docker health check)  healthy
+```
+
+`pso docker:ps` lists the same containers with their state and ports.
 
 ### The logs
 

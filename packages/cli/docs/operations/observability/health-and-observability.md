@@ -43,6 +43,10 @@ DOWN  catalog            http://127.0.0.1:8081/actuator/health
 DOWN  gateway            http://127.0.0.1:3000/health/ready
 ```
 
+A service that runs in a container (`pso docker:up`) publishes no port on your machine. When its port does not answer,
+`services:health` reports the health check of the workspace's running container instead (`UP catalog container shop-local-catalog-1
+(Docker health check) healthy`), and names a stopped container next to `DOWN`. See [Local debugging](/tutorials/local-debugging).
+
 | Probe | Use it for | Do not use it for |
 |---|---|---|
 | liveness (`/health/live`) | "restart me if I am stuck" | checking dependencies: a down upstream must not restart the gateway |

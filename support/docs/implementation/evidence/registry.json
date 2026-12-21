@@ -596,7 +596,7 @@
       ]
     },
     "tutorials/local-debugging": {
-      "verified": 19,
+      "verified": 20,
       "evidence": [
         {
           "kind": "transcript",
@@ -645,6 +645,10 @@
         {
           "kind": "transcript",
           "artifact": "support/docs/implementation/evidence/tutorials/first-application-django.txt"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/services-health-containers.txt"
         }
       ]
     },

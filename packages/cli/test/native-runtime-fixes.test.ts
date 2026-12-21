@@ -146,3 +146,23 @@ test("Studio takes the health of a service running in a container from the conta
   assert.equal(containerVerdict(row("running", "starting"))?.state, "degraded");
   assert.equal(containerVerdict(row("running", ""))?.state, "unknown");
 });
+
+test("services:health reads a service's container when nothing answers on its port, and the port when something does", async () => {
+  const { containerProbe } = await import("../src/commands-services.ts");
+  const s = { name: "catalog", path: "catalog", runtime: "fastapi", role: "service", port: 8081 } as never;
+  const row = (state: string, health: string) => ({ service: "catalog", name: "shop-local-catalog-1", state, health, status: "", ports: "", image: "" });
+  const down = { name: "catalog", url: "http://127.0.0.1:8081/health", status: "DOWN" as const, httpStatus: null, ms: null };
+  const up = { ...down, status: "UP" as const, httpStatus: 200, ms: 4 };
+  assert.deepEqual(containerProbe(s, down, []), { ...down, via: "host", container: null, containerHealth: null }, "no container: the port decides");
+  const stopped = containerProbe(s, down, [row("exited", "")]);
+  assert.equal(stopped.via, "host", "a stopped container is not running: the port decides");
+  assert.equal(stopped.status, "DOWN"); assert.equal(stopped.container, "shop-local-catalog-1"); assert.equal(stopped.containerHealth, "exited");
+  const c = containerProbe(s, down, [row("running", "healthy")]);
+  assert.equal(c.status, "UP"); assert.equal(c.via, "container"); assert.equal(c.container, "shop-local-catalog-1");
+  assert.match(c.url, /container shop-local-catalog-1 \(Docker health check\)/);
+  assert.equal(containerProbe(s, down, [row("running", "unhealthy")]).status, "DOWN");
+  assert.equal(containerProbe(s, down, [row("running", "starting")]).status, "DOWN");
+  assert.equal(containerProbe(s, down, [row("running", "")]).status, "UNKNOWN");
+  assert.equal(containerProbe(s, up, [row("running", "unhealthy")]).via, "host", "a port that answers (pso dev) wins over a container");
+  assert.equal(containerProbe(s, { ...down, httpStatus: 503 }, [row("running", "healthy")]).status, "DOWN", "an answer on the port is never replaced");
+});

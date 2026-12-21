@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { RUNTIMES, servicePrefix, discover, loadWorkspace, topoOrder, resolveConfig, redact, envLayer, LAYERS, type ServiceDecl, type WorkspaceConfig } from "@pso/core";
 import { SecurityConfigError, describeConfig, loadSecurityConfig } from "@pso/security";
 import { readRegistry, type RegistryEntry } from "./dev.ts";
-import { liveHealth } from "./commands-services.ts";
+import { containerProbe, liveHealth, workspaceContainers } from "./commands-services.ts";
 import { securityCheck } from "./commands-security.ts";
 import { readJsonSafe } from "./util-json.ts";
 import { springSummary, validateSpring } from "./spring-config.ts";
@@ -14,8 +14,7 @@ import { probe } from "./commands-dispatch.ts";
 import { analyzeOrchestrator, routeRows, serviceReferenceDiagnostics, type Analysis } from "./http-static.ts";
 import { connect } from "node:net";
 import { buildGraph } from "@pso/frontend/node";
-import { INFRA_FILE, composeTarget, dockerReady, generatedEnvironment, plan, ps, workPath, type ContainerRow } from "@pso/infra";
-import { INFRA_HOOKS } from "./commands-infra.ts";
+import { generatedEnvironment, workPath, type ContainerRow } from "@pso/infra";
 import { CONTEXT_CONTRACT_VERSION } from "@pso/frontend";
 import { frontendFramework, frontendReport } from "./commands-frontend.ts";
 import { CONTRACT_FILE, buildContract, contractVersionOf } from "./frontend-contracts.ts";
@@ -89,13 +88,7 @@ export function classify(live: { status: "UP" | "DOWN"; httpStatus: number | nul
  * check, which probes the service's own health endpoint inside the container.
  */
 function containerRows(root: string): ContainerRow[] {
-  if (!existsSync(join(root, INFRA_FILE))) return [];
-  return cached(`containers:${root}`, 4000, () => {
-    try {
-      if (!dockerReady().ok) return [];
-      return ps(composeTarget(root, plan(root, undefined, INFRA_HOOKS).topology));
-    } catch { return []; }
-  });
+  return cached(`containers:${root}`, 4000, () => workspaceContainers(root));
 }
 
 /** A running container's verdict; undefined when the service has no running container (the live probe and pso dev decide). */
@@ -111,11 +104,13 @@ async function liveAll(root: string, ws: WorkspaceConfig, reg: ReturnType<typeof
   const health = await Promise.all(ws.services.map(liveHealth));
   const containers = containerRows(root);
   return ws.services.map((s) => {
-    const live = health.find((h) => h.name === s.name);
+    const host = health.find((h) => h.name === s.name)!;
     const registry = reg?.services.find((x) => x.name === s.name) ?? null;
     // a running pso dev process is what the developer is working on; otherwise the workspace's container, when there is one
     const fromContainer = registry ? undefined : containerVerdict(containers.find((c) => c.service === s.name));
-    return { s, live, registry, verdict: fromContainer ?? classify(live, registry) };
+    // the probe shown is the one that decided: the port, or the container and its health check
+    const live = registry ? containerProbe(s, host, []) : containerProbe(s, host, containers);
+    return { s, live, registry, verdict: fromContainer ?? classify(host, registry) };
   });
 }
 
@@ -196,14 +191,16 @@ export async function serviceDetail(root: string, ws: WorkspaceConfig, name: str
   const s = ws.services.find((x) => x.name === name);
   if (!s) return undefined;
   const reg = readRegistry(root);
-  const live = await liveHealth(s);
+  const host = await liveHealth(s);
   const registry = reg?.services.find((x) => x.name === s.name) ?? null;
+  const container = registry || host.httpStatus !== null ? undefined : containerRows(root).find((c) => c.service === s.name);
+  const live = containerProbe(s, host, container ? [container] : []);
   const resources = discover(join(root, ...s.path.split("/")), s.runtime).resources.map((r) => ({ kind: r.kind, id: r.id, file: r.file }));
   const routes = routesOf(root, ws).filter((r) => r.service === s.name);
   const findings = securityCheck(root, ws).filter((f) => f.resource.startsWith(s.path)).map((f) => ({ id: f.id, severity: f.severity, message: scrub(f.message) }));
   return {
     name: s.name, role: s.role ?? "service", runtime: s.runtime, runtimeLabel: `${RUNTIMES[s.runtime].framework} (${RUNTIMES[s.runtime].language})`, path: s.path, host: "127.0.0.1", port: s.port, healthPath: s.health ?? null, database: s.db ?? null,
-    health: classify(live, registry), probe: live, registry: registry ? { state: registry.state, pid: registry.pid, error: registry.error ? scrub(String(registry.error)).slice(0, 300) : null } : null,
+    health: containerVerdict(container) ?? classify(host, registry), probe: live, registry: registry ? { state: registry.state, pid: registry.pid, error: registry.error ? scrub(String(registry.error)).slice(0, 300) : null } : null,
     dependsOn: s.dependsOn ?? [], dependents: ws.services.filter((x) => (x.dependsOn ?? []).includes(s.name)).map((x) => x.name),
     routes, resources, findings,
     // Spring services: the effective PSO configuration read statically from application*.yml (never any secret value)

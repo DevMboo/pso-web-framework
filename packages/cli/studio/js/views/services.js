@@ -2,6 +2,13 @@ import { api } from "../api.js";
 import { el, icon, Badge, DataTable, EmptyState, KeyValues, MethodBadge, Panel, StatusIndicator, openDrawer, Button, CopyButton, SearchField, SelectFilter, plural } from "../ui.js";
 import { Page, DOCS, CommandHint, code } from "./common.js";
 
+/** The probe that decided a service's health: its port answered, or its running container's Docker health check (pso docker:up). */
+function probeText(p, sep) {
+  if (!p) return "no response";
+  if (p.via === "container") return `container ${p.containerHealth === "none" ? "running, no health check" : p.containerHealth}`;
+  return p.httpStatus != null ? `HTTP ${p.httpStatus}${p.ms != null ? `${sep}${p.ms} ms` : ""}` : "no response";
+}
+
 const sevTone = (v) => (v === "critical" || v === "high" ? "bad" : v === "medium" ? "warn" : "neutral");
 
 /** The effective PSO configuration of a Spring service, read from application*.yml. Secret values are never part of it. */
@@ -31,7 +38,7 @@ export function ServiceDetail(d, go) {
     el("div", { class: "row wrap" }, StatusIndicator(d.health.state), el("span", { class: "muted" }, d.health.reason)),
     KeyValues([
       ["Role", d.role], ["Runtime", d.runtimeLabel ?? d.runtime], ["Host / port", el("span", { class: "mono" }, `${d.host}:${d.port}`)],
-      ["Health endpoint", d.healthPath ? code(d.healthPath) : "-"], ["Probe", d.probe.httpStatus !== null ? `HTTP ${d.probe.httpStatus}${d.probe.ms !== null ? ` in ${d.probe.ms} ms` : ""}` : "no response"],
+      ["Health endpoint", d.healthPath ? code(d.healthPath) : "-"], ["Probe", probeText(d.probe, " in ")],
       ["Lifecycle (pso dev)", d.registry ? `${d.registry.state}${d.registry.pid ? `, pid ${d.registry.pid}` : ""}` : "not started by pso dev"],
       ["Database", d.database ?? "none declared"], ["Source path", code(d.path)],
     ]),
@@ -79,7 +86,7 @@ export async function servicesView(ctx) {
           { key: "port", label: "Port", mono: true },
           { key: "prefix", label: "Prefix", mono: true, render: (r) => (r.prefix === null ? "-" : r.prefix || "(none)") },
           { key: "dependsOn", label: "Depends on", sortable: false, render: (r) => r.dependsOn.join(", ") || "-" },
-          { key: "probe", label: "Probe", sortable: false, render: (r) => (r.live?.httpStatus != null ? `HTTP ${r.live.httpStatus}, ${r.live.ms} ms` : "no response") },
+          { key: "probe", label: "Probe", sortable: false, render: (r) => probeText(r.live, ", ") },
         ],
         empty: EmptyState({ title: "No service matches", text: `${plural(o.services.length, "service")} exist; adjust the filters.` }),
       }),

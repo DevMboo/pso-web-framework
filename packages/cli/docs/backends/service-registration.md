@@ -42,7 +42,11 @@ startup order: catalog -> gateway
 gateway routes GET /products -> catalog
 ```
 
-`services:health` exits 1 if any service is down, which makes it usable as a CI gate after starting the stack.
+`services:health` exits 1 if any service is down, which makes it usable as a CI gate after starting the stack. It probes each declared port; when nothing answers there and the service runs in a container of the workspace (`pso docker:up`), it reports that container's Docker health check instead.
+
+![PSO Studio Services page: catalog (FastAPI) and gateway (PSO orchestrator) both healthy, with runtime, role, port, prefix and the probe that decided, container healthy for each; below, the command to create a service in each of the five runtimes](@/assets/screenshots/studio-services.png)
+
+*PSO Studio, Services page, with the stack started by `pso docker:up`: the Probe column says which check decided, the service's port or its container's health check.*
 
 ## Validation before saving
 

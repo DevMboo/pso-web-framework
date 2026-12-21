@@ -5,9 +5,9 @@ import { CliError } from "./fsx.ts";
 import { str } from "./args.ts";
 import { explainEnvironment, startDev, type DevOptions } from "./dev.ts";
 import { emit, requireWorkspace, saveWorkspace, kebabName, validateAll, type Command } from "./commands.ts";
-import { hasInfraContract } from "./commands-infra.ts";
+import { INFRA_HOOKS, hasInfraContract } from "./commands-infra.ts";
 import { orchestratorScopes } from "./http-static.ts";
-import { DEV_TOKEN_MAX_TTL, mintLocalDevToken } from "@pso/infra";
+import { DEV_TOKEN_MAX_TTL, INFRA_FILE, composeTarget, dockerReady, mintLocalDevToken, plan, ps, type ContainerRow } from "@pso/infra";
 
 
 export async function liveHealth(s: ServiceDecl): Promise<{ name: string; url: string; status: "UP" | "DOWN"; httpStatus: number | null; ms: number | null }> {
@@ -20,6 +20,48 @@ export async function liveHealth(s: ServiceDecl): Promise<{ name: string; url: s
   } catch {
     return { name: s.name, url, status: "DOWN", httpStatus: null, ms: null };
   }
+}
+
+/**
+ * The containers of the workspace's default environment (`docker compose ps`), when it has pso.infra.json and Docker answers; empty
+ * otherwise. A service started with `pso docker:up` publishes no port on the host (only the edge does), so a host probe cannot reach it.
+ */
+export function workspaceContainers(root: string): ContainerRow[] {
+  if (!existsSync(join(root, INFRA_FILE))) return [];
+  try {
+    if (!dockerReady().ok) return [];
+    return ps(composeTarget(root, plan(root, undefined, INFRA_HOOKS).topology));
+  } catch { return []; }
+}
+
+export interface ServiceProbe {
+  name: string; url: string; status: "UP" | "DOWN" | "UNKNOWN"; httpStatus: number | null; ms: number | null;
+  /** host: the declared port answered, or no container runs (a stopped one is named, with its state); container: the running container's health check. */
+  via: "host" | "container"; container: string | null; containerHealth: string | null;
+}
+
+/** One service's health as a developer means it: the host port first (`pso dev`), then its running container (`pso docker:up`). */
+export function containerProbe(s: ServiceDecl, live: Awaited<ReturnType<typeof liveHealth>>, containers: ContainerRow[]): ServiceProbe {
+  const host: ServiceProbe = { ...live, via: "host", container: null, containerHealth: null };
+  if (live.httpStatus !== null) return host;
+  const c = containers.find((x) => x.service === s.name && x.state === "running");
+  // a stopped container explains the DOWN: name it, but the port still decides
+  const stopped = c ? undefined : containers.find((x) => x.service === s.name);
+  if (!c) return stopped ? { ...host, container: stopped.name, containerHealth: stopped.state } : host;
+  const status = c.health === "healthy" ? "UP" : c.health === "" ? "UNKNOWN" : "DOWN";
+  return { name: s.name, url: `container ${c.name} (Docker health check)`, status, httpStatus: null, ms: null, via: "container", container: c.name, containerHealth: c.health || "none" };
+}
+
+/** liveHealth of each service, completed with the containers only when a port did not answer (docker compose ps takes about a second). */
+export async function servicesHealth(root: string, services: ServiceDecl[], containers?: ContainerRow[]): Promise<ServiceProbe[]> {
+  const live = await Promise.all(services.map(liveHealth));
+  const rows = containers ?? (live.some((l) => l.httpStatus === null) ? workspaceContainers(root) : []);
+  return services.map((s, i) => containerProbe(s, live[i]!, rows));
+}
+
+function healthLine(r: ServiceProbe): string {
+  const detail = r.via === "container" ? (r.containerHealth === "none" ? "  running, no health check" : `  ${r.containerHealth}`) : r.ms !== null ? `  ${r.ms}ms` : r.container ? `  (container ${r.container} ${r.containerHealth})` : "";
+  return `${r.status.padEnd(5)} ${r.name.padEnd(18)} ${r.url}${detail}`;
 }
 
 const dry = (flags: Record<string, string | boolean>) => flags["dry-run"] === true;
@@ -166,11 +208,11 @@ export const SERVICE_COMMANDS: Record<string, Command> = {
 
   "services:health": {
     usage: "pso services:health [--json]",
-    summary: "Probe every declared service live (exit 1 if any is DOWN)",
+    summary: "Probe every declared service live: its port, or else its running container's health check (exit 1 unless all are UP)",
     async run(ctx) {
-      const { config } = requireWorkspace(ctx);
-      const rows = await Promise.all([...config.services].sort((a, b) => (a.name < b.name ? -1 : 1)).map(liveHealth));
-      emit(ctx, rows, rows.map((r) => `${r.status.padEnd(5)} ${r.name.padEnd(18)} ${r.url}${r.ms !== null ? `  ${r.ms}ms` : ""}`).join("\n"));
+      const { root, config } = requireWorkspace(ctx);
+      const rows = await servicesHealth(root, [...config.services].sort((a, b) => (a.name < b.name ? -1 : 1)));
+      emit(ctx, rows, rows.map(healthLine).join("\n"));
       return rows.every((r) => r.status === "UP") ? 0 : 1;
     },
   },
@@ -184,10 +226,10 @@ export const SERVICE_COMMANDS: Record<string, Command> = {
       const s = config.services.find((x) => x.name === name);
       if (!s) throw new CliError(`Unknown service "${name ?? ""}"`, `Known: ${config.services.map((x) => x.name).join(", ")}`);
       const d = discover(join(root, ...s.path.split("/")), s.runtime);
-      const health = await liveHealth(s);
+      const [health] = await servicesHealth(root, [s]);
       const dependents = config.services.filter((x) => (x.dependsOn ?? []).includes(s.name)).map((x) => x.name);
       emit(ctx, { service: s, dependents, resources: d.resources, health }, [
-        `${s.name} (${s.role ?? "service"}, ${s.runtime}) :${s.port}  health: ${health.status}`,
+        `${s.name} (${s.role ?? "service"}, ${s.runtime}) :${s.port}  health: ${health!.status}${health!.via === "container" ? ` (container ${health!.container}, health check ${health!.containerHealth})` : ""}`,
         `depends on: ${(s.dependsOn ?? []).join(", ") || "-"}   used by: ${dependents.join(", ") || "-"}`,
         ...d.resources.map((r) => `  ${r.kind.padEnd(11)} ${r.id.padEnd(26)} ${r.file}`),
       ].join("\n"));

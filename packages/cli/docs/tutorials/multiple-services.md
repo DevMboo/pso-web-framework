@@ -835,7 +835,7 @@ stack runs:
    private network, so `orders` logs `upstream_timeout` and answers `504`, which the orchestrator passes on as `502`.
    `GET /orders` still works, because listing orders does not need `catalog`.
 2. `pso docker:ps` shows the `catalog` container stopped, and Studio's Overview counts one service fewer as healthy.
-   (`pso services:health` probes the ports on your machine; containers do not publish theirs, so it is the command for `pso dev`.)
+   `pso services:health` reports `catalog` `DOWN`, names its stopped container and exits `1`.
 3. `pso docker:up --service catalog`. The next `POST /orders` succeeds, with no restart of `orders` or the gateway.
 
 These pictures are from a run of this tutorial with FastAPI services, in Studio (`pso studio`). The three services are healthy:

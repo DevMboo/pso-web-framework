@@ -1,0 +1,11 @@
+# pso services:health against a stack started with pso docker:up (FastAPI catalog, PSO gateway), 2026-12-21
+$ pso services:health
+UP    catalog            container shop-local-catalog-1 (Docker health check)  healthy
+UP    gateway            container shop-local-gateway-1 (Docker health check)  healthy
+exit 0
+$ docker compose -f .infra/docker/local/compose.yml stop catalog
+ Container shop-local-catalog-1 Stopped 
+$ pso services:health
+DOWN  catalog            http://127.0.0.1:8081/health/ready  (container shop-local-catalog-1 exited)
+UP    gateway            container shop-local-gateway-1 (Docker health check)  healthy
+exit 1
