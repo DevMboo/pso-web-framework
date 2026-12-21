@@ -58,5 +58,5 @@ test("the framework checkout's dependency/ is found without PSO_SDK_DIR", () => 
   const found = locateKit({});
   if (!found) return; // a checkout where the kit was not built (node support/scripts/build-sdks.mjs)
   assert.equal(found.version, PSO_SDK_VERSION);
-  assert.ok(Object.keys(found.files).every((k) => /^(nuget|composer|python)\//.test(k)));
+  assert.ok(Object.keys(found.files).every((k) => /^(nuget|composer|python|cargo)\//.test(k)));
 });
