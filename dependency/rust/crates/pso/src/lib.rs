@@ -17,7 +17,7 @@
 //! ```
 //!
 //! [`Service::run`] reads the PSO environment (`PSO_*`), opens the PostgreSQL pool and applies the migrations, sets up bearer token
-//! validation, starts PSO Dispatch when `PSO_DISPATCH_ENABLED=true` (the events of `dispatch/*.events.json`, the consumers the service
+//! validation, prepares the client of the services it calls (`PSO_UPSTREAM_<NAME>`, [`Context::services`]), starts PSO Dispatch when `PSO_DISPATCH_ENABLED=true` (the events of `dispatch/*.events.json`, the consumers the service
 //! registered and, with `PSO_DISPATCH_OUTBOX_ENABLED=true`, the outbox relay), and serves until Ctrl+C or SIGTERM. A configuration or start-up problem ends the process with a clear message and exit
 //! code 1, before any request is accepted.
 
@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
+pub use pso_client as client;
 pub use pso_core as core;
 pub use pso_data as data;
 pub use pso_dispatch as dispatch;
@@ -34,6 +35,7 @@ pub use pso_json as json;
 pub use pso_macros::{Json, routes};
 pub use pso_security as security;
 
+pub use pso_client::{Caller, ServiceClient, UpstreamError, UpstreamKind};
 pub use pso_core::{Decimal, FieldProblem, Problem, Settings, Timestamp, Uuid};
 pub use pso_data::{DataError, Pool};
 pub use pso_dispatch::{ConsumeContext, Dispatch, DispatchError, DispatchSettings, HandlerError, HandlerOptions, PublishOptions};
@@ -46,7 +48,7 @@ use pso_http::access::{Authenticator, BoxFuture};
 use pso_http::app::{App, MetricsSource, ReadinessCheck};
 use pso_http::server::ServerOptions;
 
-/// What the service's own code receives at start: the settings, the database pool, the logger and Dispatch.
+/// What the service's own code receives at start: the settings, the database pool, the logger, the service client and Dispatch.
 #[derive(Clone)]
 pub struct Context {
     /// The configuration.
@@ -55,6 +57,9 @@ pub struct Context {
     pub db: Pool,
     /// The structured logger.
     pub logger: Arc<Logger>,
+    /// The client of the services this one calls (`PSO_UPSTREAM_<NAME>`): keep it in the state and call them by name, for example
+    /// `services.get("inventory", "/products/1").caller(&req).send().await?`.
+    pub services: ServiceClient,
     /// PSO Dispatch, when `PSO_DISPATCH_ENABLED=true`: register handlers on it here, publish with it (or store events in the
     /// outbox with [`Dispatch::store`]) from the handlers of the routes.
     pub dispatch: Option<Dispatch>,
@@ -208,7 +213,10 @@ impl Service {
         } else {
             None
         };
-        let context = Context { settings: Arc::clone(&settings), db: db.clone(), logger: Arc::clone(&logger), dispatch: dispatch.clone() };
+        let services = ServiceClient::new(&settings, Arc::clone(&logger))
+            .map_err(|e| StartError(format!("the settings of the services this one calls cannot be used: {e}")))?;
+        let context =
+            Context { settings: Arc::clone(&settings), db: db.clone(), logger: Arc::clone(&logger), services, dispatch: dispatch.clone() };
         if let (Some(d), Some(register)) = (&dispatch, self.consumers) {
             register(d, &context).map_err(|e| StartError(format!("a Dispatch consumer cannot be registered: {e}")))?;
         }

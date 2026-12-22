@@ -100,12 +100,12 @@ Configuration: `PSO_UPSTREAM_<NAME>_RETRY_*` and `PSO_UPSTREAM_<NAME>_CIRCUIT_*`
 }
 ```
 
-Types: `string` (formats `uuid`, `date`, `date-time`, `decimal`), `integer` (`int64`), `number` (`decimal`), `boolean`, `array` with `items`, and `$ref` to a named schema; `nullable` and `description` on any of them. Path parameters are the `{name}` segments of the path. An operation without types gives `unknown` (TypeScript), `JsonNode` (Java), `JsonElement?` (C#), `mixed` (PHP) or `Any` (Python).
+Types: `string` (formats `uuid`, `date`, `date-time`, `decimal`), `integer` (`int64`), `number` (`decimal`), `boolean`, `array` with `items`, and `$ref` to a named schema; `nullable` and `description` on any of them. Path parameters are the `{name}` segments of the path. An operation without types gives `unknown` (TypeScript), `JsonNode` (Java), `JsonElement?` (C#), `mixed` (PHP), `Any` (Python) or `Value` (Rust).
 
 ```bash
 pso make:client orders --service gateway --module shop     # orchestrator: types + an UpstreamClient provider, registered in the module
 pso make:client orders --service billing                   # Spring (layered): records + a PsoHttpClient @Component
-pso make:client orders --service catalog                   # ASP.NET Core, Laravel, FastAPI or Django: the runtime's types + a client on its SDK's service client
+pso make:client orders --service catalog                   # ASP.NET Core, Laravel, FastAPI, Django or Rust: the runtime's types + a client on its SDK's service client
 ```
 
 ```text evidence="expected"
@@ -165,7 +165,15 @@ order = OrdersClient().orders_get(order_id)        # clients.orders.Order
 open_orders = OrdersClient().orders_list(status="OPEN")
 ```
 
-The calls go through `UpstreamClient`, `PsoHttpClient`, `IPsoServiceClient`, Laravel's `ServiceClient` or Python's `ServiceClient` / `SyncServiceClient`, so discovery by name, TLS, service credentials, retries, the circuit breaker and the error mapping are the ones described above: a failed call is the runtime's upstream error (`UpstreamCallError`, `PsoHttpException`, `PsoUpstreamException`, `UpstreamException`, `UpstreamError`). The TypeScript and Java types are checked by the compiler, not at run time; the native clients decode the answer into their types (System.Text.Json, `fromArray`, Pydantic, `from_json`), so an answer that does not match fails there.
+In the experimental Rust runtime ([Calls to other services](/backends/rust/http-client)):
+
+```rust title="a Rust handler (your code)"
+// src/clients/orders.rs: #[derive(Json)] types and a client on pso::ServiceClient, kept in the state
+let order = state.orders.orders_get(Caller::request(&req), &id).await?; // clients::orders::Order
+let open = state.orders.orders_list(Caller::request(&req), &OrdersListQuery { status: Some("OPEN".into()), ..Default::default() }).await?;
+```
+
+The calls go through `UpstreamClient`, `PsoHttpClient`, `IPsoServiceClient`, Laravel's `ServiceClient`, Python's `ServiceClient` / `SyncServiceClient` or Rust's `pso::ServiceClient`, so discovery by name, TLS, service credentials, retries, the circuit breaker and the error mapping are the ones described above: a failed call is the runtime's upstream error (`UpstreamCallError`, `PsoHttpException`, `PsoUpstreamException`, `UpstreamException`, `UpstreamError`, `pso::UpstreamError`). The TypeScript and Java types are checked by the compiler, not at run time; the native clients decode the answer into their types (System.Text.Json, `fromArray`, Pydantic, `from_json`, `#[derive(Json)]`), so an answer that does not match fails there.
 
 | Runtime | Generated files | Types |
 |---|---|---|
@@ -173,6 +181,7 @@ The calls go through `UpstreamClient`, `PsoHttpClient`, `IPsoServiceClient`, Lar
 | Laravel | `app/Clients/<Service>Client.php`, `app/Clients/<Service>/<Type>.php` | `readonly` DTOs with `fromArray` / `toArray`, backed enums |
 | FastAPI | `app/clients/<service>.py` (async client) | Pydantic v2 models, `StrEnum` |
 | Django | `clients/<service>.py` (sync client) | frozen dataclasses with `from_json` / `to_json`, `StrEnum` |
+| Rust (experimental) | `src/clients/<service>.rs`, declared in `src/clients/mod.rs` and `src/lib.rs` | `#[derive(Json)]` structs (unknown members allowed, `None` left out) and unit enums; a query struct per operation with query parameters |
 
 In the native runtimes, `decimal` is `decimal` (C#), a `string` (PHP) or `Decimal` (Python); `date` / `date-time` are `DateOnly` / `DateTimeOffset`, `\DateTimeImmutable`, `date` / `datetime`; optional properties without a value are left out of request bodies. Method names follow the runtime (`OrdersGetAsync`, `ordersGet`, `orders_get`); each method also takes extra headers (an `Idempotency-Key`, for example) and the caller's bearer token, which the SDK forwards under its usual rules.
 

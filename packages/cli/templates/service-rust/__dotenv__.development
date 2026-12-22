@@ -111,6 +111,37 @@
 # PSO_DISPATCH_ALLOW_UNAUTHENTICATED=false
 
 # ---------------------------------------------------------------------------------------------------------------------------------
+# Calls to other services (the service client, State.services). Each service this one calls is declared by name; `pso dev` and the
+# infrastructure engine set them from pso.infra.json ("calls"). The name the code uses is the variable's, lower case, with "-" for "_"
+# (PSO_UPSTREAM_BILLING_API is "billing-api").
+# PSO_UPSTREAM_INVENTORY=inventory:8443 # host:port
+# PSO_UPSTREAM_INVENTORY_TLS=true       # false only to a service on this machine or in development (refused in production)
+# PSO_UPSTREAM_INVENTORY_TLS_CA_FILE=   # PEM authority of its certificate (default: the system's)
+# PSO_UPSTREAM_INVENTORY_TLS_CERT_FILE= # this service's client certificate and key, for mutual TLS
+# PSO_UPSTREAM_INVENTORY_TLS_KEY_FILE=
+# PSO_UPSTREAM_INVENTORY_PREFIX=        # the path the service is served under
+# PSO_UPSTREAM_INVENTORY_RETRY_MAX_ATTEMPTS=2       # GET, HEAD, OPTIONS, PUT, DELETE (1 to 5)
+# PSO_UPSTREAM_INVENTORY_RETRY_BACKOFF_MS=100
+# PSO_UPSTREAM_INVENTORY_RETRY_MAX_BACKOFF_MS=2000
+# PSO_UPSTREAM_INVENTORY_RETRY_NON_IDEMPOTENT=false # true: POST and PATCH too, when they carry an Idempotency-Key
+# PSO_UPSTREAM_INVENTORY_CIRCUIT_BREAKER=false
+# PSO_UPSTREAM_INVENTORY_CIRCUIT_FAILURE_THRESHOLD=5
+# PSO_UPSTREAM_INVENTORY_CIRCUIT_OPEN_MS=30000
+# PSO_UPSTREAM_INVENTORY_CIRCUIT_HALF_OPEN_PROBES=1
+# Service credentials: this service's own token instead of the caller's (OAuth 2.0 client credentials or token exchange).
+# PSO_UPSTREAM_INVENTORY_AUTH=none      # none | client-credentials | token-exchange
+# PSO_UPSTREAM_INVENTORY_AUTH_SCOPE=    # AUDIENCE and RESOURCE too
+# PSO_OAUTH_TOKEN_URI=                  # the identity provider's token endpoint (https; http only to loopback outside production)
+# PSO_OAUTH_CLIENT_ID={{name}}
+#   PSO_OAUTH_CLIENT_SECRET goes in .env (a secret), or PSO_OAUTH_CLIENT_SECRET_FILE names the file that holds it.
+# PSO_OAUTH_AUTH_METHOD=client_secret_basic   # client_secret_basic | client_secret_post
+# PSO_OAUTH_TIMEOUT_MS=3000            # the whole token request (100 to 30000)
+# PSO_OAUTH_REFRESH_SKEW_SECONDS=30     # a token is renewed this long before it expires (0 to 300)
+# PSO_OAUTH_CACHE_MAX_ENTRIES=1000      # tokens kept (1 to 100000)
+# PSO_OAUTH_CA_FILE=                    # PEM authority of the token endpoint
+# PSO_OAUTH_PRIVATE_HOSTS=              # host:port approvals of a token endpoint on a private address (https only)
+
+# ---------------------------------------------------------------------------------------------------------------------------------
 # Not available in the experimental Rust runtime yet. Setting any of these stops the start with a message, it is never ignored:
-#   PSO_UPSTREAM_* (calls to other services), PSO_JWT_REVOCATION_FILE, PSO_JWT_INTROSPECTION_URI, PSO_OAUTH_TOKEN_URI.
+#   PSO_JWT_REVOCATION_FILE, PSO_JWT_INTROSPECTION_URI.
 #   Per-route and per-caller rate limits are not available either.

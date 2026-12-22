@@ -54,7 +54,10 @@ fn config() {
 #[test]
 fn every_target_has_a_test() {
     let names: Vec<&str> = targets::all().iter().map(|t| t.name).collect();
-    assert_eq!(names, ["http_head", "chunked", "json", "base64", "jwt", "jwks", "config", "envelope", "resp", "regex", "amqp", "kafka"]);
+    assert_eq!(
+        names,
+        ["http_head", "chunked", "json", "base64", "jwt", "jwks", "config", "envelope", "resp", "regex", "amqp", "kafka", "http_response"]
+    );
 }
 
 /// The seeds reach what each parser accepts, not only its refusals: a valid token is accepted behind its signature, a valid head
@@ -81,6 +84,20 @@ fn the_seeds_reach_the_accepting_paths() {
     let expected =
         ["1 records", "1 records", "record with 1 headers", "record with 0 headers", "fetch read", "subscription read", "assignment read"];
     assert_eq!(kafka, expected.map(|l| Ok(l.to_owned())));
+    let responses: Vec<_> = targets::all()
+        .into_iter()
+        .find(|t| t.name == "http_response")
+        .map_or_else(Vec::new, |t| t.seeds.iter().map(|s| (t.check)(s)).collect());
+    let expected = [
+        "200 2 bytes reusable",
+        "200 3 bytes reusable",
+        "201 1 bytes reusable",
+        "200 13 bytes",
+        "200 0 bytes reusable",
+        "204 0 bytes",
+        "404 0 bytes",
+    ];
+    assert_eq!(responses, expected.map(|l| Ok(l.to_owned())));
 }
 
 #[test]
@@ -106,4 +123,9 @@ fn amqp() {
 #[test]
 fn kafka() {
     fuzz("kafka");
+}
+
+#[test]
+fn http_response() {
+    fuzz("http_response");
 }

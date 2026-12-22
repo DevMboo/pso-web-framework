@@ -7,11 +7,11 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { pso, tmp } from "./helpers.ts";
-import { djangoClientFile, dotnetClientFiles, fastapiClientFile, laravelClientFiles, snake } from "../src/client-gen-native.ts";
+import { djangoClientFile, dotnetClientFiles, fastapiClientFile, laravelClientFiles, rustClientFile, snake } from "../src/client-gen-native.ts";
 import type { ServiceContract } from "../src/client-gen.ts";
 
 /**
- * `pso make:client` for the native runtimes (ASP.NET Core, Laravel, FastAPI, Django). The generators' output is checked as text
+ * `pso make:client` for the native runtimes (ASP.NET Core, Laravel, FastAPI, Django, Rust). The generators' output is checked as text
  * (determinism, marker, type mapping); the command is checked in a real workspace (files, Program.cs registration, conflicts, --force,
  * --dry-run, unchanged regeneration); and the generated code of each runtime is compiled / imported against the real SDK and calls a
  * real local HTTP server through the SDK's service client:
@@ -166,6 +166,30 @@ test("Django generator: frozen dataclasses with from_json/to_json, StrEnum, a sy
   assert.match(text, /return SyncServiceClient\(service\(\)\.settings\)/);
 });
 
+test("Rust generator: #[derive(Json)] structs that allow unknown members and leave None out, unit enums, a query struct, a client on pso::ServiceClient", () => {
+  const text = rustClientFile(C);
+  assert.equal(rustClientFile(C), text, "deterministic");
+  assert.match(firstLine(text), new RegExp(`^// ${MARK.source}`));
+  assert.match(text, /^use pso::client::\{Caller, ServiceClient, UpstreamError, path_segment\};\nuse pso::json::Value;\nuse pso::\{Decimal, Json, Timestamp, Uuid\};$/m);
+  assert.match(text, /#\[derive\(Clone, Copy, Debug, PartialEq, Eq, Json\)\]\npub enum OrderStatus \{\n {4}\/\/\/ `OPEN`\n {4}#\[json\(rename = "OPEN"\)\]\n {4}Open,/);
+  assert.match(text, /\/\/\/ An order as the orders service returns it\.\n#\[derive\(Clone, Debug, PartialEq, Json\)\]\n#\[json\(allow_unknown\)\]\npub struct Order \{/);
+  for (const re of [/ {4}pub id: Uuid,\n/, / {4}pub total: Decimal,\n/, / {4}pub status: OrderStatus,\n/, / {4}pub lines: Vec<OrderLine>,\n/,
+    / {4}\/\/\/ free text\n {4}pub note: Option<String>,\n/, / {4}#\[json\(omit_null\)\]\n {4}pub placed_on: Option<String>,\n/,
+    / {4}pub created_at: Timestamp,\n/, / {4}#\[json\(omit_null\)\]\n {4}pub version: Option<i64>,\n/, / {4}pub tags: Option<Vec<String>>,\n/]) assert.match(text, re);
+  assert.match(text, /#\[derive\(Clone, Debug, PartialEq, Eq, Json\)\]\n#\[json\(allow_unknown\)\]\npub struct OrderLine/, "Eq only without floats");
+  assert.match(text, /pub struct OrdersListQuery \{[\s\S]*?pub status: Option<String>,[\s\S]*?pub page: Option<i64>,[\s\S]*?pub paid: Option<bool>,\n\}/);
+  assert.match(text, /pub async fn orders_list\(&self, caller: Caller<'_>, query: &OrdersListQuery\) -> Result<Vec<Order>, UpstreamError> \{/);
+  assert.match(text, /if let Some\(value\) = &query\.status \{\n {12}call = call\.query\("status", value\);/);
+  assert.match(text, /if let Some\(value\) = &query\.page \{\n {12}call = call\.query\("page", &value\.to_string\(\)\);/);
+  assert.match(text, /let path = format!\("\/orders\/\{\}\/note", path_segment\(id\)\);/);
+  // 141 columns on one line: one argument per line, as rustfmt writes it
+  assert.match(text, /pub async fn orders_note\(\n {8}&self,\n {8}caller: Caller<'_>,\n {8}id: &impl std::fmt::Display,\n {8}body: Option<&String>,\n {4}\) -> Result<Order, UpstreamError> \{/);
+  assert.match(text, /\.with\(caller\)\.json\(&body\);/);
+  assert.match(text, /let call = self\.client\.request\(SERVICE, "POST", "\/orders"\)\.with\(caller\)\.json\(body\);/);
+  assert.match(text, /pub async fn orders_delete\([^)]*\) -> Result<Value, UpstreamError> \{\n[^\n]*\n[^\n]*\n {8}call\.send\(\)\.await\?\.value\(\)\n/, "no response type: the answer as a JSON value");
+  assert.ok(text.split("\n").every((l) => l.length <= 140 || l.startsWith("//")), "rustfmt's width");
+});
+
 test("generators: a contract without schemas or types, reserved names, and parameters named like the method's own", () => {
   const bare = { name: "misc", version: "2.0.0", service: "misc-svc", operations: [{ id: "do-it", method: "POST", path: "/do/:class" }, { id: "find", method: "GET", path: "/find", query: { body: { type: "string" }, headers: { type: "boolean" } } }] } as unknown as ServiceContract;
   const cs = dotnetClientFiles(bare, "src/X", "X")["src/X/Clients/MiscSvcClient.cs"]!;
@@ -181,6 +205,12 @@ test("generators: a contract without schemas or types, reserved names, and param
   assert.match(py, /params=_query\(\{"body": body_, "headers": headers_\}\)/);
   assert.doesNotMatch(py, /DecimalNumber|BaseModel|model_rebuild/);
   assert.match(djangoClientFile(bare), /def do_it\(self, class_: str \| int, body: Any, \*/);
+  const rs = rustClientFile(bare);
+  assert.match(rs, /pub async fn do_it\(&self, caller: Caller<'_>, class: &impl std::fmt::Display, body: &Value\) -> Result<Value, UpstreamError>/);
+  assert.match(rs, /pub struct FindQuery \{[\s\S]*?pub body: Option<String>,[\s\S]*?pub headers: Option<bool>,/);
+  assert.match(rs, /^use pso::json::Value;$/m);
+  assert.doesNotMatch(rs, /^use pso::(\{|Json)/m, "no schema: no Json import");
+  assert.match(rs, /pub struct MiscSvcClient \{/);
 });
 
 // ---------------------------------------------------------------------------------------------------------------- the command
@@ -194,6 +224,7 @@ const workspace = (): Promise<Ws> => (built ??= (async () => {
   const ok = async (...argv: string[]): Promise<string> => { const r = await pso(root, ...argv); assert.equal(r.code, 0, `pso ${argv.join(" ")}\n${r.out}${r.err}`); return r.out; };
   await ok("create", "orchestrator", "gw");
   for (const [name, runtime] of [["billing", "dotnet"], ["shop", "laravel"], ["api", "fastapi"], ["site", "django"]] as const) await ok("create", "service", name, "--runtime", runtime, "--no-lock");
+  await ok("create", "service", "ledger", "--runtime", "rust", "--experimental", "--no-lock");
   const d = join(root, "gw", "src", ".app", "contracts");
   mkdirSync(d, { recursive: true });
   writeFileSync(join(d, "orders.contract.json"), JSON.stringify(CONTRACT, null, 2) + "\n");
@@ -207,6 +238,7 @@ test("make:client in each native service: files where the runtime expects them, 
     shop: ["app/Clients/OrdersClient.php", "app/Clients/Orders/Order.php", "app/Clients/Orders/OrderStatus.php"],
     api: ["app/clients/orders.py"],
     site: ["clients/orders.py"],
+    ledger: ["src/clients/orders.rs", "src/clients/mod.rs"],
   };
   for (const [svc, files] of Object.entries(expected)) {
     const dry = await ws.ok("make:client", "orders", "--service", svc, "--dry-run");
@@ -219,6 +251,9 @@ test("make:client in each native service: files where the runtime expects them, 
   const program = readFileSync(join(ws.dir("billing"), "src", "Billing", "Program.cs"), "utf8");
   assert.match(program, /var pso = builder\.AddPso\(\);(\r?\n)builder\.Services\.AddSingleton<Billing\.Clients\.OrdersClient>\(\); \/\/ typed client of "orders" \(pso make:client\)\1/);
   assert.equal(program.match(/OrdersClient/g)!.length, 1, "registered once");
+  // Rust: the module is declared in src/clients/mod.rs and src/lib.rs, once
+  assert.equal(readFileSync(join(ws.dir("ledger"), "src", "clients", "mod.rs"), "utf8").match(/^pub mod orders;$/gm)?.length, 1);
+  assert.equal(readFileSync(join(ws.dir("ledger"), "src", "lib.rs"), "utf8").match(/^pub mod clients;$/gm)?.length, 1);
 });
 
 test("make:client in a native service: an edited file is a conflict and nothing is written; --force replaces it", { timeout: 300_000 }, async () => {

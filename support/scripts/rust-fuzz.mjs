@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Coverage-guided fuzzing of the Rust SDK with libFuzzer, in Docker (Linux): the targets of dependency/rust/crates/pso-fuzz (the HTTP
-// head, chunked bodies, JSON, base64url, JWT, JWKS, configuration, the Dispatch envelope, RESP replies, contract patterns, AMQP frames, Kafka responses and record batches), each for a fixed time. PSO's own fuzzer runs the same targets on
+// head, chunked bodies, JSON, base64url, JWT, JWKS, configuration, the Dispatch envelope, RESP replies, contract patterns, AMQP frames, Kafka responses and record batches, the answers the service client reads), each for a fixed time. PSO's own fuzzer runs the same targets on
 // every `cargo test`; this run adds coverage guidance.
 //
 //   node support/scripts/rust-fuzz.mjs [--seconds 60] [--targets http_head,jwt] [--jobs 1]
@@ -18,7 +18,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const RUST = join(ROOT, "dependency", "rust");
 const FUZZ = join(RUST, "fuzz");
 const IMAGE = "pso-fuzz-rust:2";
-const ALL = ["http_head", "chunked", "json", "base64", "jwt", "jwks", "config", "envelope", "resp", "regex", "amqp", "kafka"];
+const ALL = ["http_head", "chunked", "json", "base64", "jwt", "jwks", "config", "envelope", "resp", "regex", "amqp", "kafka", "http_response"];
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -51,15 +51,18 @@ const run = (command) => docker([
 
 if (run("cargo run --quiet --release --bin seeds").status !== 0) { console.error("the seed corpus could not be written"); process.exit(2); }
 
-// a finding is an input libFuzzer saved; a target that stopped without one could not be built or run, which is not a finding
+// a finding is an input libFuzzer saved during this run (one left by an earlier run is not reported again); a target that stopped
+// without one could not be built or run, which is not a finding
+const savedInputs = (dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => /^(crash|timeout|oom|leak)-/.test(f)) : []);
 const findings = [];
 const failures = [];
 for (const target of targets) {
   console.log(`\n== ${target}: ${seconds} s`);
   const flags = [`-max_total_time=${seconds}`, "-rss_limit_mb=2048", "-timeout=5", `-jobs=${jobs}`, `-workers=${jobs}`, "-print_final_stats=1"];
-  const r = run(`cargo fuzz run --release ${target} corpus/${target} -- ${flags.join(" ")}`);
   const dir = join(FUZZ, "artifacts", target);
-  const crashes = existsSync(dir) ? readdirSync(dir).filter((f) => /^(crash|timeout|oom|leak)-/.test(f)) : [];
+  const before = new Set(savedInputs(dir));
+  const r = run(`cargo fuzz run --release ${target} corpus/${target} -- ${flags.join(" ")}`);
+  const crashes = savedInputs(dir).filter((f) => !before.has(f));
   if (crashes.length) findings.push(`${target}: ${crashes.join(", ")}`);
   else if (r.status !== 0) failures.push(`${target}: exit ${r.status}`);
 }

@@ -12,7 +12,6 @@ export const NOT_IMPLEMENTED: readonly string[] = [];
  */
 export const MISSING_CAPABILITIES: ReadonlyArray<{ capability: string; page: string }> = [
   { capability: "Rust (experimental): the producer and consumer spans of Dispatch (Redis Streams, RabbitMQ, Kafka, the transactional outbox and make:dispatch-handler work)", page: "backends/rust/dispatch" },
-  { capability: "Rust (experimental): calling other services (PSO_UPSTREAM_*, the service client, make:client, retries, the circuit breaker, service credentials)", page: "backends/rust/http-client" },
   { capability: "Rust (experimental): token revocation lists, RFC 7662 token introspection and the ES512 algorithm", page: "backends/rust/security" },
   { capability: "Rust (experimental): pso test --coverage and --watch", page: "backends/rust/testing" },
 ];

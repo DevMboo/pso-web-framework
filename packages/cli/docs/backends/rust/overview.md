@@ -13,7 +13,7 @@ prerequisites: [A PSO workspace (pso create workspace), Rust 1.100 or newer thro
 >
 > **Not validated:** a deployment to a server with `pso deploy`.
 
-PSO for Rust is an **experimental** runtime: the command that creates the service asks for `--experimental`, and what the runtime does not have yet is refused with a message instead of imitated. Its pages list those gaps where they belong ([Dispatch](/backends/rust/dispatch), [Calls to other services](/backends/rust/http-client)).
+PSO for Rust is an **experimental** runtime: the command that creates the service asks for `--experimental`, and what the runtime does not have yet is refused with a message instead of imitated. Its pages list those gaps where they belong ([Dispatch](/backends/rust/dispatch), [Security](/backends/rust/security), [Testing](/backends/rust/testing)).
 
 A Rust service is an ordinary Cargo project on Rust 1.100 (edition 2024) and the Tokio runtime. What a client or an operator sees is the same as with every other PSO runtime: the service prefix, deny-by-default security on validated JWTs, RFC 9457 problems with the PSO codes, the correlation id, JSON logs, `/health/live`, `/health/ready` and `/metrics`.
 
@@ -21,7 +21,7 @@ The PSO crates are PSO's own code. The only third-party crates are Tokio (the as
 
 | Crate | What it is | What you use from it |
 |---|---|---|
-| `pso` | the service: start-up, configuration, the HTTP server and its pipeline, JWT validation, PostgreSQL, migrations, logs. It re-exports what a service needs | `Service`, `Context`, `Router`, `Access`, `Request`, `Response`, `HandlerResult`, `Problem`, `FieldProblem`, `Pool`, `Json` (derive), `Uuid`, `Decimal`, `Timestamp` |
+| `pso` | the service: start-up, configuration, the HTTP server and its pipeline, JWT validation, PostgreSQL, migrations, logs, calls to other services. It re-exports what a service needs | `Service`, `Context`, `Router`, `Access`, `Request`, `Response`, `HandlerResult`, `Problem`, `FieldProblem`, `Pool`, `ServiceClient`, `Caller`, `UpstreamError`, `Json` (derive), `Uuid`, `Decimal`, `Timestamp` |
 | `pso-json` | JSON reading and writing, and the `Json` derive's runtime | `Value`, `parse`, `FromJson`, `ToJson` |
 | `pso-testing` | test-only helpers ([Testing](/backends/rust/testing)) | `TestClient`, `TestIssuer`, `TestDatabase`, `settings` |
 
@@ -217,12 +217,12 @@ cache-control: no-store
 
 ## How it fits the workspace
 
-The service owns its endpoints under its prefix and checks every token itself. The orchestrator forwards public routes to it by name and may check scopes early, but the service's own access rules decide ([Security](/backends/rust/security)). In this version a Rust service **receives** calls but does not **make** them: it cannot call another service ([Calls to other services](/backends/rust/http-client)). Put the composition in the orchestrator, or in a service of another runtime. It publishes and consumes PSO Dispatch events over Redis Streams, RabbitMQ or Kafka ([Dispatch](/backends/rust/dispatch)).
+The service owns its endpoints under its prefix and checks every token itself. The orchestrator forwards public routes to it by name and may check scopes early, but the service's own access rules decide ([Security](/backends/rust/security)). It calls other services by name through `pso::ServiceClient` or a typed client of `pso make:client`, with mutual TLS, retries, an optional circuit breaker and service credentials ([Calls to other services](/backends/rust/http-client)). It publishes and consumes PSO Dispatch events over Redis Streams, RabbitMQ or Kafka ([Dispatch](/backends/rust/dispatch)).
 
 ## Limits and what goes wrong
 
 - **`--template empty`** leaves out the products module, its migration and its tests. `src/modules/mod.rs` and `src/app/routes.rs` then list no module, the service starts, and `pso test` runs `tests/health.rs`.
 - **No database, no start.** `PSO: the service cannot start: the migrations cannot run: the database is unavailable: connection refused`, then exit code 1. Give the service PostgreSQL ([Database](/backends/rust/database)).
-- **A setting of a capability the runtime does not have** (`PSO_UPSTREAM_*`, token revocation or introspection, service credentials) stops the start with "is not available in the experimental Rust runtime yet". It is never silently ignored ([Configuration](/backends/rust/configuration)).
+- **A setting of a capability the runtime does not have** (token revocation or introspection) stops the start with "is not available in the experimental Rust runtime yet". It is never silently ignored ([Configuration](/backends/rust/configuration)).
 - **`pso build` fails on lints** that `cargo build` alone accepts. Read the clippy message; it names the lint and the fix.
 - What no runtime of this version generates is listed in [Runtimes: limits](/backends/runtimes#limits-and-what-is-not-supported).

@@ -1,0 +1,25 @@
+[package]
+name = "pso-client"
+description = "PSO's service client: calls to other services by name with TLS and mutual TLS, retries, a circuit breaker and service credentials"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pso-core = { path = "../pso-core" }
+pso-json = { path = "../pso-json" }
+pso-http = { path = "../pso-http" }
+ring = { workspace = true, features = ["alloc"] }
+tokio = { workspace = true, features = ["net", "io-util", "time", "sync", "rt"] }
+rustls = { workspace = true, features = ["ring", "std", "tls12"] }
+tokio-rustls = { workspace = true, features = ["ring", "tls12"] }
+
+[dev-dependencies]
+pso-test-pki = { path = "../pso-test-pki" }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+
+[lints]
+workspace = true

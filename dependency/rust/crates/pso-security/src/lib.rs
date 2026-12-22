@@ -9,7 +9,7 @@
 //!
 //! No cryptographic primitive is written here: signatures are ring's, TLS is rustls'.
 
-pub mod address;
+pub use pso_core::address;
 pub mod fetch;
 pub mod jwk;
 pub mod jwks;

@@ -35,8 +35,6 @@ export interface RuntimeFacts {
   packages: "npm" | "maven" | "nuget" | "composer" | "python" | "cargo";
   /** not stable yet: `pso create` asks for --experimental, and the runtime may lack capabilities the others have */
   experimental?: true;
-  /** the runtime has no client for calling other services directly (PSO_UPSTREAM_*): `calls` in pso.infra.json is refused for it */
-  noDirectCalls?: true;
 }
 
 export const RUNTIMES: Readonly<Record<ServiceRuntime, RuntimeFacts>> = {
@@ -46,7 +44,7 @@ export const RUNTIMES: Readonly<Record<ServiceRuntime, RuntimeFacts>> = {
   laravel: { id: "laravel", language: "PHP", framework: "Laravel", health: "/health/ready", appliesPrefix: true, structures: ["native"], containerUser: "10001:10001", startPeriod: "30s", limits: { memory: "384m", cpus: "1.0" }, dispatchWorker: true, packages: "composer" },
   fastapi: { id: "fastapi", language: "Python", framework: "FastAPI", health: "/health/ready", appliesPrefix: true, structures: ["native"], containerUser: "10001:10001", startPeriod: "30s", limits: { memory: "384m", cpus: "1.0" }, dispatchWorker: false, packages: "python" },
   django: { id: "django", language: "Python", framework: "Django", health: "/health/ready", appliesPrefix: true, structures: ["native"], containerUser: "10001:10001", startPeriod: "30s", limits: { memory: "384m", cpus: "1.0" }, dispatchWorker: true, packages: "python" },
-  rust: { id: "rust", language: "Rust", framework: "PSO for Rust", health: "/health/ready", appliesPrefix: true, structures: ["native"], containerUser: "10001:10001", startPeriod: "20s", limits: { memory: "128m", cpus: "1.0" }, dispatchWorker: false, packages: "cargo", experimental: true, noDirectCalls: true },
+  rust: { id: "rust", language: "Rust", framework: "PSO for Rust", health: "/health/ready", appliesPrefix: true, structures: ["native"], containerUser: "10001:10001", startPeriod: "20s", limits: { memory: "128m", cpus: "1.0" }, dispatchWorker: false, packages: "cargo", experimental: true },
 };
 
 export const isServiceRuntime = (v: unknown): v is ServiceRuntime => typeof v === "string" && (SERVICE_RUNTIMES as readonly string[]).includes(v);

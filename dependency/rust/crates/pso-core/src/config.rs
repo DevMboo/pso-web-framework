@@ -4,14 +4,18 @@
 //! Every problem is collected and reported together when the service starts; a value is never printed, only the variable's name. Secrets
 //! never come from a file in the image: `PSO_SECRET_FILES=DB_PASSWORD` reads `/run/secrets/DB_PASSWORD` into the variable `DB_PASSWORD`.
 //!
-//! Capabilities that the experimental Rust runtime does not have yet (Dispatch, upstream calls, revocation, introspection, service
-//! credentials) are refused when they are configured, never ignored.
+//! Capabilities that the experimental Rust runtime does not have yet (revocation, introspection) are refused when they are configured,
+//! never ignored.
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use crate::url::{Url, split_host_port};
+
+mod upstream;
+
+pub use upstream::{OAuthAuthMethod, OAuthSettings, Resilience, UpstreamAuth, UpstreamSettings};
 
 /// The directory of mounted secret files.
 pub const SECRETS_DIR: &str = "/run/secrets";
@@ -210,6 +214,10 @@ pub struct Settings {
     pub max_body_bytes: usize,
     /// Origins allowed by CORS.
     pub cors_origins: Vec<String>,
+    /// The other services this one calls, by name (`PSO_UPSTREAM_<NAME>`).
+    pub upstreams: BTreeMap<String, UpstreamSettings>,
+    /// The service's own client at the identity provider (`PSO_OAUTH_*`), when an upstream uses service credentials.
+    pub oauth: Option<OAuthSettings>,
 }
 
 impl Settings {
@@ -261,6 +269,7 @@ impl Settings {
         let tls = read_tls(&r, p);
         let jwt = read_jwt(&r, production, p);
         read_unsupported(&r, p);
+        let (upstreams, oauth) = upstream::read(&r, production, p);
 
         let database = read_database(&r, &service, p);
         let rate_limit = RateLimitSettings {
@@ -299,6 +308,8 @@ impl Settings {
             correlation_header,
             max_body_bytes: usize::try_from(max_body_bytes).unwrap_or(usize::MAX),
             cors_origins,
+            upstreams,
+            oauth,
         })
     }
 }
@@ -433,12 +444,6 @@ fn read_unsupported(r: &Reader<'_>, p: &mut Vec<String>) {
     if r.get("PSO_JWT_INTROSPECTION_URI").is_some() {
         flagged("PSO_JWT_INTROSPECTION_URI", "token introspection");
     }
-    if r.get("PSO_OAUTH_TOKEN_URI").is_some() {
-        flagged("PSO_OAUTH_TOKEN_URI", "service credentials");
-    }
-    if let Some(name) = r.env.iter().find(|(k, v)| k.starts_with("PSO_UPSTREAM_") && !v.is_empty()).map(|(k, _)| k.clone()) {
-        flagged(&name, "calling other services (PSO_UPSTREAM_*)");
-    }
 }
 
 /// The configuration problems, all of them.
@@ -531,6 +536,19 @@ impl Reader<'_> {
         }
         p.push(format!("{name} must be {allowed}"));
         default
+    }
+
+    /// Exactly `true` or `false` (without case), as the upstream policy variables of every runtime.
+    fn strict_flag(&self, name: &str, default: bool, p: &mut Vec<String>) -> bool {
+        match self.get(name).map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+            None | Some("") => default,
+            Some("true") => true,
+            Some("false") => false,
+            Some(_) => {
+                p.push(format!("{name} must be true or false"));
+                default
+            }
+        }
     }
 
     fn flag(&self, name: &str, default: bool, p: &mut Vec<String>) -> bool {

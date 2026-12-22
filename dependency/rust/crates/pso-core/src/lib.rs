@@ -8,8 +8,9 @@
 //! | [`log`], [`redact`] | redacted structured logs |
 //! | [`metrics`] | Prometheus text metrics |
 //! | [`ids`], [`time`], [`decimal`] | UUIDs and random ids, RFC 3339 instants, exact decimals |
-//! | [`url`] | the strict URL reader of configuration values |
+//! | [`url`], [`address`] | the strict URL reader of configuration values, and the addresses a service may call (SSRF policy) |
 
+pub mod address;
 pub mod base64;
 pub mod config;
 pub mod correlation;

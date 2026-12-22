@@ -74,14 +74,16 @@ The service applies its migrations at start, so it needs a database it can reach
 
 ## What the experimental runtime refuses
 
-A setting of a capability this runtime does not have yet stops the start. It is never accepted and silently ignored, because a service that seems configured to call another service but never does is worse than one that does not start:
+A setting of a capability this runtime does not have yet stops the start. It is never accepted and silently ignored, because a service that seems configured to check revoked tokens but never does is worse than one that does not start:
 
 ```text evidence="verified"
 PSO: the service cannot start: the configuration is not valid:
-  - PSO_UPSTREAM_BILLING: calling other services (PSO_UPSTREAM_*) is not available in the experimental Rust runtime yet
+  - PSO_JWT_REVOCATION_FILE: token revocation is not available in the experimental Rust runtime yet
 ```
 
-The same happens with `PSO_JWT_REVOCATION_FILE`, `PSO_JWT_INTROSPECTION_URI` and `PSO_OAUTH_TOKEN_URI`. The pages of [Dispatch](/backends/rust/dispatch), [Calls to other services](/backends/rust/http-client) and [Security](/backends/rust/security) say what is missing and what to do instead.
+The same happens with `PSO_JWT_INTROSPECTION_URI`. [Security](/backends/rust/security) says what is missing and what to do instead.
+
+The services this one calls (`PSO_UPSTREAM_<NAME>`) and its service credentials (`PSO_OAUTH_*`) are read like every other setting: [Calls to other services](/backends/rust/http-client) lists them.
 
 ## The settings file of the service
 
@@ -100,7 +102,7 @@ A new Rust service has `services/<name>/.env.development`: every variable of thi
 
 ## Settings in code
 
-Handlers do not read the environment. What they need comes through the state built in `src/app/state.rs` from the `Context`, which carries the validated settings (`context.settings`), the database pool (`context.db`), the logger (`context.logger`) and Dispatch when it is enabled (`context.dispatch`):
+Handlers do not read the environment. What they need comes through the state built in `src/app/state.rs` from the `Context`, which carries the validated settings (`context.settings`), the database pool (`context.db`), the logger (`context.logger`), the client of the services it calls (`context.services`) and Dispatch when it is enabled (`context.dispatch`):
 
 ```rust title="src/app/state.rs"
 /// What every request handler receives.
@@ -108,6 +110,9 @@ Handlers do not read the environment. What they need comes through the state bui
 pub struct State {
     /// The PostgreSQL pool (`PSO_DB_*`).
     pub db: Pool,
+    /// The services this one calls, by name (`PSO_UPSTREAM_<NAME>`):
+    /// `state.services.get("inventory", "/products/1").caller(&req).send().await?.json()?`.
+    pub services: ServiceClient,
     /// PSO Dispatch when `PSO_DISPATCH_ENABLED=true`: `publish` sends an event now; `store` puts it in the transactional outbox,
     /// in the transaction that changes the data.
     pub dispatch: Option<Dispatch>,
@@ -116,7 +121,7 @@ pub struct State {
 impl State {
     /// The state of the started service.
     pub fn new(context: Context) -> State {
-        State { db: context.db, dispatch: context.dispatch }
+        State { db: context.db, services: context.services, dispatch: context.dispatch }
     }
 }
 ```

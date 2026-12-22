@@ -41,6 +41,23 @@ struct Remote {
     r#type: String,
 }
 
+/// A request to a service that accepts an absent member but not `null`.
+#[derive(Json, Debug, PartialEq)]
+struct Patch {
+    #[json(omit_null)]
+    name: Option<String>,
+    #[json(omit_null)]
+    unit_price: Option<u32>,
+}
+
+#[test]
+fn omit_null_leaves_a_null_member_out_and_still_reads_it() {
+    assert_eq!(to_string(&Patch { name: None, unit_price: Some(3) }), r#"{"unitPrice":3}"#);
+    assert_eq!(to_string(&Patch { name: None, unit_price: None }), "{}");
+    let read: Patch = pso_json::from_str(r#"{"name":null}"#).unwrap();
+    assert_eq!(read, Patch { name: None, unit_price: None });
+}
+
 #[test]
 fn writes_members_in_order_and_in_camel_case() {
     let p = ProductRequest {

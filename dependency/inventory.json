@@ -69,7 +69,7 @@
     {
       "id": "sdk-rust-source",
       "kind": "pso-source",
-      "location": "dependency/rust/ (Cargo workspace: pso, pso-core, pso-json, pso-macros, pso-http, pso-security, pso-data, pso-redis, pso-amqp, pso-kafka, pso-dispatch, pso-testing; pso-test-pki and pso-fuzz for its own tests; fuzz/ is the libFuzzer harness, a workspace of its own)",
+      "location": "dependency/rust/ (Cargo workspace: pso, pso-core, pso-json, pso-macros, pso-http, pso-security, pso-client, pso-data, pso-redis, pso-amqp, pso-kafka, pso-dispatch, pso-testing; pso-test-pki and pso-fuzz for its own tests; fuzz/ is the libFuzzer harness, a workspace of its own)",
       "installedAs": "not shipped as is (the shipped crates are copied into dependency/rust/cargo)",
       "license": "Apache-2.0",
       "committed": true,

@@ -59,12 +59,11 @@ test("calls is checked against the workspace", () => {
   assert.deepEqual(codes({ ...BASE, services: { orders: { calls: "catalog" } } }), ["PSO_INFRA_CALLS $.services.orders.calls"]);
 });
 
-test("a service of a runtime without a client for other services (experimental Rust) is refused calls before anything is rendered; it can still be called", () => {
+test("a service of the experimental Rust runtime calls other services like any other runtime, and can be called", () => {
   const ledger = { name: "ledger", path: "ledger", runtime: "rust", role: "service", port: 8084, prefix: "/ledger", health: "/health/ready" };
-  const refused = workspace({ ...BASE, services: { ledger: { calls: ["catalog"] } } }, [ledger]);
-  assert.throws(() => plan(refused.root, undefined, refused.hooks), (e: Error & { code?: string; hint?: string }) =>
-    /service "ledger" cannot call "catalog" directly: the PSO for Rust runtime has no client for calling other services yet/.test(e.message)
-    && e.code === "PSO_INFRA_CALLS" && /through the orchestrator/.test(e.hint ?? ""));
+  const calling = workspace({ ...BASE, services: { ledger: { calls: ["catalog"] } } }, [ledger]);
+  apply(calling.root, { hooks: calling.hooks });
+  assert.match(serviceBlock(calling.root, "ledger"), /PSO_UPSTREAM_CATALOG: "?catalog:\d+"?/);
   const called = workspace({ ...BASE, services: { orders: { calls: ["ledger"] } } }, [ledger]);
   apply(called.root, { hooks: called.hooks });
   assert.match(serviceBlock(called.root, "orders"), /PSO_UPSTREAM_LEDGER: "?ledger:8084"?/);

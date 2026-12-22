@@ -1,4 +1,4 @@
-//! Which network addresses a PSO service may call on its own initiative (the JWKS endpoint, later token endpoints), so that a
+//! Which network addresses a PSO service may call on its own initiative (the JWKS endpoint, token endpoints), so that a
 //! configuration or a DNS answer cannot turn the service against its own network (SSRF).
 //!
 //! Blocked, with the rules of the other runtimes: private, link-local (including the cloud metadata address `169.254.169.254`),

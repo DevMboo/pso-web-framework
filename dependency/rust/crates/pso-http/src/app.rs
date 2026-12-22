@@ -241,7 +241,8 @@ impl<S: Send + Sync + 'static> App<S> {
         });
         let (path, query) = head.target.split_once('?').unwrap_or((head.target.as_str(), ""));
         let origin = head.headers.get("origin");
-        let context = Ctx { correlation_id: &correlation_id, trace_id: &trace.trace_id, path, query, remote };
+        let traceparent = trace.header();
+        let context = Ctx { correlation_id: &correlation_id, trace_id: &trace.trace_id, traceparent: &traceparent, path, query, remote };
         let Outcome { mut response, route } = self.decide(head, &context, body).await;
 
         let headers = &mut response.headers;
@@ -392,6 +393,7 @@ impl<S: Send + Sync + 'static> App<S> {
             route: template.clone(),
             correlation_id: ctx.correlation_id.to_owned(),
             trace_id: ctx.trace_id.to_owned(),
+            traceparent: ctx.traceparent.to_owned(),
             principal,
         };
         let handler = route.handler();
@@ -445,6 +447,7 @@ impl<S: Send + Sync + 'static> App<S> {
 struct Ctx<'a> {
     correlation_id: &'a str,
     trace_id: &'a str,
+    traceparent: &'a str,
     path: &'a str,
     query: &'a str,
     remote: SocketAddr,

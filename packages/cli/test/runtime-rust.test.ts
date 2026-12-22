@@ -1,6 +1,6 @@
 // The experimental Rust runtime in the CLI: the --experimental gate, the service-rust template (with and without the CRUD), its
 // generators, Rust's test harness read from its text output, the testing:install plan, and what the runtime refuses because it does not
-// have it yet (Dispatch, make:client). No Rust toolchain is needed: the services are created with --no-lock.
+// have it yet. No Rust toolchain is needed: the services are created with --no-lock.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -86,12 +86,16 @@ test("the commented settings file of service-rust names every variable the runti
   const text = readFileSync(join(TEMPLATES_DIR, "service-rust", "__dotenv__.development"), "utf8");
   const listed = new Set(text.match(/\b(?:PSO_[A-Z0-9_]+|PORT|HOST)\b/g));
   const crates = join(TEMPLATES_DIR, "..", "..", "..", "dependency", "rust", "crates");
-  // pso-core reads the service settings; pso-dispatch reads PSO_DISPATCH_* (its trust keys too)
-  const config = ["pso-core/src/config.rs", "pso-dispatch/src/settings.rs", "pso-dispatch/src/trust.rs"].map((f) => readFileSync(join(crates, ...f.split("/")), "utf8")).join("\n");
+  // pso-core reads the service settings (and the upstreams, PSO_OAUTH_*); pso-dispatch reads PSO_DISPATCH_* (its trust keys too)
+  const config = ["pso-core/src/config.rs", "pso-core/src/config/upstream.rs", "pso-dispatch/src/settings.rs", "pso-dispatch/src/trust.rs"].map((f) => readFileSync(join(crates, ...f.split("/")), "utf8")).join("\n");
   const read = new Set([...config.matchAll(/"((?:PSO_[A-Z0-9_]+[A-Z0-9])|PORT|HOST)"/g)].map((m) => m[1]!));
   assert.ok(read.size > 30, "the settings reader was found");
   assert.deepEqual([...read].filter((v) => !listed.has(v)).sort(), [], "read by the runtime, missing from the file");
-  assert.deepEqual([...listed].filter((v) => !read.has(v) && v !== "PSO_UPSTREAM_" && v !== "PSO_DISPATCH_TRUST_KEY_").sort(), [], "in the file, unknown to the runtime");
+  // the variables of one upstream are its name followed by a suffix the runtime reads ("_TLS", "_RETRY_MAX_ATTEMPTS", ...)
+  const suffixes = new Set([...readFileSync(join(crates, "pso-core", "src", "config", "upstream.rs"), "utf8").matchAll(/"(_[A-Z0-9_]+[A-Z0-9])"/g)].map((m) => m[1]!));
+  assert.ok(suffixes.has("_TLS_CA_FILE") && suffixes.has("_CIRCUIT_BREAKER"), "the upstream suffixes were found");
+  const upstream = (v: string) => ["PSO_UPSTREAM_INVENTORY", "PSO_UPSTREAM_BILLING_API"].includes(v) || [...suffixes].some((s) => v === `PSO_UPSTREAM_INVENTORY${s}`);
+  assert.deepEqual([...listed].filter((v) => !read.has(v) && !upstream(v) && v !== "PSO_DISPATCH_TRUST_KEY_").sort(), [], "in the file, unknown to the runtime");
   for (const s of ["PSO_DB_PASSWORD=", "PSO_DISPATCH_SIGNING_KEY=", "PSO_DISPATCH_REDIS_URL="]) assert.ok(!text.includes(s), `${s} is a secret: it never appears as a line to fill in`);
 });
 
@@ -229,7 +233,7 @@ test("pso test on a rust service: the category is the module, the filter and --f
   assert.deepEqual(unit.unsupported.map((u) => u.option), ["--coverage"]);
 });
 
-test("what the experimental runtime does not have yet is refused, not imitated (make:client); events are declared and contract-tested", async () => {
+test("Dispatch providers are recorded without new dependencies; make:client needs a contract; events are declared and contract-tested", async () => {
   const ws = await workspace("pso-rust-refuse-");
   assert.equal((await pso(ws, "create", "service", "catalog", "--runtime", "rust", "--experimental", "--no-lock")).code, 0);
   // Kafka and RabbitMQ are the pso crate's own clients: recorded, nothing added to Cargo.toml
@@ -243,7 +247,7 @@ test("what the experimental runtime does not have yet is refused, not imitated (
   const manifest = readFileSync(join(ws, "services", "catalog", "Cargo.toml"), "utf8");
   assert.equal(manifest.includes("lapin") || manifest.includes("rdkafka"), false);
   const client = await pso(ws, "make:client", "catalog", "--service", "catalog");
-  assert.match(client.err, /make:client is not available in the experimental Rust runtime yet/);
+  assert.match(client.err, /No contract describes service "catalog"/);
   assert.equal((await pso(ws, "make:dispatch-event", "catalog.product-created", "--service", "catalog")).code, 0);
   const contract = await pso(ws, "make:test", "catalog.product-created", "--service", "catalog", "--type", "contract");
   assert.equal(contract.code, 0, contract.err);

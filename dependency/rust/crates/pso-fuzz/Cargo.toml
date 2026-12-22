@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 pso-core = { path = "../pso-core" }
 pso-amqp = { path = "../pso-amqp" }
+pso-client = { path = "../pso-client" }
 pso-kafka = { path = "../pso-kafka" }
 pso-dispatch = { path = "../pso-dispatch" }
 pso-redis = { path = "../pso-redis" }

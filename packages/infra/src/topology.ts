@@ -1,4 +1,4 @@
-import { RUNTIMES, isServiceRuntime, servicePrefix, type ServiceDecl, type WorkspaceConfig } from "@pso/core";
+import { servicePrefix, type ServiceDecl, type WorkspaceConfig } from "@pso/core";
 import { DEFAULT_IMAGES, InfraError, runtimeOf, secretProviderOf, tlsSourceOf, type AuthenticationSource, type EnvironmentDecl, type InfraContract, type RedisProvider, type ResourceLimits, type RuntimeMode } from "./contract.ts";
 
 /** What the infrastructure needs to know about one FEI (read statically from its FEI.pso.ts by the caller). */
@@ -227,8 +227,6 @@ export function resolveTopology(ws: WorkspaceConfig, c: InfraContract, envName: 
     if (!target) throw new InfraError(`service "${s.name}" calls unknown service "${n}" (pso.infra.json services.${s.name}.calls)`, "PSO_INFRA_CALLS");
     if (n === s.name || target.role === "orchestrator") throw new InfraError(`service "${s.name}" cannot call "${n}" directly: ${n === s.name ? "it is the service itself" : "the orchestrator is reached through the edge"}`, "PSO_INFRA_CALLS");
     if (s.role === "orchestrator") throw new InfraError(`the orchestrator "${s.name}" already receives every service as an upstream: remove its "calls"`, "PSO_INFRA_CALLS");
-    // refused here, before anything is rendered: the service itself would refuse PSO_UPSTREAM_* at start
-    if (isServiceRuntime(s.runtime) && RUNTIMES[s.runtime].noDirectCalls) throw new InfraError(`service "${s.name}" cannot call "${n}" directly: the ${RUNTIMES[s.runtime].framework} runtime has no client for calling other services yet`, "PSO_INFRA_CALLS", `Remove services.${s.name}.calls and reach "${n}" through the orchestrator, or make the call from a service of another runtime`);
   }
   for (const n of Object.keys(redisClients)) if (!services.some((s) => s.name === n)) throw new InfraError(`redis.clients names "${n}", which pso.workspace.json does not declare`, "PSO_INFRA_UNKNOWN_SERVICE");
   for (const s of services) {

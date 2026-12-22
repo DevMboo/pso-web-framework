@@ -93,6 +93,7 @@ dependencies = [
 name = "pso"
 version = "0.3.0"
 dependencies = [
+ "pso-client",
  "pso-core",
  "pso-data",
  "pso-dispatch",
@@ -109,6 +110,20 @@ version = "0.3.0"
 dependencies = [
  "pso-http",
  "tokio",
+]
+
+[[package]]
+name = "pso-client"
+version = "0.3.0"
+dependencies = [
+ "pso-core",
+ "pso-http",
+ "pso-json",
+ "pso-test-pki",
+ "ring",
+ "rustls",
+ "tokio",
+ "tokio-rustls",
 ]
 
 [[package]]
@@ -152,6 +167,7 @@ name = "pso-fuzz"
 version = "0.3.0"
 dependencies = [
  "pso-amqp",
+ "pso-client",
  "pso-core",
  "pso-dispatch",
  "pso-http",

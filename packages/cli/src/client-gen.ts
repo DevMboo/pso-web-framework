@@ -387,7 +387,7 @@ export function makeClientCommand(): Command {
         const c = check(found, p.runtime);
         const g = nativeClientPlan(p.runtime, c, p.root);
         guard(p.root, g.files, force);
-        const code = writeAll(ctx, p.root, g.update ? { ...g.files, [g.update.rel]: g.update.text } : g.files, dryRun);
+        const code = writeAll(ctx, p.root, { ...g.files, ...g.updates }, dryRun);
         if (code === 0 && ctx.flags["json"] !== true) {
           for (const n of g.notes) ctx.print(`note: ${n}`);
           if (!dryRun) ctx.print(`\nfrom ${found.file} (${c.name} ${c.version}). Declare it: PSO_UPSTREAM_${target.toUpperCase().replace(/[^A-Z0-9]/g, "_")}=<host>:<port> (and its TLS settings)`);
@@ -424,6 +424,5 @@ function writeAll(ctx: Ctx, root: string, files: Record<string, string>, dryRun:
 }
 
 const COMMAND_FALLBACK = (_ctx: Ctx, runtime: string): number => {
-  if (runtime === "rust") throw new CliError("make:client is not available in the experimental Rust runtime yet (it has no service-to-service client)", "Call the other service through the orchestrator for now");
   throw new CliError(`make:client has no generator for ${runtime} services; they call others through their SDK's service client`, "See backends/service-to-service in the documentation");
 };

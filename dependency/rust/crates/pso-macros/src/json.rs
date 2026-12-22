@@ -5,6 +5,8 @@
 //! - Decoding refuses members the struct does not declare, unless the struct says `#[json(allow_unknown)]` (a response read from
 //!   another service, which may add members).
 //! - `#[json(skip)]` leaves a field out of the JSON; it is decoded as `Default::default()`.
+//! - `#[json(omit_null)]` leaves the member out when its value is `null` (an optional member of a request to a service that refuses
+//!   `null` where it accepts an absent member); it is still decoded from an absent or `null` member.
 //! - A newtype (`struct Sku(String)`) is its inner value. Unit enum variants are strings, in `SCREAMING_SNAKE_CASE` by default.
 
 use std::fmt::Write as _;
@@ -21,12 +23,12 @@ pub(crate) fn derive(input: &Input) -> Result<String, Error> {
             let style = container.style(Style::Camel)?;
             let mut members = Vec::new();
             for field in fields {
-                let options = Options::read(&field.attrs, &["rename", "skip"])?;
+                let options = Options::read(&field.attrs, &["rename", "skip", "omit_null"])?;
                 let json = match options.value("rename") {
                     Some(name) => name.to_owned(),
                     None => style.apply(&field.ident),
                 };
-                members.push(Member { ident: field.ident.clone(), json, skip: options.flag("skip") });
+                members.push(Member { ident: field.ident.clone(), json, skip: options.flag("skip"), omit_null: options.flag("omit_null") });
             }
             check_unique(members.iter().filter(|m| !m.skip).map(|m| m.json.as_str()))?;
             Ok(named(&input.name, &members, container.flag("allow_unknown")))
@@ -50,6 +52,7 @@ struct Member {
     ident: String,
     json: String,
     skip: bool,
+    omit_null: bool,
 }
 
 struct Options<'a> {
@@ -111,7 +114,16 @@ fn named(name: &str, members: &[Member], allow_unknown: bool) -> String {
     let written: Vec<&Member> = members.iter().filter(|m| !m.skip).collect();
     let mut to = String::new();
     for m in &written {
-        let _ = writeln!(to, "        map.insert({}, ::pso_json::ToJson::to_json(&self.{}));", lit(&m.json), m.ident);
+        if m.omit_null {
+            let _ = writeln!(
+                to,
+                "        let value = ::pso_json::ToJson::to_json(&self.{});\n        if !value.is_null() {{\n            map.insert({}, value);\n        }}",
+                m.ident,
+                lit(&m.json)
+            );
+        } else {
+            let _ = writeln!(to, "        map.insert({}, ::pso_json::ToJson::to_json(&self.{}));", lit(&m.json), m.ident);
+        }
     }
     let known = written.iter().map(|m| lit(&m.json)).collect::<Vec<_>>().join(", ");
     let object = if allow_unknown {

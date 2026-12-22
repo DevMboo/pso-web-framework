@@ -24,6 +24,7 @@ pub struct Request {
     pub(crate) route: Option<String>,
     pub(crate) correlation_id: String,
     pub(crate) trace_id: String,
+    pub(crate) traceparent: String,
     pub(crate) principal: Option<Principal>,
 }
 
@@ -42,8 +43,20 @@ impl Request {
             route: None,
             correlation_id: String::new(),
             trace_id: String::new(),
+            traceparent: String::new(),
             principal: None,
         }
+    }
+
+    /// Sets the correlation id and the trace context, as a server would (tests of handlers).
+    #[must_use]
+    pub fn with_trace(mut self, correlation_id: &str, traceparent: &str) -> Request {
+        correlation_id.clone_into(&mut self.correlation_id);
+        traceparent.clone_into(&mut self.traceparent);
+        if let Some(trace) = pso_core::correlation::TraceParent::parse(traceparent) {
+            self.trace_id = trace.trace_id;
+        }
+        self
     }
 
     /// Adds a path parameter (tests of handlers).
@@ -103,6 +116,20 @@ impl Request {
     /// The correlation id of the request.
     pub fn correlation_id(&self) -> &str {
         &self.correlation_id
+    }
+
+    /// The W3C `traceparent` of this request's span (empty outside a server): what a call to another service carries, so that its
+    /// span is a child of this one.
+    pub fn traceparent(&self) -> &str {
+        &self.traceparent
+    }
+
+    /// The caller's bearer token (`Authorization: Bearer <token>`), to pass on explicitly to a service that expects it or to exchange
+    /// with token exchange. `None` when the request has none.
+    pub fn bearer_token(&self) -> Option<&str> {
+        let (scheme, token) = self.headers.get("authorization")?.trim().split_once(' ')?;
+        let token = token.trim();
+        (scheme.eq_ignore_ascii_case("bearer") && !token.is_empty() && !token.contains(char::is_whitespace)).then_some(token)
     }
 
     /// The context to pass to log lines written while handling this request.

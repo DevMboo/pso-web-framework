@@ -15,18 +15,20 @@ import { methodName, refName, stamp, type SchemaDef, type ServiceContract, type 
  *                 app/Clients/<Service>/<Type>.php                one readonly DTO (fromArray / toArray) or backed enum per schema
  *   FastAPI       app/clients/<service>.py                        Pydantic v2 models + an async client on pso.http.ServiceClient
  *   Django        clients/<service>.py                            dataclasses + a sync client on pso.http.SyncServiceClient
+ *   Rust          src/clients/<service>.rs                        #[derive(Json)] types + a client on pso::ServiceClient (declared in
+ *                                                                 src/clients/mod.rs and src/lib.rs)
  *
  * Every function here is pure: the output depends only on the contract (and the project / namespace name), so it is deterministic.
  */
 
-export type NativeClientRuntime = "dotnet" | "laravel" | "fastapi" | "django";
-export const NATIVE_CLIENT_RUNTIMES: readonly NativeClientRuntime[] = ["dotnet", "laravel", "fastapi", "django"];
+export type NativeClientRuntime = "dotnet" | "laravel" | "fastapi" | "django" | "rust";
+export const NATIVE_CLIENT_RUNTIMES: readonly NativeClientRuntime[] = ["dotnet", "laravel", "fastapi", "django", "rust"];
 
 export interface NativeClientPlan {
   /** generated files (guarded: an edited one is a conflict) */
   files: Record<string, string>;
-  /** an existing project file the command updates (ASP.NET Core: Program.cs registers the client) */
-  update?: { rel: string; text: string };
+  /** project files the command creates or updates, by path (ASP.NET Core: Program.cs registers the client; Rust: the module declarations) */
+  updates?: Record<string, string>;
   /** printed after the files */
   notes: string[];
 }
@@ -61,7 +63,7 @@ export function nativeClientPlan(runtime: NativeClientRuntime, c: ServiceContrac
     const files = dotnetClientFiles(c, `src/${proj}`, ns);
     const cls = `${pascal(c.service)}Client`;
     const notes: string[] = [];
-    let update: NativeClientPlan["update"];
+    const updates: Record<string, string> = {};
     const programRel = `src/${proj}/Program.cs`;
     const programAbs = join(projectDir, ...programRel.split("/"));
     const line = `builder.Services.AddSingleton<${ns}.Clients.${cls}>(); // typed client of "${c.service}" (pso make:client)`;
@@ -72,13 +74,14 @@ export function nativeClientPlan(runtime: NativeClientRuntime, c: ServiceContrac
         const m = /^.*\bbuilder\.AddPso\([^\n]*$/m.exec(text);
         if (m) {
           const at = m.index + m[0].replace(/\r$/, "").length;
-          update = { rel: programRel, text: text.slice(0, at) + eol + line + text.slice(at) };
+          updates[programRel] = text.slice(0, at) + eol + line + text.slice(at);
         } else notes.push(`Program.cs has no builder.AddPso() line: register the client yourself: ${line}`);
       }
     } else notes.push(`${programRel} not found: register the client yourself: ${line}`);
-    return { files, update, notes };
+    return { files, updates, notes };
   }
   if (runtime === "laravel") return { files: laravelClientFiles(c), notes: [] };
+  if (runtime === "rust") return rustClientPlan(c, projectDir);
   if (runtime === "fastapi") return { files: { [`app/clients/${pyModule(c.service)}.py`]: fastapiClientFile(c) }, notes: [] };
   return { files: { [`clients/${pyModule(c.service)}.py`]: djangoClientFile(c) }, notes: [] };
 }
@@ -705,6 +708,207 @@ export function djangoClientFile(c: ServiceContract): string {
     ``,
   ];
   return stamp(text.join("\n"), c, "#");
+}
+
+// ---------------------------------------------------------------------------------------------------------------- Rust
+
+const RS_KEYWORDS = new Set("as async await break const continue crate dyn else enum extern false fn for gen if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while abstract become box do final macro override priv try typeof unsized virtual yield".split(" "));
+/** A Rust identifier (snake_case) for a contract name: keywords get a trailing underscore, a leading digit an underscore before it. */
+const rsId = (n: string, taken: ReadonlySet<string> = new Set()): string => {
+  let id = snake(n).replace(/^_+|_+$/g, "") || "value";
+  if (/^[0-9]/.test(id)) id = `_${id}`;
+  if (RS_KEYWORDS.has(id) || taken.has(id)) id = `${id}_`;
+  return id;
+};
+/** What `#[derive(Json)]` calls a field by default: its identifier in camelCase. */
+const rsCamel = (id: string): string => id.replace(/_+$/, "").replace(/_([a-z0-9])/g, (_, ch: string) => ch.toUpperCase());
+const rsDoc = (text: string, indent: string): string => `${indent}/// ${oneLine(text)}`;
+const rsStr = (s: string): string => JSON.stringify(s);
+/** The module of a service's client: src/clients/<module>.rs. */
+export const rsModule = (service: string): string => rsId(service);
+
+function rsType(t: TypeRef | undefined, use: Set<string>, self?: string): string {
+  let s: string;
+  if (!t) { use.add("json::Value"); s = "Value"; }
+  else if (t.$ref) { s = refName(t.$ref); if (s === self) s = `Box<${s}>`; }
+  else if (t.type === "array") s = `Vec<${rsType(t.items, use)}>`;
+  else if (t.type === "boolean") s = "bool";
+  else if (t.type === "integer") s = "i64";
+  else if (t.type === "number") { if (t.format === "decimal") { use.add("Decimal"); s = "Decimal"; } else s = "f64"; }
+  else if (t.type === "string") {
+    if (t.format === "uuid") { use.add("Uuid"); s = "Uuid"; }
+    else if (t.format === "date-time") { use.add("Timestamp"); s = "Timestamp"; }
+    else if (t.format === "decimal") { use.add("Decimal"); s = "Decimal"; }
+    else s = "String";
+  } else { use.add("json::Value"); s = "Value"; }
+  return t?.nullable ? `Option<${s}>` : s;
+}
+/** A query parameter's type: a scalar keeps its type (written with its text form), anything else is passed as text. */
+function rsQueryType(t: TypeRef, use: Set<string>): string {
+  const scalar = !t.$ref && ["boolean", "integer", "number", "string"].includes(t.type ?? "");
+  return scalar ? rsType({ ...t, nullable: false }, use) : "String";
+}
+
+/** The files of a Rust client: src/clients/<module>.rs (generated), and src/clients/mod.rs and src/lib.rs declaring it. */
+export function rustClientPlan(c: ServiceContract, projectDir: string): NativeClientPlan {
+  const mod = rsModule(c.service);
+  const rel = `src/clients/${mod}.rs`;
+  const notes: string[] = [];
+  const updates: Record<string, string> = {};
+  const modRel = "src/clients/mod.rs";
+  const modAbs = join(projectDir, "src", "clients", "mod.rs");
+  const line = `pub mod ${mod};`;
+  if (!existsSync(modAbs)) updates[modRel] = `//! Typed clients of the services this one calls, one file each: \`pso make:client <service>\` writes them (regenerate, do not edit).\n\n${line}\n`;
+  else {
+    const text = readFileSync(modAbs, "utf8");
+    if (!new RegExp(`^\\s*pub mod ${mod};`, "m").test(text)) updates[modRel] = `${text}${text.endsWith("\n") ? "" : "\n"}${line}\n`;
+  }
+  const libAbs = join(projectDir, "src", "lib.rs");
+  if (existsSync(libAbs)) {
+    const text = readFileSync(libAbs, "utf8");
+    if (!/^\s*pub mod clients;/m.test(text)) {
+      const eol = text.includes("\r\n") ? "\r\n" : "\n";
+      const m = /^pub mod app;[^\n]*$/m.exec(text);
+      if (m) { const at = m.index + m[0].replace(/\r$/, "").length; updates["src/lib.rs"] = text.slice(0, at) + eol + "pub mod clients;" + text.slice(at); }
+      else notes.push("src/lib.rs has no `pub mod app;` line: declare the clients yourself: pub mod clients;");
+    }
+  } else notes.push("src/lib.rs not found: declare the clients yourself: pub mod clients;");
+  const cls = `${pascal(c.service)}Client`;
+  notes.push(`keep one in the state: ${cls}::new(context.services.clone()) (in src/app/state.rs), then state.${mod}.<method>(Caller::request(&req), ...)`);
+  return { files: { [rel]: rustClientFile(c) }, updates, notes };
+}
+
+export function rustClientFile(c: ServiceContract): string {
+  const use = new Set<string>();
+  const out: string[] = [];
+  const names = schemaNames(c);
+  const taken = new Set(names);
+  for (const n of names) {
+    const s = c.schemas![n]!;
+    out.push(``, rsDoc(s.description ?? `${n} of the ${c.service} API.`, ""));
+    if (s.enum) {
+      const variants = new Set<string>();
+      out.push(`#[derive(Clone, Copy, Debug, PartialEq, Eq, Json)]`, `pub enum ${n} {`);
+      for (const v of s.enum) {
+        let id = pascal(v.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase()) || "Value";
+        if (/^[0-9]/.test(id)) id = `V${id}`;
+        while (variants.has(id)) id = `${id}_`;
+        variants.add(id);
+        out.push(`    /// \`${v.replace(/`/g, "'")}\``, `    #[json(rename = ${rsStr(v)})]`, `    ${id},`);
+      }
+      out.push(`}`);
+      continue;
+    }
+    const req = new Set(s.required ?? []);
+    const props = Object.entries(s.properties ?? {});
+    const eq = !/\b(f64|Value)\b/.test(props.map(([, t]) => rsType(t, new Set(), n)).join(" "));
+    out.push(`#[derive(Clone, Debug, PartialEq${eq ? ", Eq" : ""}, Json)]`, `#[json(allow_unknown)]`, `pub struct ${n} {`);
+    const fields = new Set<string>();
+    for (const [p, t] of props) {
+      const id = rsId(p, fields);
+      fields.add(id);
+      let type = rsType(t, use, n);
+      const required = req.has(p);
+      if (!required && !type.startsWith("Option<")) type = `Option<${type}>`;
+      out.push(rsDoc(t.description ?? (required ? `\`${p}\`.` : `\`${p}\` (optional).`), "    "));
+      const opts = [...(rsCamel(id) !== p || RS_KEYWORDS.has(id.replace(/_$/, "")) ? [`rename = ${rsStr(p)}`] : []), ...(!required ? ["omit_null"] : [])];
+      if (opts.length) out.push(`    #[json(${opts.join(", ")})]`);
+      out.push(`    pub ${id}: ${type},`);
+    }
+    out.push(`}`);
+  }
+  const methods: string[] = [];
+  const queries: string[] = [];
+  let anyPath = false;
+  for (const op of c.operations) {
+    const name = rsId(methodName(op.id), new Set(["new"]));
+    const parts = pathParts(op.path);
+    const params = parts.filter((x): x is { p: string } => typeof x !== "string").map((x) => ({ raw: x.p, rs: rsId(x.p, new Set(["caller", "body", "query", "path", "call"])) }));
+    const args = ["&self", "caller: Caller<'_>", ...params.map((p) => `${p.rs}: &impl std::fmt::Display`)];
+    const body = hasBody(op);
+    if (body) {
+      const type = op.request !== undefined ? rsType(op.request, use) : (use.add("json::Value"), "Value");
+      // a nullable body is taken as Option<&T> (clippy: a reference to an Option is not idiomatic)
+      args.push(type.startsWith("Option<") ? `body: Option<&${type.slice(7, -1)}>` : `body: &${type}`);
+    }
+    const fields: Array<{ k: string; id: string; t: TypeRef; type: string }> = [];
+    for (const [k, t] of Object.entries(op.query ?? {})) fields.push({ k, id: rsId(k, new Set(fields.map((x) => x.id))), t, type: rsQueryType(t, use) });
+    if (fields.length) {
+      let qStruct = `${pascal(methodName(op.id))}Query`;
+      while (taken.has(qStruct)) qStruct = `${qStruct}Params`;
+      taken.add(qStruct);
+      queries.push(``, `/// The query parameters of \`${name}\` (a parameter left at \`None\` is not sent).`, `#[derive(Clone, Debug, Default, PartialEq)]`, `pub struct ${qStruct} {`,
+        ...fields.flatMap((x) => [rsDoc(x.t.description ?? `\`${x.k}\`.`, "    "), `    pub ${x.id}: Option<${x.type}>,`]), `}`);
+      args.push(`query: &${qStruct}`);
+    }
+    const ret = op.response !== undefined ? rsType(op.response, use) : (use.add("json::Value"), "Value");
+    const lines: string[] = [];
+    let pathExpr = rsStr(op.path);
+    if (params.length) {
+      anyPath = true;
+      const fmt = parts.map((x) => (typeof x === "string" ? x.replace(/[{}]/g, (b) => b + b) : "{}")).join("");
+      lines.push(`        let path = format!(${rsStr(fmt)}, ${parts.filter((x): x is { p: string } => typeof x !== "string").map((x) => `path_segment(${params.find((p) => p.raw === x.p)!.rs})`).join(", ")});`);
+      pathExpr = "&path";
+    }
+    const bodyArg = !body ? "" : args.some((a) => a.startsWith("body: Option<")) ? ".json(&body)" : ".json(body)";
+    lines.push(`        let ${fields.length ? "mut " : ""}call = self.client.request(SERVICE, ${rsStr(op.method.toUpperCase())}, ${pathExpr}).with(caller)${bodyArg};`);
+    for (const f of fields) lines.push(`        if let Some(value) = &query.${f.id} {`, `            call = call.query(${rsStr(f.k)}, ${f.type === "String" ? "value" : "&value.to_string()"});`, `        }`);
+    // an operation without a response type gives the answer as a JSON value (Null for no body), as the other runtimes do
+    lines.push(op.response !== undefined ? `        call.send().await?.json()` : `        call.send().await?.value()`);
+    const signature = `    pub async fn ${name}(${args.join(", ")}) -> Result<${ret}, UpstreamError> {`;
+    methods.push(
+      ``,
+      rsDoc(op.description ?? `${op.method.toUpperCase()} ${op.path} (operation "${op.id}").`, "    "),
+      `    ///`,
+      `    /// # Errors`,
+      `    /// [\`UpstreamError\`]: the call failed, or the service answered with an error (its kind is the problem a handler answers with`,
+      `    /// \`?\`)${op.response === undefined ? ", or the answer is not JSON" : `, or the answer does not read as \`${ret}\``}.`,
+      ...(args.length > 7 ? [`    #[allow(clippy::too_many_arguments)]`] : []),
+      // rustfmt's layout: one line when it fits in 140 columns, else one argument per line
+      ...(signature.length <= 140 ? [signature] : [`    pub async fn ${name}(`, ...args.map((a) => `        ${a},`), `    ) -> Result<${ret}, UpstreamError> {`]),
+      ...lines,
+      `    }`,
+    );
+  }
+  const top = ["Decimal", "Json", "Timestamp", "Uuid"].filter((x) => (x === "Json" ? names.length > 0 : use.has(x)));
+  const imports = [
+    `use pso::client::{Caller, ServiceClient, UpstreamError${anyPath ? ", path_segment" : ""}};`,
+    ...(use.has("json::Value") ? [`use pso::json::Value;`] : []),
+    ...(top.length ? [top.length === 1 ? `use pso::${top[0]};` : `use pso::{${top.join(", ")}};`] : []),
+  ];
+  const upstream = `PSO_UPSTREAM_${c.service.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`;
+  const text = [
+    `//! Typed client of the "${c.service}" service, generated by \`pso make:client\` from the contract "${c.name}" ${c.version}.`,
+    `//!`,
+    `//! Every call goes through the service client (\`pso::ServiceClient\`): the service is found by name (\`${upstream}\`, no URL`,
+    `//! here), TLS, mutual TLS, service credentials, retries and the circuit breaker apply, and the correlation id and trace of the`,
+    `//! [\`Caller\`] travel with the call. A failed call is an [\`UpstreamError\`] whose kind is a PSO problem (\`upstream_not_found\`,`,
+    `//! \`upstream_conflict\`, ...): \`?\` in a handler answers the matching problem.`,
+    `#![allow(clippy::doc_markdown)] // the descriptions come from the contract`,
+    ``,
+    ...imports,
+    ``,
+    `/// The service's name (\`${upstream}\` declares where it is).`,
+    `pub const SERVICE: &str = ${rsStr(c.service)};`,
+    ...out,
+    ...queries,
+    ``,
+    `/// The client of "${c.service}": keep one in the state, built from \`context.services\`.`,
+    `#[derive(Clone, Debug)]`,
+    `pub struct ${pascal(c.service)}Client {`,
+    `    client: ServiceClient,`,
+    `}`,
+    ``,
+    `impl ${pascal(c.service)}Client {`,
+    `    /// The client, on the service's \`ServiceClient\`.`,
+    `    pub fn new(client: ServiceClient) -> Self {`,
+    `        Self { client }`,
+    `    }`,
+    ...methods,
+    `}`,
+    ``,
+  ];
+  return stamp(text.join("\n"), c, "//");
 }
 
 export const isNativeClientRuntime = (r: string): r is NativeClientRuntime => (NATIVE_CLIENT_RUNTIMES as readonly string[]).includes(r);

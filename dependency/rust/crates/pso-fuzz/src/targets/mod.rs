@@ -2,6 +2,7 @@
 //! [`all`] gives each one with its seeds and dictionary, for the engine. The libFuzzer harness calls the same functions.
 
 pub mod amqp;
+pub mod client;
 pub mod config;
 pub mod dispatch;
 pub mod http;
@@ -44,6 +45,13 @@ pub fn all() -> Vec<Target> {
         },
         Target { name: "amqp", seeds: amqp::seeds(), dictionary: amqp::DICTIONARY, check: amqp::amqp, max_len: 8 * 1024 },
         Target { name: "kafka", seeds: kafka::seeds(), dictionary: kafka::DICTIONARY, check: kafka::kafka, max_len: 8 * 1024 },
+        Target {
+            name: "http_response",
+            seeds: client::seeds(),
+            dictionary: client::DICTIONARY,
+            check: client::http_response,
+            max_len: 8 * 1024,
+        },
     ]
 }
 
