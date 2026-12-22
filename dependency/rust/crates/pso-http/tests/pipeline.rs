@@ -353,3 +353,71 @@ fn a_bad_route_table_is_refused_at_start_up() {
     let proxies = App::builder(Arc::new(()), settings(&[("PSO_RATE_LIMIT_TRUSTED_PROXIES", "10.0.0.0/99")])).build();
     assert!(proxies.is_err());
 }
+
+#[tokio::test]
+async fn each_request_is_a_server_span_and_its_handler_sees_it() {
+    use pso_core::trace::{AttributeValue, Queue, SpanKind, Tracer};
+    let log = Captured::default();
+    let s = settings(&[]);
+    let logger = Arc::new(Logger::with_sink(&s.service, LogLevel::Info, LogFormat::Json, Box::new(log.clone())));
+    let spans = Arc::new(Queue::new(16));
+    let seen = Arc::new(Mutex::new(String::new()));
+    let seen_by_handler = Arc::clone(&seen);
+    let router = routes().get("/trace", Access::public(), move |_: Arc<()>, r: Request| {
+        let seen = Arc::clone(&seen_by_handler);
+        async move {
+            *seen.lock().unwrap() = format!("{} {}", r.traceparent(), r.trace_state().unwrap_or("-"));
+            Ok(Response::no_content())
+        }
+    });
+    let app = App::builder(Arc::new(()), s)
+        .routes(router)
+        .authenticator(Arc::new(TestTokens))
+        .logger(logger)
+        .tracer(Tracer::recording(Arc::clone(&spans)))
+        .build()
+        .unwrap();
+    let parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+
+    call(&app, "GET", "/api/trace?secret=1", &[("traceparent", parent), ("tracestate", "vendor=1")], "").await;
+    call(&app, "GET", "/api/boom", &[], "").await;
+    call(&app, "GET", "/health/ready", &[("traceparent", parent)], "").await;
+    call(&app, "GET", "/metrics", &[], "").await;
+    call(&app, "GET", "/api/ping", &[("traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00")], "").await;
+    call(&app, "GET", "/api/nothing", &[("Authorization", "Bearer ok:")], "").await;
+
+    let recorded = spans.drain(10);
+    assert_eq!(recorded.len(), 3, "health, metrics and an unsampled trace are not recorded: {recorded:?}");
+    let traced = &recorded[0];
+    assert_eq!((traced.name.as_str(), traced.kind, traced.error), ("GET /api/trace", SpanKind::Server, false));
+    assert_eq!(traced.trace_id, "0af7651916cd43dd8448eb211c80319c");
+    assert_eq!(traced.parent_span_id.as_deref(), Some("b7ad6b7169203331"));
+    assert_eq!(traced.trace_state.as_deref(), Some("vendor=1"));
+    let attributes: Vec<(&str, &AttributeValue)> = traced.attributes.iter().map(|(k, v)| (k.as_str(), v)).collect();
+    assert_eq!(
+        attributes,
+        [
+            ("http.request.method", &AttributeValue::from("GET")),
+            ("url.path", &AttributeValue::from("/api/trace")),
+            ("http.route", &AttributeValue::from("/api/trace")),
+            ("http.response.status_code", &AttributeValue::Int(204)),
+        ],
+        "never the query string"
+    );
+    assert_eq!(
+        *seen.lock().unwrap(),
+        format!("00-0af7651916cd43dd8448eb211c80319c-{}-01 vendor=1", traced.span_id),
+        "the handler's traceparent is its server span"
+    );
+    let boom = &recorded[1];
+    assert_eq!(boom.name, "GET /api/boom");
+    assert!(boom.error);
+    assert!(boom.attributes.contains(&("error.type".to_owned(), AttributeValue::from("500"))));
+    let unmatched = &recorded[2];
+    assert_eq!(unmatched.name, "GET", "a path that matched no route keeps the method as its name");
+
+    let lines: Vec<Value> = log.text().lines().map(|l| pso_json::parse(l).unwrap()).collect();
+    let first = lines.iter().find(|l| member(l, "message") == "request").unwrap();
+    assert_eq!(member(first, "traceId"), traced.trace_id);
+    assert_eq!(member(first, "spanId"), traced.span_id, "the access log line carries the server span");
+}

@@ -13,15 +13,15 @@ prerequisites: [A PSO workspace (pso create workspace), Rust 1.100 or newer thro
 >
 > **Not validated:** a deployment to a server with `pso deploy`.
 
-PSO for Rust is an **experimental** runtime: the command that creates the service asks for `--experimental`, and what the runtime does not have yet is refused with a message instead of imitated. Its pages list those gaps where they belong ([Dispatch](/backends/rust/dispatch), [Security](/backends/rust/security), [Testing](/backends/rust/testing)).
+PSO for Rust is an **experimental** runtime: the command that creates the service asks for `--experimental`, and what the runtime does not have yet is refused with a message instead of imitated. Its pages list those gaps where they belong ([Security](/backends/rust/security), [Testing](/backends/rust/testing)).
 
-A Rust service is an ordinary Cargo project on Rust 1.100 (edition 2024) and the Tokio runtime. What a client or an operator sees is the same as with every other PSO runtime: the service prefix, deny-by-default security on validated JWTs, RFC 9457 problems with the PSO codes, the correlation id, JSON logs, `/health/live`, `/health/ready` and `/metrics`.
+A Rust service is an ordinary Cargo project on Rust 1.100 (edition 2024) and the Tokio runtime. What a client or an operator sees is the same as with every other PSO runtime: the service prefix, deny-by-default security on validated JWTs, RFC 9457 problems with the PSO codes, the correlation id, JSON logs, W3C trace context with spans exported over OTLP when a collector is configured ([Configuration](/backends/rust/configuration#traces-and-log-export)), `/health/live`, `/health/ready` and `/metrics`.
 
 The PSO crates are PSO's own code. The only third-party crates are Tokio (the async runtime), ring (cryptography) and rustls with tokio-rustls (TLS); PSO never implements cryptography or TLS itself.
 
 | Crate | What it is | What you use from it |
 |---|---|---|
-| `pso` | the service: start-up, configuration, the HTTP server and its pipeline, JWT validation, PostgreSQL, migrations, logs, calls to other services. It re-exports what a service needs | `Service`, `Context`, `Router`, `Access`, `Request`, `Response`, `HandlerResult`, `Problem`, `FieldProblem`, `Pool`, `ServiceClient`, `Caller`, `UpstreamError`, `Json` (derive), `Uuid`, `Decimal`, `Timestamp` |
+| `pso` | the service: start-up, configuration, the HTTP server and its pipeline, JWT validation, PostgreSQL, migrations, logs, spans and their OTLP export, calls to other services. It re-exports what a service needs | `Service`, `Context`, `Router`, `Access`, `Request`, `Response`, `HandlerResult`, `Problem`, `FieldProblem`, `Pool`, `ServiceClient`, `Caller`, `UpstreamError`, `Json` (derive), `Uuid`, `Decimal`, `Timestamp` |
 | `pso-json` | JSON reading and writing, and the `Json` derive's runtime | `Value`, `parse`, `FromJson`, `ToJson` |
 | `pso-testing` | test-only helpers ([Testing](/backends/rust/testing)) | `TestClient`, `TestIssuer`, `TestDatabase`, `settings` |
 

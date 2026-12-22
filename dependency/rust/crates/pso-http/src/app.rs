@@ -1,6 +1,7 @@
 //! The PSO request pipeline, in a fixed order shared with the other runtimes:
 //!
-//! 1. correlation id and trace context;
+//! 1. correlation id and trace context: the request's server span, a child of the caller's `traceparent` (the health and metrics
+//!    endpoints get ids but no recorded span);
 //! 2. CORS preflight (answered before authentication: a preflight carries no token);
 //! 3. the health and metrics endpoints (`/health/live`, `/health/ready`, `/metrics`: public, never limited, outside the prefix);
 //! 4. draining: during shutdown new requests get `503 Server busy`;
@@ -18,11 +19,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use pso_core::Settings;
-use pso_core::correlation::{TraceParent, accept_correlation_id, continue_trace};
+use pso_core::correlation::accept_correlation_id;
 use pso_core::log::{LogContext, Logger};
 use pso_core::metrics::Metrics;
 use pso_core::problem::{CONTENT_TYPE, Problem};
 use pso_core::time::Timestamp;
+use pso_core::trace::{SpanKind, Tracer};
 use pso_json::{Map, Value};
 
 use crate::access::{Access, Authenticator, BoxFuture, Principal, RejectAll};
@@ -80,6 +82,7 @@ pub struct App<S> {
     trusted: Vec<Cidr>,
     checks: Vec<(String, Arc<dyn ReadinessCheck>)>,
     sources: Vec<Arc<dyn MetricsSource>>,
+    tracer: Tracer,
     draining: AtomicBool,
 }
 
@@ -93,6 +96,7 @@ pub struct AppBuilder<S> {
     authenticator: Arc<dyn Authenticator>,
     checks: Vec<(String, Arc<dyn ReadinessCheck>)>,
     sources: Vec<Arc<dyn MetricsSource>>,
+    tracer: Tracer,
 }
 
 impl<S: Send + Sync + 'static> AppBuilder<S> {
@@ -139,6 +143,13 @@ impl<S: Send + Sync + 'static> AppBuilder<S> {
         self
     }
 
+    /// The tracer of the server spans (default: spans that propagate but are not recorded).
+    #[must_use]
+    pub fn tracer(mut self, tracer: Tracer) -> AppBuilder<S> {
+        self.tracer = tracer;
+        self
+    }
+
     /// Checks the routes and builds the service.
     ///
     /// # Errors
@@ -178,6 +189,7 @@ impl<S: Send + Sync + 'static> AppBuilder<S> {
             authenticator: self.authenticator,
             checks: self.checks,
             sources: self.sources,
+            tracer: self.tracer,
             draining: AtomicBool::new(false),
         })
     }
@@ -201,6 +213,7 @@ impl<S: Send + Sync + 'static> App<S> {
             authenticator: Arc::new(RejectAll),
             checks: Vec::new(),
             sources: Vec::new(),
+            tracer: Tracer::off(),
         }
     }
 
@@ -234,15 +247,25 @@ impl<S: Send + Sync + 'static> App<S> {
         let started = Instant::now();
         let correlation_id =
             accept_correlation_id(head.headers.get(&self.settings.correlation_header)).unwrap_or_else(|_| new_correlation_id());
-        let trace = continue_trace(head.headers.get("traceparent")).unwrap_or_else(|_| TraceParent {
-            trace_id: "0".repeat(31) + "1",
-            span_id: "0".repeat(15) + "1",
-            flags: "00".to_owned(),
-        });
         let (path, query) = head.target.split_once('?').unwrap_or((head.target.as_str(), ""));
+        let method = head.method.as_str();
+        // the health and metrics endpoints are not traced (polled every few seconds, they would drown the traces)
+        let tracer = if UNLIMITED.contains(&path) { &Tracer::off() } else { &self.tracer };
+        let mut span = tracer.start(method, SpanKind::Server, head.headers.get("traceparent"), head.headers.get("tracestate"));
+        span.set("http.request.method", method);
+        span.set("url.path", path);
         let origin = head.headers.get("origin");
-        let traceparent = trace.header();
-        let context = Ctx { correlation_id: &correlation_id, trace_id: &trace.trace_id, traceparent: &traceparent, path, query, remote };
+        let traceparent = span.traceparent();
+        let context = Ctx {
+            correlation_id: &correlation_id,
+            trace_id: span.trace_id(),
+            span_id: span.span_id(),
+            traceparent: &traceparent,
+            trace_state: span.trace_state(),
+            path,
+            query,
+            remote,
+        };
         let Outcome { mut response, route } = self.decide(head, &context, body).await;
 
         let headers = &mut response.headers;
@@ -258,13 +281,20 @@ impl<S: Send + Sync + 'static> App<S> {
         }
 
         let elapsed = started.elapsed();
-        let method = head.method.as_str();
         let status = response.status.to_string();
+        if let Some(template) = &route {
+            span.set("http.route", template.as_str());
+            span.rename(format!("{method} {template}"));
+        }
+        span.set("http.response.status_code", response.status);
+        if response.status >= 500 {
+            span.fail(&status);
+        }
         let template = route.unwrap_or_else(|| if response.status == 404 { "(unmatched)".to_owned() } else { path.to_owned() });
         self.metrics.inc("pso_http_requests_total", 1.0, &[("method", method), ("route", &template), ("status", &status)]);
         self.metrics.observe("pso_http_request_duration_seconds", elapsed.as_secs_f64(), &[("method", method), ("route", &template)]);
         if !UNLIMITED.contains(&path) {
-            let log = LogContext { correlation_id: Some(&correlation_id), trace_id: Some(&trace.trace_id) };
+            let log = LogContext { correlation_id: Some(&correlation_id), trace_id: Some(span.trace_id()), span_id: Some(span.span_id()) };
             let duration_ms = (elapsed.as_secs_f64() * 10_000.0).round() / 10.0;
             self.logger.log(
                 pso_core::config::LogLevel::Info,
@@ -394,6 +424,8 @@ impl<S: Send + Sync + 'static> App<S> {
             correlation_id: ctx.correlation_id.to_owned(),
             trace_id: ctx.trace_id.to_owned(),
             traceparent: ctx.traceparent.to_owned(),
+            span_id: ctx.span_id.to_owned(),
+            trace_state: ctx.trace_state.map(str::to_owned),
             principal,
         };
         let handler = route.handler();
@@ -402,7 +434,7 @@ impl<S: Send + Sync + 'static> App<S> {
             Ok(Ok(response)) => response,
             Ok(Err(problem)) => problem_response(&problem, ctx),
             Err(join) => {
-                let log = LogContext { correlation_id: Some(ctx.correlation_id), trace_id: Some(ctx.trace_id) };
+                let log = LogContext { correlation_id: Some(ctx.correlation_id), trace_id: Some(ctx.trace_id), span_id: Some(ctx.span_id) };
                 let what = if join.is_panic() { "the handler panicked" } else { "the handler was cancelled" };
                 self.logger.log(
                     pso_core::config::LogLevel::Error,
@@ -447,7 +479,9 @@ impl<S: Send + Sync + 'static> App<S> {
 struct Ctx<'a> {
     correlation_id: &'a str,
     trace_id: &'a str,
+    span_id: &'a str,
     traceparent: &'a str,
+    trace_state: Option<&'a str>,
     path: &'a str,
     query: &'a str,
     remote: SocketAddr,

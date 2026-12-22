@@ -1,0 +1,21 @@
+[package]
+name = "pso-otel"
+description = "PSO's OTLP/HTTP exporter: spans and log records encoded as protobuf or JSON and sent in bounded batches to a collector"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pso-core = { path = "../pso-core" }
+pso-json = { path = "../pso-json" }
+pso-client = { path = "../pso-client" }
+tokio = { workspace = true, features = ["time", "sync", "rt", "macros"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util"] }
+
+[lints]
+workspace = true

@@ -74,6 +74,15 @@
 # PSO_LOG_LEVEL=info                    # debug | info | warn | error
 # PSO_LOG_FORMAT=json                   # json (one object per line) | text
 # PSO_CORRELATION_HEADER=X-Correlation-ID
+# Spans (requests, calls to other services, Dispatch) always carry W3C trace ids; they are sent to an OpenTelemetry collector over
+# OTLP/HTTP only when an endpoint is set. Without one nothing leaves the process and no collector is needed.
+# OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318     # spans to <endpoint>/v1/traces; https for a remote collector in production
+# OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf             # http/protobuf | http/json (gRPC is not supported)
+# OTEL_EXPORTER_OTLP_CERTIFICATE=                       # the authority of an https collector (default: the system's)
+# OTEL_SERVICE_NAME={{name}}                            # the resource's service.name
+# PSO_OTEL_TRACES=true                                  # false: no span export (log export only)
+# PSO_OTEL_LOGS=false                                   # true: the log lines are exported too, to <endpoint>/v1/logs
+#   OTEL_EXPORTER_OTLP_HEADERS (name=value,... : the collector's credentials) goes in .env (a secret).
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 # Secrets mounted as files: names whose value is read from /run/secrets/<NAME> when the variable is unset (Docker, the infra engine).

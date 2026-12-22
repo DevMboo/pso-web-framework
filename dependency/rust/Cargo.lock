@@ -100,6 +100,7 @@ dependencies = [
  "pso-http",
  "pso-json",
  "pso-macros",
+ "pso-otel",
  "pso-security",
  "tokio",
 ]
@@ -208,6 +209,16 @@ version = "0.3.0"
 dependencies = [
  "pso",
  "pso-json",
+]
+
+[[package]]
+name = "pso-otel"
+version = "0.3.0"
+dependencies = [
+ "pso-client",
+ "pso-core",
+ "pso-json",
+ "tokio",
 ]
 
 [[package]]

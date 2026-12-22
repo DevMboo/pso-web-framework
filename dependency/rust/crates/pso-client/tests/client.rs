@@ -10,10 +10,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use pso_client::{ServiceClient, UpstreamKind};
+use pso_client::{Caller, ServiceClient, UpstreamKind};
 use pso_core::Settings;
 use pso_core::config::{LogFormat, LogLevel, TlsSettings};
 use pso_core::log::Logger;
+use pso_core::trace::{AttributeValue, Queue, SpanKind, Tracer};
 use pso_http::{Headers, Method, Request};
 use pso_json::Value;
 use pso_test_pki::Pki;
@@ -165,8 +166,12 @@ async fn a_call_carries_the_callers_context_and_reuses_its_connection() {
     let addr = format!("127.0.0.1:{}", server.port());
     let (client, _) =
         client(&[("PSO_UPSTREAM_INVENTORY", &addr), ("PSO_UPSTREAM_INVENTORY_TLS", "false"), ("PSO_UPSTREAM_INVENTORY_PREFIX", "/api")]);
+    let spans = Arc::new(Queue::new(16));
+    let client = client.with_tracer(Tracer::recording(Arc::clone(&spans)));
     let traceparent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
-    let req = Request::new(Method::Get, "/orders/1", Headers::new(), Vec::new()).with_trace("corr-1", traceparent);
+    let mut headers = Headers::new();
+    headers.append("tracestate", "vendor=1");
+    let req = Request::new(Method::Get, "/orders/1", headers, Vec::new()).with_trace("corr-1", traceparent);
 
     let product: Value = client.get("inventory", "/products/1").query("q", "a b&c").caller(&req).send().await.unwrap().json().unwrap();
     assert_eq!(product.get("name").and_then(Value::as_str), Some("a b"));
@@ -178,11 +183,55 @@ async fn a_call_carries_the_callers_context_and_reuses_its_connection() {
     assert_eq!(header(&requests[0], "host"), Some(addr.as_str()));
     assert_eq!(header(&requests[0], "accept"), Some("application/json"));
     assert_eq!(header(&requests[0], "x-correlation-id"), Some("corr-1"));
-    assert_eq!(header(&requests[0], "traceparent"), Some(traceparent));
     assert_eq!(header(&requests[0], "authorization"), None, "the caller's token is never sent unless passed");
     assert!(requests[1].ends_with(r#"{"id":1,"name":"a b"}"#));
     assert_eq!(header(&requests[1], "content-type"), Some("application/json"));
     assert_eq!(server.connections.load(Ordering::SeqCst), 1, "the second call reused the connection");
+
+    // each call is a client span: the first a child of the request's span, the second (no caller) the root of a new trace
+    let recorded = spans.drain(10);
+    assert_eq!(recorded.len(), 2);
+    let first = &recorded[0];
+    assert_eq!(header(&requests[0], "traceparent"), Some(format!("00-{}-{}-01", first.trace_id, first.span_id).as_str()));
+    assert_eq!(first.trace_id, "0af7651916cd43dd8448eb211c80319c");
+    assert_eq!(first.parent_span_id.as_deref(), Some("b7ad6b7169203331"));
+    assert_eq!(header(&requests[0], "tracestate"), None, "Request::new carries no tracestate of a server");
+    assert_eq!((first.name.as_str(), first.kind, first.error), ("GET", SpanKind::Client, false));
+    let attributes: Vec<(&str, &AttributeValue)> = first.attributes.iter().map(|(k, v)| (k.as_str(), v)).collect();
+    assert_eq!(
+        attributes,
+        [
+            ("http.request.method", &AttributeValue::from("GET")),
+            ("server.address", &AttributeValue::from("inventory")),
+            ("url.path", &AttributeValue::from("/products/1")),
+            ("http.response.status_code", &AttributeValue::Int(200)),
+        ]
+    );
+    let second = &recorded[1];
+    assert_ne!(second.trace_id, first.trace_id);
+    assert_eq!(second.parent_span_id, None);
+    assert_eq!(header(&requests[1], "traceparent"), Some(format!("00-{}-{}-01", second.trace_id, second.span_id).as_str()));
+}
+
+#[tokio::test]
+async fn a_failed_call_is_an_error_span_and_the_trace_headers_are_the_clients() {
+    let server = serve(by_path(|_| answer("404 Not Found", "", "{}")), None).await;
+    let addr = format!("127.0.0.1:{}", server.port());
+    let (client, _) = client(&[("PSO_UPSTREAM_INVENTORY", &addr), ("PSO_UPSTREAM_INVENTORY_TLS", "false")]);
+    let spans = Arc::new(Queue::new(16));
+    let client = client.with_tracer(Tracer::recording(Arc::clone(&spans)));
+    let caller = Caller::traced("corr-1", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01", Some("vendor=1"));
+    let error = client.get("inventory", "/products/9").with(caller).send().await.unwrap_err();
+    assert_eq!(error.kind, UpstreamKind::NotFound);
+    let requests = server.requests();
+    assert_eq!(header(&requests[0], "tracestate"), Some("vendor=1"));
+    let span = &spans.drain(10)[0];
+    assert!(span.error);
+    assert!(span.attributes.contains(&("error.type".to_owned(), AttributeValue::from("upstream_not_found"))), "{:?}", span.attributes);
+    assert!(span.attributes.contains(&("http.response.status_code".to_owned(), AttributeValue::Int(404))));
+
+    let refused = client.get("inventory", "/x").header("traceparent", "00-1-2-01").send().await.unwrap_err();
+    assert_eq!(refused.kind, UpstreamKind::Policy, "the trace headers are the client's own");
 }
 
 #[tokio::test]

@@ -25,6 +25,8 @@ pub struct Request {
     pub(crate) correlation_id: String,
     pub(crate) trace_id: String,
     pub(crate) traceparent: String,
+    pub(crate) span_id: String,
+    pub(crate) trace_state: Option<String>,
     pub(crate) principal: Option<Principal>,
 }
 
@@ -44,6 +46,8 @@ impl Request {
             correlation_id: String::new(),
             trace_id: String::new(),
             traceparent: String::new(),
+            span_id: String::new(),
+            trace_state: None,
             principal: None,
         }
     }
@@ -55,6 +59,7 @@ impl Request {
         traceparent.clone_into(&mut self.traceparent);
         if let Some(trace) = pso_core::correlation::TraceParent::parse(traceparent) {
             self.trace_id = trace.trace_id;
+            self.span_id = trace.span_id;
         }
         self
     }
@@ -124,6 +129,11 @@ impl Request {
         &self.traceparent
     }
 
+    /// The W3C `tracestate` that came with the caller's trace, forwarded with it.
+    pub fn trace_state(&self) -> Option<&str> {
+        self.trace_state.as_deref()
+    }
+
     /// The caller's bearer token (`Authorization: Bearer <token>`), to pass on explicitly to a service that expects it or to exchange
     /// with token exchange. `None` when the request has none.
     pub fn bearer_token(&self) -> Option<&str> {
@@ -134,7 +144,10 @@ impl Request {
 
     /// The context to pass to log lines written while handling this request.
     pub fn log_context(&self) -> LogContext<'_> {
-        LogContext { correlation_id: Some(&self.correlation_id), trace_id: Some(&self.trace_id) }
+        fn some(s: &str) -> Option<&str> {
+            (!s.is_empty()).then_some(s)
+        }
+        LogContext { correlation_id: some(&self.correlation_id), trace_id: some(&self.trace_id), span_id: some(&self.span_id) }
     }
 
     /// A path parameter, decoded.

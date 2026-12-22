@@ -147,7 +147,7 @@ const NATIVE_OUTBOX: Record<NativeRuntime, NativeOutbox> = {
   rust: {
     present: (dir) => anyFile(filesUnder(join(dir, "migrations"), ".sql", 0), /pso_outbox/),
     missing: "pso dispatch:outbox writes migrations/V<n>__pso_outbox.sql",
-    publish: "state.dispatch.store(&mut tx, \"type\", payload, &PublishOptions::default()) inside the transaction that changes the data, then tx.commit(); the service's relay sends it",
+    publish: "state.dispatch.store(&mut tx, \"type\", payload, &pso::publish_options(&req)) inside the transaction that changes the data, then tx.commit(); the service's relay sends it",
   },
 };
 

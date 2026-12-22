@@ -146,7 +146,11 @@ impl Write for Captured {
 fn json_log_lines() {
     let captured = Captured::default();
     let logger = Logger::with_sink("billing", LogLevel::Info, LogFormat::Json, Box::new(captured.clone()));
-    let context = LogContext { correlation_id: Some("abcd1234"), trace_id: Some("4bf92f3577b34da6a3ce929d0e0e4736") };
+    let context = LogContext {
+        correlation_id: Some("abcd1234"),
+        trace_id: Some("4bf92f3577b34da6a3ce929d0e0e4736"),
+        span_id: Some("00f067aa0ba902b7"),
+    };
     logger.log(
         LogLevel::Warn,
         "app.orders",
@@ -160,9 +164,45 @@ fn json_log_lines() {
     assert_eq!(lines.len(), 1, "debug is below the level");
     let line = parse(lines[0]).unwrap();
     let keys: Vec<&str> = line.as_object().unwrap().keys().collect();
-    assert_eq!(keys, ["ts", "level", "logger", "message", "service", "correlationId", "traceId", "orderId", "auth"]);
+    assert_eq!(keys, ["ts", "level", "logger", "message", "service", "correlationId", "traceId", "spanId", "orderId", "auth"]);
     assert_eq!(line.get("message").and_then(Value::as_str), Some("login failed password=[REDACTED]"));
     assert_eq!(line.get("service").and_then(Value::as_str), Some("billing"), "a field never replaces a standard member");
     assert_eq!(line.get("auth").and_then(Value::as_str), Some("Bearer [REDACTED]"));
     assert_eq!(line.get("level").and_then(Value::as_str), Some("warn"));
+}
+
+#[test]
+fn exported_log_records_are_the_redacted_lines() {
+    use pso_core::trace::{AttributeValue, Queue};
+    let captured = Captured::default();
+    let logger = Logger::with_sink("billing", LogLevel::Info, LogFormat::Text, Box::new(captured.clone()));
+    let queue = std::sync::Arc::new(Queue::new(8));
+    logger.export_to(std::sync::Arc::clone(&queue));
+    let context = LogContext { correlation_id: Some("abcd1234"), trace_id: Some("4bf92f3577b34da6a3ce929d0e0e4736"), span_id: None };
+    logger.log(
+        LogLevel::Error,
+        "app.orders",
+        "token=abc123 refused",
+        Some(&context),
+        &[
+            ("count", Value::from(3_i64)),
+            ("ok", Value::Bool(false)),
+            ("items", Value::Array(vec![Value::from("Bearer abcdefghij")])),
+            ("none", Value::Null),
+        ],
+    );
+    logger.log(LogLevel::Debug, "app.orders", "below the level", None, &[]);
+    logger.warn(pso_core::log::EXPORTER_LOGGER, "trace export failed", &[]);
+    let records = queue.drain(10);
+    assert_eq!(records.len(), 1, "a line below the level and the exporter's own lines are not exported");
+    let r = &records[0];
+    assert_eq!((r.severity_number, r.severity_text), (17, "ERROR"));
+    assert_eq!(r.body, "token=[REDACTED] refused");
+    assert_eq!(r.trace_id.as_deref(), Some("4bf92f3577b34da6a3ce929d0e0e4736"));
+    assert_eq!(r.span_id, None);
+    let keys: Vec<&str> = r.attributes.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(keys, ["logger", "service", "correlationId", "traceId", "count", "ok", "items"]);
+    assert_eq!(r.attributes[4].1, AttributeValue::Int(3));
+    assert_eq!(r.attributes[5].1, AttributeValue::Bool(false));
+    assert_eq!(r.attributes[6].1, AttributeValue::Text("[\"Bearer [REDACTED]\"]".to_owned()));
 }

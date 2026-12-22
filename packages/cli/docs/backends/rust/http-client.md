@@ -80,10 +80,12 @@ pub async fn statement(state: Arc<State>, req: Request) -> HandlerResult {
 | `get`, `post`, `put`, `patch`, `delete`, `request(service, method, path)` | the call; the path starts with `/` and is relative to the service |
 | `.query(name, value)` | a query parameter, encoded by the client |
 | `.json(&value)`, `.body(bytes, content_type)` | the body |
-| `.header(name, value)` | a header; `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `TE` and `Trailer` are the client's and refused |
-| `.caller(&req)` | sends the correlation id and the `traceparent` of the request being handled |
+| `.header(name, value)` | a header; `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `TE`, `Trailer`, `traceparent` and `tracestate` are the client's and refused |
+| `.caller(&req)` | sends the correlation id of the request being handled, and makes the call's span a child of the request's |
 | `.bearer(token)` | sends a token; `req.bearer_token()` is the caller's own |
 | `.send().await` | `Result<Response, UpstreamError>`: `status()`, `header(name)`, `body()`, `json::<T>()` |
+
+Every call is a client span named after the method, with `server.address` (the service name), `url.path` (without the query) and `http.response.status_code`; a call that ends in an `UpstreamError` is an error span whose `error.type` is its code. The call sends that span's `traceparent`, with the caller's `tracestate`, so the other service's span is its child; the retries of one call share it. Spans are exported with the service's others when a collector is configured ([Configuration](/backends/rust/configuration#traces-and-log-export)). In a Dispatch consumer, `Caller::traced(&event.envelope.correlation_id, &event.traceparent, event.trace_state.as_deref())` makes the call a child of the attempt's span.
 
 Every call sends `Accept: application/json`. A token is sent only when you pass one, or when the upstream uses service credentials (below): the caller's token never leaves the service by accident. A redirect is an answer like any other, never followed.
 

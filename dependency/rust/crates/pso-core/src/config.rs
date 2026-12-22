@@ -13,8 +13,10 @@ use std::path::{Path, PathBuf};
 
 use crate::url::{Url, split_host_port};
 
+mod telemetry;
 mod upstream;
 
+pub use telemetry::{OtlpProtocol, TelemetrySettings};
 pub use upstream::{OAuthAuthMethod, OAuthSettings, Resilience, UpstreamAuth, UpstreamSettings};
 
 /// The directory of mounted secret files.
@@ -218,6 +220,8 @@ pub struct Settings {
     pub upstreams: BTreeMap<String, UpstreamSettings>,
     /// The service's own client at the identity provider (`PSO_OAUTH_*`), when an upstream uses service credentials.
     pub oauth: Option<OAuthSettings>,
+    /// Trace and log export over OTLP (`OTEL_*`, `PSO_OTEL_*`).
+    pub telemetry: TelemetrySettings,
 }
 
 impl Settings {
@@ -270,6 +274,7 @@ impl Settings {
         let jwt = read_jwt(&r, production, p);
         read_unsupported(&r, p);
         let (upstreams, oauth) = upstream::read(&r, production, p);
+        let telemetry = telemetry::read(&r, &service, production, p);
 
         let database = read_database(&r, &service, p);
         let rate_limit = RateLimitSettings {
@@ -310,6 +315,7 @@ impl Settings {
             cors_origins,
             upstreams,
             oauth,
+            telemetry,
         })
     }
 }

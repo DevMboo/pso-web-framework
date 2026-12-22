@@ -2,12 +2,11 @@
 title: Rust Dispatch
 description: PSO Dispatch in a Rust service - installing Redis Streams, RabbitMQ or Kafka, declaring events, publishing directly or through the transactional outbox, generated consumers, retries, idempotency, dead letters and configuration.
 order: 6
-status: partial
-keywords: [rust, dispatch, events, publish, consumer, handler, outbox, redis, rabbitmq, amqp, kafka, make:dispatch-event, make:dispatch-handler, ConsumeContext, idempotency, experimental]
-related: [dispatch/overview, dispatch/native-runtimes, dispatch/operate/outbox, dispatch/operate/reliability, backends/rust/database, backends/rust/testing, backends/rust/configuration]
+keywords: [rust, dispatch, events, publish, consumer, handler, outbox, redis, rabbitmq, amqp, kafka, make:dispatch-event, make:dispatch-handler, ConsumeContext, idempotency, spans, tracing, experimental]
+related: [dispatch/overview, dispatch/native-runtimes, dispatch/operate/outbox, dispatch/operate/reliability, backends/rust/database, backends/rust/testing, backends/rust/configuration, operations/observability/observability]
 ---
 > [!STATUS]
-> **Not implemented:** the producer and consumer spans of Dispatch, in the experimental Rust runtime. Redis Streams, RabbitMQ, Kafka, the transactional outbox and `pso make:dispatch-handler` work.
+> **Implemented and verified (experimental).** Redis Streams, RabbitMQ and Kafka were tested against real brokers, with the transactional outbox and `pso make:dispatch-handler`. The producer and consumer spans were read back from a real collector (Jaeger) for a generated service.
 
 PSO Dispatch carries events between services: a Rust service publishes the same canonical envelope, signed the same way, as a Spring Boot, Node, ASP.NET Core, Laravel, FastAPI or Django service, and consumes theirs. The runtime is the `pso-dispatch` crate, which the `pso` crate re-exports. It speaks to Redis, RabbitMQ and Kafka with PSO's own clients (`pso-redis`, `pso-amqp` for AMQP 0-9-1 and `pso-kafka`, TLS through rustls), so a service adds no dependency. Consumers and the outbox relay start with the service and stop with it: there is no separate worker process. The cross-runtime picture is on [Dispatch in the native runtimes](/dispatch/native-runtimes).
 
@@ -53,6 +52,8 @@ if let Some(dispatch) = &state.dispatch {
     dispatch.publish("catalog.product-created", payload, PublishOptions::default()).await.map_err(|_| Problem::internal())?;
 }
 ```
+
+`PublishOptions::default()` starts a new trace. In a route handler, pass `pso::publish_options(&req)` instead: the event then carries the request's correlation id and joins its trace ([Traces](#7-traces)).
 
 A failure (`PSO_DISPATCH_TIMEOUT`, `PSO_DISPATCH_PUBLISH_FAILED`) means the event was not sent: the change it describes may already be committed. When that must not happen, use the outbox. On RabbitMQ, an event no consumer group has bound a queue to yet is refused with `PSO_DISPATCH_UNROUTABLE` rather than dropped: start a consumer of the channel first, or publish through the outbox, which tries again.
 
@@ -106,7 +107,7 @@ async fn handle(db: &Pool, payload: &Value, event: &ConsumeContext) -> Result<()
 }
 ```
 
-`handle` is yours: the payload was already validated against the declared schema. `event.envelope` is the whole envelope (id, correlation id, trace); `event.verified_source` names the publisher only when its signature verified, so never decide on `event.envelope.source`. The command lists the consumer in `src/app/dispatch.rs`, which the service registers at start:
+`handle` is yours: the payload was already validated against the declared schema. `event.envelope` is the whole envelope (id, correlation id, trace); `event.verified_source` names the publisher only when its signature verified, so never decide on `event.envelope.source`. An event the handler publishes takes `event.publish_options()` (same correlation id, caused by this event, in this attempt's trace). The command lists the consumer in `src/app/dispatch.rs`, which the service registers at start:
 
 ```rust title="src/app/dispatch.rs"
 const CONSUMERS: &[Register] = &[
@@ -156,6 +157,22 @@ Production requires publisher authentication: `PSO_DISPATCH_SIGNING_KEY` on publ
 
 With Dispatch enabled, `/health/ready` has a `dispatch` check (Redis answers `PING`; the RabbitMQ connection is open, "connection lost; reconnecting" otherwise; a Kafka broker answers a metadata request), and `/metrics` adds the series of every runtime: `pso_dispatch_published_total`, `pso_dispatch_consumed_total`, `pso_dispatch_failed_total`, `pso_dispatch_retried_total`, `pso_dispatch_dead_lettered_total`, `pso_dispatch_duplicates_total`, `pso_dispatch_untrusted_total`, and the gauges `pso_dispatch_consumer_lag`, `pso_dispatch_consumer_pending` and `pso_dispatch_dead_letter_depth` (sampled every `PSO_DISPATCH_BACKLOG_INTERVAL`; on RabbitMQ the lag is the ready messages of the group's queue, and AMQP does not report pending ones; on Kafka it is the end offsets minus the group's committed offsets). `pso dispatch:health` reads them.
 
-## What is not available yet
+## 7. Traces
 
-- **Spans.** The trace context travels in the envelope (`PublishOptions::traceparent`), but the Rust runtime does not export producer and consumer spans.
+Dispatch creates the spans of every runtime ([Observability](/operations/observability/observability)), exported with the service's other spans when `OTEL_EXPORTER_OTLP_ENDPOINT` is set ([Configuration](/backends/rust/configuration#traces-and-log-export)):
+
+| Span | When | Parent |
+|---|---|---|
+| `<channel> publish` (PRODUCER) | `publish` | `PublishOptions::traceparent` (the request's with `pso::publish_options(&req)`, the attempt's with `event.publish_options()`), else a new trace |
+| `<channel> process` (CONSUMER, one per attempt) | a consumer runs | the envelope's `trace` (a new trace when the message has none) |
+
+The envelope carries the producer span's `traceparent` and `tracestate`, so a consumer in any runtime continues the trace. Attributes: `messaging.system` (`pso-dispatch`), `messaging.operation.type`, `messaging.destination.name`, `messaging.consumer.group.name`, `messaging.message.id`, `pso.event.type`, `pso.dispatch.attempt`, and `pso.dispatch.outcome`: `ack`, `retry`, `dead_letter`, `dropped` (dead letters off) or `requeued` (the message stays with the broker). A failed publication or attempt is an error span whose `error.type` is the error code or the handler's failure name, never a message. Payloads and metadata never become span data.
+
+The outbox stores the envelope with the trace of the request that stored it, and the relay sends the stored bytes unchanged, so there is no relay span: the consumer's span is a child of the request's. `event.traceparent` is the attempt's span; a call to another service from a handler passes it on with `Caller::traced(&event.envelope.correlation_id, &event.traceparent, event.trace_state.as_deref())`.
+
+## Common mistakes
+
+- **Publishing from a route with `PublishOptions::default()`.** The event works, but it starts a new trace and carries a new correlation id, so the consumers' spans and logs no longer meet the request's. Pass `pso::publish_options(&req)` (or `event.publish_options()` in a consumer).
+- **Deciding on `event.envelope.source`.** It is what the publisher claims; only `event.verified_source` was checked against a signature.
+- **A handler that is not idempotent.** Delivery is at least once: a crash after the handler and before the acknowledgement delivers the event again, and the claim on its id expires with its retention window.
+- **Compressing Kafka producers on a channel a Rust service consumes.** The compressed batch is refused and its partition waits; producers of the channel must not compress.

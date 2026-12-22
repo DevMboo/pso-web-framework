@@ -8,6 +8,7 @@
 //! | [`tokens`] | service credentials: client credentials and token exchange, cached and shared |
 //! | [`error`] | [`UpstreamError`], a kind of the shared problem catalog |
 //! | [`wire`] | HTTP/1.1 requests written and answers read without I/O (strict, bounded) |
+//! | [`sender`] | one-way `POST`s to a configured URL, for PSO's own exporters (OTLP) |
 //!
 //! TLS (and mutual TLS) is rustls with the `ring` provider, as for the server; the rest (HTTP/1.1, pooling, retries, OAuth) is PSO's
 //! own code.
@@ -16,6 +17,7 @@ pub mod client;
 mod connect;
 pub mod error;
 pub mod resilience;
+pub mod sender;
 pub mod tokens;
 mod transport;
 pub mod wire;
@@ -23,4 +25,5 @@ pub mod wire;
 pub use client::{Call, Caller, MAX_RESPONSE_BYTES, Response, ServiceClient, path_segment};
 pub use error::{UpstreamError, UpstreamKind};
 pub use resilience::{CircuitSnapshot, CircuitState};
+pub use sender::{SendFailure, Sender};
 pub use tokens::{ServiceTokens, TokenFailure};

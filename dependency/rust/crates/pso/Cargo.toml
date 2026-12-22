@@ -17,6 +17,7 @@ pso-security = { path = "../pso-security" }
 pso-data = { path = "../pso-data" }
 pso-dispatch = { path = "../pso-dispatch" }
 pso-client = { path = "../pso-client" }
+pso-otel = { path = "../pso-otel" }
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [lints]

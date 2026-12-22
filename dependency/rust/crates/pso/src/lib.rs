@@ -18,8 +18,10 @@
 //!
 //! [`Service::run`] reads the PSO environment (`PSO_*`), opens the PostgreSQL pool and applies the migrations, sets up bearer token
 //! validation, prepares the client of the services it calls (`PSO_UPSTREAM_<NAME>`, [`Context::services`]), starts PSO Dispatch when `PSO_DISPATCH_ENABLED=true` (the events of `dispatch/*.events.json`, the consumers the service
-//! registered and, with `PSO_DISPATCH_OUTBOX_ENABLED=true`, the outbox relay), and serves until Ctrl+C or SIGTERM. A configuration or start-up problem ends the process with a clear message and exit
-//! code 1, before any request is accepted.
+//! registered and, with `PSO_DISPATCH_OUTBOX_ENABLED=true`, the outbox relay), exports spans (and, opt-in, log lines) over OTLP when
+//! `OTEL_EXPORTER_OTLP_ENDPOINT` is set ([`pso_otel`]), and serves until Ctrl+C or SIGTERM; at shutdown the spans still queued are
+//! sent within 5 seconds. A configuration or start-up problem ends the process with a clear message and exit code 1, before any
+//! request is accepted.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -33,6 +35,7 @@ pub use pso_dispatch as dispatch;
 pub use pso_http as http;
 pub use pso_json as json;
 pub use pso_macros::{Json, routes};
+pub use pso_otel as otel;
 pub use pso_security as security;
 
 pub use pso_client::{Caller, ServiceClient, UpstreamError, UpstreamKind};
@@ -47,6 +50,7 @@ use pso_dispatch::outbox::{OutboxRelay, RelaySettings};
 use pso_http::access::{Authenticator, BoxFuture};
 use pso_http::app::{App, MetricsSource, ReadinessCheck};
 use pso_http::server::ServerOptions;
+use pso_otel::Telemetry;
 
 /// What the service's own code receives at start: the settings, the database pool, the logger, the service client and Dispatch.
 #[derive(Clone)]
@@ -189,6 +193,9 @@ impl Service {
             None => Arc::new(Settings::from_env(Some(&self.name)).map_err(|e| StartError(e.to_string()))?),
         };
         let logger = self.logger.unwrap_or_else(|| Arc::new(Logger::stdout(&settings.service, settings.log_level, settings.log_format)));
+        let telemetry = Telemetry::start(&settings.telemetry, &logger)
+            .map_err(|e| StartError(format!("the OTLP export settings cannot be used: {e}")))?;
+        let tracer = telemetry.tracer();
         let db = Pool::from_settings(&settings).map_err(|e| StartError(format!("the database settings cannot be used: {e}")))?;
         if let Some(dir) = &self.migrations {
             let migrations = pso_data::migrate::load_dir(dir).map_err(|e| StartError(e.to_string()))?;
@@ -213,15 +220,19 @@ impl Service {
         } else {
             None
         };
+        if let Some(d) = &dispatch {
+            d.set_tracer(tracer.clone());
+        }
         let services = ServiceClient::new(&settings, Arc::clone(&logger))
-            .map_err(|e| StartError(format!("the settings of the services this one calls cannot be used: {e}")))?;
+            .map_err(|e| StartError(format!("the settings of the services this one calls cannot be used: {e}")))?
+            .with_tracer(tracer.clone());
         let context =
             Context { settings: Arc::clone(&settings), db: db.clone(), logger: Arc::clone(&logger), services, dispatch: dispatch.clone() };
         if let (Some(d), Some(register)) = (&dispatch, self.consumers) {
             register(d, &context).map_err(|e| StartError(format!("a Dispatch consumer cannot be registered: {e}")))?;
         }
         let (state, routes) = build(context);
-        let mut app = App::builder(Arc::new(state), settings).routes(routes).authenticator(authenticator).logger(logger);
+        let mut app = App::builder(Arc::new(state), settings).routes(routes).authenticator(authenticator).logger(logger).tracer(tracer);
         let mut relay = None;
         if let Some(d) = &dispatch {
             app = app.check("dispatch", Arc::new(DispatchCheck(d.clone()))).metrics_source(Arc::new(DispatchSeries(d.clone())));
@@ -233,7 +244,7 @@ impl Service {
             .check("database", Arc::new(db))
             .build()
             .map_err(|problems| StartError(format!("the routes are not valid:\n  - {}", problems.join("\n  - "))))?;
-        Ok(Assembled { app, dispatch, relay })
+        Ok(Assembled { app, dispatch, relay, telemetry })
     }
 
     /// Starts the service and serves until Ctrl+C or SIGTERM; returns the exit code of the process.
@@ -247,7 +258,7 @@ impl Service {
             Err(e) => return fail(&format!("the async runtime cannot start: {e}")),
         };
         runtime.block_on(async move {
-            let Assembled { app, dispatch, relay } = match self.assemble(build).await {
+            let Assembled { app, dispatch, relay, telemetry } = match self.assemble(build).await {
                 Ok(assembled) => assembled,
                 Err(e) => return fail(&e.0),
             };
@@ -266,12 +277,19 @@ impl Service {
             if let Some(d) = &dispatch {
                 d.stop().await;
             }
+            telemetry.shutdown().await;
             match served {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => fail(&e),
             }
         })
     }
+}
+
+/// The options of an event published while handling `request`: its correlation id, and its span as the parent of the producer span,
+/// so the consumers' spans join the request's trace. Change the other fields as needed (`..pso::publish_options(&req)`).
+pub fn publish_options(request: &Request) -> PublishOptions {
+    PublishOptions::traced(request.correlation_id(), request.traceparent(), request.trace_state())
 }
 
 /// How a service registers its Dispatch consumers.
@@ -282,6 +300,7 @@ struct Assembled<S> {
     app: App<S>,
     dispatch: Option<Dispatch>,
     relay: Option<OutboxRelay>,
+    telemetry: Telemetry,
 }
 
 /// The process environment with the mounted secret files (`PSO_SECRET_FILES`), as the settings read it.

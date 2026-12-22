@@ -7,6 +7,14 @@
 //!   or handed to the broker's delay topology), and finally `<channel>.dlq` with the headers `x-pso-reason`, `x-pso-attempts`,
 //!   `x-pso-group`, `x-pso-original-channel` and `x-pso-dead-letter-id`. A message is acknowledged only after it was handled or
 //!   dead-lettered: delivery is at least once, and handling is once per event id within the retention window.
+//! - Spans ([`Dispatch::set_tracer`]): `<channel> publish` (PRODUCER, a child of `PublishOptions::traceparent`; the envelope's `trace`
+//!   is this span, so a consumer in any runtime continues it) and `<channel> process` (CONSUMER, one per attempt, a child of the
+//!   envelope's `trace`, current while the handlers run: [`ConsumeContext::traceparent`]). Attributes: `messaging.system`
+//!   (`pso-dispatch`), `messaging.operation.type`, `messaging.destination.name`, `messaging.consumer.group.name`,
+//!   `messaging.message.id`, `pso.event.type`, `pso.dispatch.attempt` and `pso.dispatch.outcome` (`ack`, `retry`, `dead_letter`,
+//!   `dropped`, `requeued`). A failure is an error span with `error.type` (an error code or the handler's failure name, never a
+//!   message); payloads and metadata never become span data. Events stored in the outbox keep the trace of the request that stored
+//!   them, and the relay sends the stored bytes unchanged (no relay span).
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
@@ -17,6 +25,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use pso_core::log::Logger;
+use pso_core::trace::{Span, SpanKind, Tracer};
 use pso_core::{Timestamp, Uuid};
 use pso_json::Value;
 use tokio::task::JoinHandle;
@@ -81,6 +90,23 @@ pub struct ConsumeContext {
     pub group: String,
     /// The publishing service, ONLY when its signature verified: never use `envelope.source` for an authorization decision.
     pub verified_source: Option<String>,
+    /// The `traceparent` of this attempt's consumer span: what a call or a publication made by the handler carries.
+    pub traceparent: String,
+    /// The `tracestate` of the trace.
+    pub trace_state: Option<String>,
+}
+
+impl ConsumeContext {
+    /// The options of an event the handler publishes: the same correlation id, caused by this event, a child of this attempt's span.
+    pub fn publish_options(&self) -> PublishOptions {
+        PublishOptions {
+            correlation_id: Some(self.envelope.correlation_id.clone()),
+            causation_id: Some(self.envelope.id.clone()),
+            traceparent: Some(self.traceparent.clone()),
+            trace_state: self.trace_state.clone(),
+            ..PublishOptions::default()
+        }
+    }
 }
 
 /// What a handler returns.
@@ -120,10 +146,26 @@ pub struct PublishOptions {
     pub key: Option<String>,
     /// The event id (default: a random UUID).
     pub id: Option<String>,
-    /// The `traceparent` of the current span.
+    /// The `traceparent` of the current span (the request's, or the consumer's): the producer span is its child.
     pub traceparent: Option<String>,
+    /// The `tracestate` that goes with it.
+    pub trace_state: Option<String>,
     /// The publish deadline.
     pub timeout: Option<Duration>,
+}
+
+impl PublishOptions {
+    /// The options of an event published while handling something traced (a request: `pso::publish_options(&req)`): its
+    /// correlation id, and its span as the parent of the producer span (empty values are left out).
+    pub fn traced(correlation_id: &str, traceparent: &str, trace_state: Option<&str>) -> PublishOptions {
+        let some = |s: &str| (!s.is_empty()).then(|| s.to_owned());
+        PublishOptions {
+            correlation_id: some(correlation_id),
+            traceparent: some(traceparent),
+            trace_state: trace_state.map(str::to_owned),
+            ..PublishOptions::default()
+        }
+    }
 }
 
 /// A validated event, ready to send or to store in the outbox (these bytes are what is sent).
@@ -226,6 +268,7 @@ struct Inner {
     metrics: DispatchMetrics,
     backlog: Mutex<Option<BacklogSnapshot>>,
     backlog_task: Mutex<Option<JoinHandle<()>>>,
+    tracer: std::sync::OnceLock<Tracer>,
 }
 
 /// The Dispatch runtime of a service. Cheap to clone: every clone is the same runtime.
@@ -246,6 +289,22 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 fn text(s: &str) -> Value {
     Value::from(s)
+}
+
+/// A delivery whose event id this consumer holds.
+struct Job {
+    delivery: Delivery,
+    envelope: Arc<Envelope>,
+    key: String,
+    held: Held,
+    verified: Option<String>,
+}
+
+/// One attempt in delayed retry mode: its number, the most attempts, and how the handlers ended.
+struct Attempt {
+    number: u32,
+    max: u32,
+    outcome: Result<(), String>,
 }
 
 /// A claim on an event id, renewed in the background while the handler runs.
@@ -291,6 +350,7 @@ impl Dispatch {
                 metrics: DispatchMetrics::default(),
                 backlog: Mutex::new(None),
                 backlog_task: Mutex::new(None),
+                tracer: std::sync::OnceLock::new(),
             }),
         }
     }
@@ -328,6 +388,17 @@ impl Dispatch {
             IdempotencyStore::Memory => Idempotency::memory(),
         };
         Ok(Dispatch::new(source, settings, transport, registry, idempotency, logger))
+    }
+
+    /// Makes the producer and consumer spans with `tracer` (once, before [`Dispatch::start`]; without it spans propagate but are
+    /// not recorded).
+    pub fn set_tracer(&self, tracer: Tracer) {
+        let _ = self.inner.tracer.set(tracer);
+    }
+
+    fn span(&self, name: String, kind: SpanKind, parent: Option<&str>, trace_state: Option<&str>) -> Span {
+        let off = Tracer::off();
+        self.inner.tracer.get().unwrap_or(&off).start(name, kind, parent, trace_state)
     }
 
     /// The service's logger.
@@ -505,7 +576,7 @@ impl Dispatch {
             envelope.id.clone_from(id);
         }
         envelope.causation_id.clone_from(&options.causation_id);
-        envelope.trace = options.traceparent.as_ref().map(|t| Trace { traceparent: t.clone(), tracestate: None });
+        envelope.trace = options.traceparent.as_ref().map(|t| Trace { traceparent: t.clone(), tracestate: options.trace_state.clone() });
         let body = envelope.to_bytes()?;
         if body.len() > self.inner.settings.max_message_bytes {
             return Err(DispatchError::new(
@@ -530,8 +601,46 @@ impl Dispatch {
     /// # Errors
     /// The errors of [`Dispatch::prepare`], `PSO_DISPATCH_TIMEOUT` and `PSO_DISPATCH_PUBLISH_FAILED`.
     pub async fn publish(&self, event: &str, payload: Value, options: PublishOptions) -> Result<PublishResult, DispatchError> {
-        let prepared = self.prepare(event, payload, &options)?;
-        self.send(&prepared.channel, &prepared.body, prepared.key.as_deref(), &prepared.envelope.id, options.timeout).await
+        let channel = self.inner.registry.get(event).map_or("unknown", |d| d.channel.as_str());
+        let mut span =
+            self.span(format!("{channel} publish"), SpanKind::Producer, options.traceparent.as_deref(), options.trace_state.as_deref());
+        span.set("messaging.system", "pso-dispatch");
+        span.set("messaging.operation.type", "publish");
+        span.set("messaging.destination.name", channel);
+        span.set("pso.event.type", event);
+        // the envelope carries the producer span: a consumer's span is its child
+        let options =
+            PublishOptions { traceparent: Some(span.traceparent()), trace_state: span.trace_state().map(str::to_owned), ..options };
+        let result = match self.prepare(event, payload, &options) {
+            Ok(prepared) => {
+                span.set("messaging.message.id", prepared.envelope.id.as_str());
+                self.send(&prepared.channel, &prepared.body, prepared.key.as_deref(), &prepared.envelope.id, options.timeout).await
+            }
+            Err(e) => Err(e),
+        };
+        if let Err(e) = &result {
+            span.fail(e.code);
+        }
+        result
+    }
+
+    /// The span of one attempt to handle `envelope`, a child of the envelope's trace.
+    fn consumer_span(&self, envelope: &Envelope, channel: &str, group: &str, attempt: u32) -> Span {
+        let trace = envelope.trace.as_ref();
+        let mut span = self.span(
+            format!("{channel} process"),
+            SpanKind::Consumer,
+            trace.map(|t| t.traceparent.as_str()),
+            trace.and_then(|t| t.tracestate.as_deref()),
+        );
+        span.set("messaging.system", "pso-dispatch");
+        span.set("messaging.operation.type", "process");
+        span.set("messaging.destination.name", channel);
+        span.set("messaging.consumer.group.name", group);
+        span.set("messaging.message.id", envelope.id.as_str());
+        span.set("pso.event.type", envelope.event_type.as_str());
+        span.set("pso.dispatch.attempt", attempt);
+        span
     }
 
     /// Sends stored canonical bytes (the outbox relay): signed now, over the exact bytes sent.
@@ -567,7 +676,10 @@ impl Dispatch {
             Ok(e) => Arc::new(e),
             Err(e) => {
                 bump(&m.poison);
-                return self.dead_letter(delivery, group, 0, e.code).await;
+                {
+                    self.dead_letter(delivery, group, 0, e.code).await;
+                    return;
+                }
             }
         };
         let mine: Vec<&Arc<Registration>> = handlers.iter().filter(|h| h.event == envelope.event_type).collect();
@@ -578,18 +690,27 @@ impl Dispatch {
         };
         if envelope.version != decl.version && !decl.accepts.contains(&envelope.version) {
             bump(&m.poison);
-            return self.dead_letter(delivery, group, 0, "PSO_DISPATCH_UNSUPPORTED_VERSION").await;
+            {
+                self.dead_letter(delivery, group, 0, "PSO_DISPATCH_UNSUPPORTED_VERSION").await;
+                return;
+            }
         }
         if envelope.version == decl.version
             && let Some(schema) = &decl.schema
             && !schema.validate(&envelope.payload).is_empty()
         {
             bump(&m.poison);
-            return self.dead_letter(delivery, group, 0, "PSO_DISPATCH_SCHEMA").await;
+            {
+                self.dead_letter(delivery, group, 0, "PSO_DISPATCH_SCHEMA").await;
+                return;
+            }
         }
         let verified = match self.check_publisher(&delivery, decl, &envelope, &mine) {
             Ok(verified) => verified,
-            Err(reason) => return self.dead_letter(delivery, group, 0, &reason).await,
+            Err(reason) => {
+                self.dead_letter(delivery, group, 0, &reason).await;
+                return;
+            }
         };
         let key = format!("{group}:{}", envelope.id);
         let held = match self.acquire(&key).await {
@@ -615,48 +736,73 @@ impl Dispatch {
                 return;
             }
         };
+        let job = Job { delivery, envelope, key, held, verified };
+        self.attempts(job, group, &mine).await;
+    }
+
+    /// The attempts of a claimed delivery: in process with back-off, or one attempt handed to the broker's delay topology.
+    async fn attempts(&self, job: Job, group: &str, mine: &[&Arc<Registration>]) {
+        let Job { delivery, envelope, key, held, verified } = job;
+        let m = &self.inner.metrics;
         let policy = &self.inner.settings.retry;
         let max_attempts = if policy.enabled { policy.max_attempts.max(1) } else { 1 };
         let first = attempt_of(&delivery.headers, group, max_attempts);
-        let context = |attempt| ConsumeContext {
+        let context = |attempt, span: &Span| ConsumeContext {
             envelope: Arc::clone(&envelope),
             attempt,
             group: group.to_owned(),
             verified_source: verified.clone(),
+            traceparent: span.traceparent(),
+            trace_state: span.trace_state().map(str::to_owned),
         };
+        let channel = delivery.channel.clone();
         if policy.delayed() {
-            let outcome = self.run_handlers(&mine, &envelope, context(first)).await;
-            self.after_delayed_attempt(delivery, group, &envelope, &key, held, first, max_attempts, policy, outcome).await;
+            let mut span = self.consumer_span(&envelope, &channel, group, first);
+            let outcome = self.run_handlers(mine, &envelope, context(first, &span)).await;
+            let attempt = Attempt { number: first, max: max_attempts, outcome };
+            self.after_delayed_attempt(delivery, group, &envelope, &key, held, attempt, policy, &mut span).await;
             return;
         }
         let mut attempt = first - 1;
         let mut delay = policy.initial_delay_ms;
         let mut last = String::from("error");
+        let mut last_span = None;
         while attempt < max_attempts && self.inner.state.load(Ordering::SeqCst) != STOPPED {
             attempt += 1;
-            match self.run_handlers(&mine, &envelope, context(attempt)).await {
+            let mut span = self.consumer_span(&envelope, &channel, group, attempt);
+            match self.run_handlers(mine, &envelope, context(attempt, &span)).await {
                 Ok(()) => {
                     bump(&m.consumed);
                     self.finish(&held, &key, &envelope).await;
                     let _ = self.inner.transport.ack(&delivery).await;
+                    span.set("pso.dispatch.outcome", "ack");
                     return;
                 }
                 Err(kind) => {
+                    span.fail(&kind);
                     last = kind;
                     if attempt < max_attempts {
+                        span.set("pso.dispatch.outcome", "retry");
+                        drop(span);
                         bump(&m.retried);
                         tokio::time::sleep(Duration::from_millis(delay)).await;
                         delay = next_delay(delay, policy);
+                    } else {
+                        last_span = Some(span);
                     }
                 }
             }
         }
         self.give_back(&held, &key).await;
-        if self.inner.state.load(Ordering::SeqCst) == STOPPED && attempt < max_attempts {
+        let outcome = if self.inner.state.load(Ordering::SeqCst) == STOPPED && attempt < max_attempts {
             Transport::nack(delivery);
-            return;
+            "requeued"
+        } else {
+            self.dead_letter(delivery, group, attempt, &format!("handler-failed:{last}")).await
+        };
+        if let Some(span) = &mut last_span {
+            span.set("pso.dispatch.outcome", outcome);
         }
-        self.dead_letter(delivery, group, attempt, &format!("handler-failed:{last}")).await;
     }
 
     /// Ownership before authenticity: a message whose envelope names a service that does not publish this event type is refused
@@ -747,24 +893,27 @@ impl Dispatch {
         envelope: &Envelope,
         key: &str,
         held: Held,
-        attempt: u32,
-        max_attempts: u32,
+        attempt: Attempt,
         policy: &RetryPolicy,
-        outcome: Result<(), String>,
+        span: &mut Span,
     ) {
+        let Attempt { number: attempt, max: max_attempts, outcome } = attempt;
         let last = match outcome {
             Ok(()) => {
                 bump(&self.inner.metrics.consumed);
                 self.finish(&held, key, envelope).await;
                 let _ = self.inner.transport.ack(&delivery).await;
+                span.set("pso.dispatch.outcome", "ack");
                 return;
             }
             Err(kind) => kind,
         };
+        span.fail(&last);
         self.give_back(&held, key).await;
         if attempt < max_attempts && policy.enabled {
             if self.inner.state.load(Ordering::SeqCst) == STOPPED {
                 Transport::nack(delivery);
+                span.set("pso.dispatch.outcome", "requeued");
                 return;
             }
             bump(&self.inner.metrics.retried);
@@ -779,10 +928,14 @@ impl Dispatch {
                     &[("event", text(&envelope.event_type)), ("id", text(&envelope.id)), ("error", text(e.code))],
                 );
                 Transport::nack(delivery);
+                span.set("pso.dispatch.outcome", "requeued");
+            } else {
+                span.set("pso.dispatch.outcome", "retry");
             }
             return;
         }
-        self.dead_letter(delivery, group, attempt, &format!("handler-failed:{last}")).await;
+        let outcome = self.dead_letter(delivery, group, attempt, &format!("handler-failed:{last}")).await;
+        span.set("pso.dispatch.outcome", outcome);
     }
 
     async fn acquire(&self, key: &str) -> Result<Acquired, DispatchError> {
@@ -855,7 +1008,9 @@ impl Dispatch {
         let _ = self.inner.idempotency.release(key, &held.owner).await;
     }
 
-    async fn dead_letter(&self, delivery: Delivery, group: &str, attempts: u32, reason: &str) {
+    /// Dead-letters (or drops) a delivery; returns the outcome for the span: `dead_letter`, `dropped` or `requeued` (the dead-letter
+    /// write failed: the message stays with the broker).
+    async fn dead_letter(&self, delivery: Delivery, group: &str, attempts: u32, reason: &str) -> &'static str {
         if !self.inner.settings.dead_letter {
             bump(&self.inner.metrics.dropped);
             self.inner.logger.error(
@@ -864,7 +1019,7 @@ impl Dispatch {
                 &[("channel", text(&delivery.channel)), ("reason", text(reason))],
             );
             let _ = self.inner.transport.ack(&delivery).await;
-            return;
+            return "dropped";
         }
         let id = Uuid::new_v4().map_or_else(|_| String::new(), |u| u.to_string());
         let mut headers = Headers::new();
@@ -883,6 +1038,7 @@ impl Dispatch {
             Ok(_) => {
                 bump(&self.inner.metrics.dead_lettered);
                 let _ = self.inner.transport.ack(&delivery).await;
+                "dead_letter"
             }
             Err(e) => {
                 self.inner.logger.error(
@@ -891,6 +1047,7 @@ impl Dispatch {
                     &[("channel", text(&delivery.channel)), ("error", text(e.code))],
                 );
                 Transport::nack(delivery);
+                "requeued"
             }
         }
     }

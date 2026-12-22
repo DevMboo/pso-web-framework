@@ -6,9 +6,13 @@
 //!
 //! - Only declared services are called; the path is relative to the service (it starts with `/`, it is sent after `_PREFIX`); a
 //!   redirect is an answer like any other (not followed).
-//! - The request carries `Accept: application/json`, the correlation id and the `traceparent` of the request being handled
-//!   ([`Call::caller`]), and a bearer token only when one is given ([`Call::bearer`]) or the service's credentials
-//!   (`_AUTH`, [`crate::tokens`]) supply it.
+//! - The request carries `Accept: application/json`, the correlation id of the request being handled ([`Call::caller`]), the
+//!   `traceparent` of the call's own client span (a child of the request's span; the retries of one call share it) with the caller's
+//!   `tracestate`, and a bearer token only when one is given ([`Call::bearer`]) or the service's credentials (`_AUTH`,
+//!   [`crate::tokens`]) supply it.
+//! - The client span is named after the method, with `http.request.method`, `server.address` (the service name), `url.path` (no
+//!   query) and `http.response.status_code`; a call that ends in an [`UpstreamError`] is an error span with `error.type` set to its
+//!   kind. It is recorded only when the service exports traces ([`ServiceClient::with_tracer`]).
 //! - An answer of `400` or more is an [`UpstreamError`] of its kind; an answer larger than 2 MiB is `upstream_response_too_large`.
 //!   Connecting has 2 s and every read 5 s; retries ([`crate::resilience`]) stay within attempts × 7 s.
 //! - Connections are kept for later calls (at most 8 per service, 15 s); a call that may not be retried only reuses one that has been
@@ -22,6 +26,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use pso_core::config::{Settings, UpstreamAuth, UpstreamSettings};
 use pso_core::log::Logger;
+use pso_core::trace::{SpanKind, Tracer};
 use pso_http::Request;
 use pso_json::{FromJson, Limits, Number, ToJson, Value};
 
@@ -40,8 +45,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a connection may have been idle to carry a call that is not retried.
 const FRESH_IDLE: Duration = Duration::from_secs(2);
-/// Headers the client writes itself: setting them would change how the request is framed.
-const RESERVED_HEADERS: [&str; 7] = ["host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer"];
+/// Headers the client writes itself: setting them would change how the request is framed or break the trace.
+const RESERVED_HEADERS: [&str; 9] =
+    ["host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "traceparent", "tracestate"];
 const LOGGER: &str = "pso.client";
 
 /// An answer of the service (below `400`).
@@ -109,6 +115,7 @@ struct Inner {
 #[derive(Clone)]
 pub struct ServiceClient {
     inner: Arc<Inner>,
+    tracer: Tracer,
 }
 
 impl std::fmt::Debug for ServiceClient {
@@ -180,7 +187,13 @@ impl ServiceClient {
             upstreams.insert(name.clone(), Upstream { settings: u.clone(), endpoint, breaker, retries: AtomicU64::new(0) });
         }
         let inner = Inner { upstreams, tokens, logger, correlation_header: settings.correlation_header.clone() };
-        Ok(ServiceClient { inner: Arc::new(inner) })
+        Ok(ServiceClient { inner: Arc::new(inner), tracer: Tracer::off() })
+    }
+
+    /// The same client, its calls' spans made by `tracer`.
+    #[must_use]
+    pub fn with_tracer(self, tracer: Tracer) -> ServiceClient {
+        ServiceClient { tracer, ..self }
     }
 
     /// The names of the declared services.
@@ -200,6 +213,7 @@ impl ServiceClient {
             body: None,
             correlation_id: None,
             traceparent: None,
+            trace_state: None,
             bearer: None,
         }
     }
@@ -255,21 +269,35 @@ impl ServiceClient {
     }
 }
 
-/// Who a call is made for: the request being handled (its correlation id and trace travel with the call) and, for a service that
-/// expects it, the token to send. The typed clients of `pso make:client` take one.
+/// Who a call is made for: the request or event being handled (its correlation id and trace travel with the call) and, for a
+/// service that expects it, the token to send. The typed clients of `pso make:client` take one.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Caller<'a> {
-    request: Option<&'a Request>,
+    correlation_id: Option<&'a str>,
+    traceparent: Option<&'a str>,
+    trace_state: Option<&'a str>,
     bearer: Option<&'a str>,
 }
 
 impl<'a> Caller<'a> {
-    /// A call made while handling `request`.
+    /// A call made while handling `request`: its span is a child of the request's.
     pub fn request(request: &'a Request) -> Caller<'a> {
-        Caller { request: Some(request), bearer: None }
+        let some = |s: &'a str| (!s.is_empty()).then_some(s);
+        Caller {
+            correlation_id: some(request.correlation_id()),
+            traceparent: some(request.traceparent()),
+            trace_state: request.trace_state(),
+            bearer: None,
+        }
     }
 
-    /// A call made outside a request (a consumer, a scheduled task): a new trace starts at the other service.
+    /// A call made while handling something else that carries a trace (a Dispatch consumer: `ConsumeContext` gives these values).
+    pub fn traced(correlation_id: &'a str, traceparent: &'a str, trace_state: Option<&'a str>) -> Caller<'a> {
+        let some = |s: &'a str| (!s.is_empty()).then_some(s);
+        Caller { correlation_id: some(correlation_id), traceparent: some(traceparent), trace_state, bearer: None }
+    }
+
+    /// A call made outside a request (a scheduled task): its span starts a new trace.
     pub fn background() -> Caller<'a> {
         Caller::default()
     }
@@ -299,6 +327,7 @@ pub struct Call<'a> {
     body: Option<(Vec<u8>, String)>,
     correlation_id: Option<String>,
     traceparent: Option<String>,
+    trace_state: Option<String>,
     bearer: Option<String>,
 }
 
@@ -325,25 +354,22 @@ fn valid_header_value(value: &str) -> bool {
 
 impl Call<'_> {
     /// Carries the correlation id and the trace of the request being handled.
-    pub fn caller(mut self, request: &Request) -> Self {
-        if !request.correlation_id().is_empty() {
-            self.correlation_id = Some(request.correlation_id().to_owned());
-        }
-        if !request.traceparent().is_empty() {
-            self.traceparent = Some(request.traceparent().to_owned());
-        }
-        self
+    pub fn caller(self, request: &Request) -> Self {
+        self.with(Caller::request(request))
     }
 
-    /// Carries what [`Caller`] holds: the request's context and the token.
-    pub fn with(self, caller: Caller<'_>) -> Self {
-        let call = match caller.request {
-            Some(request) => self.caller(request),
-            None => self,
-        };
+    /// Carries what [`Caller`] holds: the correlation id, the trace and the token.
+    pub fn with(mut self, caller: Caller<'_>) -> Self {
+        if let Some(id) = caller.correlation_id {
+            self.correlation_id = Some(id.to_owned());
+        }
+        if let Some(tp) = caller.traceparent {
+            self.traceparent = Some(tp.to_owned());
+            self.trace_state = caller.trace_state.map(str::to_owned);
+        }
         match caller.bearer {
-            Some(token) => call.bearer(token),
-            None => call,
+            Some(token) => self.bearer(token),
+            None => self,
         }
     }
 
@@ -418,8 +444,23 @@ impl Call<'_> {
             return Err(self.policy("the bearer token is not valid"));
         }
         let bearer = self.bearer_for(up).await?;
-        let request = self.encode(up, bearer.as_deref());
-        self.run(up, &request).await
+        let mut span =
+            self.client.tracer.start(self.method.as_str(), SpanKind::Client, self.traceparent.as_deref(), self.trace_state.as_deref());
+        span.set("http.request.method", self.method.as_str());
+        span.set("server.address", self.service.as_str());
+        span.set("url.path", self.path.split('?').next().unwrap_or_default());
+        let request = self.encode(up, bearer.as_deref(), &span.traceparent(), span.trace_state());
+        let result = self.run(up, &request).await;
+        match &result {
+            Ok(response) => span.set("http.response.status_code", response.status()),
+            Err(e) => {
+                if let Some(status) = e.status {
+                    span.set("http.response.status_code", status);
+                }
+                span.fail(e.kind.code());
+            }
+        }
+        result
     }
 
     /// The token the call carries: the given one or, with `_AUTH`, the service token.
@@ -460,7 +501,7 @@ impl Call<'_> {
         }
     }
 
-    fn encode(&self, up: &Upstream, bearer: Option<&str>) -> Vec<u8> {
+    fn encode(&self, up: &Upstream, bearer: Option<&str>, traceparent: &str, trace_state: Option<&str>) -> Vec<u8> {
         let mut target = format!("{}{}", up.settings.prefix, self.path);
         for (i, (name, value)) in self.query.iter().enumerate() {
             let sep = if i == 0 && !self.path.contains('?') { '?' } else { '&' };
@@ -473,8 +514,9 @@ impl Call<'_> {
         if let Some(id) = &self.correlation_id {
             headers.push((self.client.inner.correlation_header.clone(), id.clone()));
         }
-        if let Some(tp) = &self.traceparent {
-            headers.push(("traceparent".to_owned(), tp.clone()));
+        headers.push(("traceparent".to_owned(), traceparent.to_owned()));
+        if let Some(state) = trace_state {
+            headers.push(("tracestate".to_owned(), state.to_owned()));
         }
         if let Some(token) = bearer {
             headers.push(("Authorization".to_owned(), format!("Bearer {token}")));

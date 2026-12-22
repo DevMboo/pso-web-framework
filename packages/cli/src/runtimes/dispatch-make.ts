@@ -59,7 +59,9 @@ pub fn register(dispatch: &Dispatch, context: &Context) -> Result<(), DispatchEr
 }
 
 /// Handles one event: the payload was validated against its declared schema. \`event.verified_source\` is the publisher only when
-/// its signature verified; never decide on \`event.envelope.source\`.
+/// its signature verified; never decide on \`event.envelope.source\`. An event published from here takes \`event.publish_options()\`
+/// and a call to another service \`Caller::traced(&event.envelope.correlation_id, &event.traceparent, event.trace_state.as_deref())\`,
+/// so both join this attempt's span.
 ///
 /// # Errors
 /// What makes the event worth retrying; return \`HandlerError::new("kind")\` with a short reason (never the payload).

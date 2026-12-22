@@ -349,3 +349,105 @@ fn settings_follow_the_shared_rules() {
         assert!(problems.iter().any(|p| p.starts_with(expected)), "{brokers}: {problems:?}");
     }
 }
+
+#[tokio::test]
+async fn publish_and_each_attempt_are_spans_of_one_trace() {
+    use pso_core::trace::{AttributeValue, Queue, SpanData, SpanKind, Tracer};
+    fn attr<'a>(span: &'a SpanData, key: &str) -> Option<&'a AttributeValue> {
+        span.attributes.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+    }
+    let shared = Arc::new(MemoryTransport::new());
+    let d = runtime("orders", DispatchTrust::default(), &shared, registry(&[]));
+    let spans = Arc::new(Queue::new(32));
+    d.set_tracer(Tracer::recording(Arc::clone(&spans)));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&seen);
+    d.handle("orders.placed", HandlerOptions::default(), move |_, c| {
+        let sink = Arc::clone(&sink);
+        async move {
+            sink.lock().unwrap().push((c.traceparent.clone(), c.publish_options()));
+            if c.attempt < 3 { Err(HandlerError::new("out_of_stock")) } else { Ok(()) }
+        }
+    })
+    .unwrap();
+    d.start(true).await.unwrap();
+    let request = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+    let options = PublishOptions {
+        id: Some("evt-9".to_owned()),
+        correlation_id: Some("corr-1234".to_owned()),
+        traceparent: Some(request.to_owned()),
+        trace_state: Some("vendor=1".to_owned()),
+        ..PublishOptions::default()
+    };
+    d.publish("orders.placed", payload("o-9"), options).await.unwrap();
+    until("handled on the third attempt", || seen.lock().unwrap().len() == 3).await;
+    until("spans recorded", || spans.len() == 4).await;
+    d.stop().await;
+
+    let recorded = spans.drain(10);
+    let producer = &recorded[0];
+    assert_eq!((producer.name.as_str(), producer.kind), ("orders publish", SpanKind::Producer));
+    assert_eq!(producer.trace_id, "0af7651916cd43dd8448eb211c80319c");
+    assert_eq!(producer.parent_span_id.as_deref(), Some("b7ad6b7169203331"));
+    assert_eq!(attr(producer, "messaging.system"), Some(&AttributeValue::from("pso-dispatch")));
+    assert_eq!(attr(producer, "messaging.message.id"), Some(&AttributeValue::from("evt-9")));
+    let sent = pso_json::parse_bytes(&shared.published()[0].1, pso_json::Limits::default()).unwrap();
+    let trace = sent.get("trace").unwrap();
+    assert_eq!(
+        trace.get("traceparent").and_then(Value::as_str),
+        Some(format!("00-{}-{}-01", producer.trace_id, producer.span_id).as_str()),
+        "the envelope carries the producer span"
+    );
+    assert_eq!(trace.get("tracestate").and_then(Value::as_str), Some("vendor=1"));
+
+    let outcomes: Vec<(Option<&AttributeValue>, Option<&AttributeValue>, bool)> =
+        recorded[1..].iter().map(|s| (attr(s, "pso.dispatch.attempt"), attr(s, "pso.dispatch.outcome"), s.error)).collect();
+    assert_eq!(
+        outcomes,
+        [
+            (Some(&AttributeValue::Int(1)), Some(&AttributeValue::from("retry")), true),
+            (Some(&AttributeValue::Int(2)), Some(&AttributeValue::from("retry")), true),
+            (Some(&AttributeValue::Int(3)), Some(&AttributeValue::from("ack")), false),
+        ]
+    );
+    let seen = seen.lock().unwrap();
+    for (consumer, (traceparent, options)) in recorded[1..].iter().zip(seen.iter()) {
+        assert_eq!(consumer.name, "orders process");
+        assert_eq!(consumer.kind, SpanKind::Consumer);
+        assert_eq!(consumer.parent_span_id.as_deref(), Some(producer.span_id.as_str()), "a child of the producer span");
+        assert_eq!(consumer.trace_state.as_deref(), Some("vendor=1"));
+        assert_eq!(attr(consumer, "messaging.consumer.group.name"), Some(&AttributeValue::from("orders")));
+        assert_eq!(*traceparent, format!("00-{}-{}-01", consumer.trace_id, consumer.span_id), "the handler sees its attempt's span");
+        assert_eq!(options.causation_id.as_deref(), Some("evt-9"));
+        assert_eq!(options.correlation_id.as_deref(), Some("corr-1234"));
+        assert_eq!(options.traceparent.as_deref(), Some(traceparent.as_str()));
+    }
+    assert_eq!(attr(&recorded[1], "error.type"), Some(&AttributeValue::from("out_of_stock")));
+}
+
+#[tokio::test]
+async fn the_last_failed_attempt_records_the_dead_letter_and_a_refused_publish_is_an_error_span() {
+    use pso_core::trace::{AttributeValue, Queue, Tracer};
+    let shared = Arc::new(MemoryTransport::new());
+    let d = runtime("orders", DispatchTrust::default(), &shared, registry(&[]));
+    let spans = Arc::new(Queue::new(32));
+    d.set_tracer(Tracer::recording(Arc::clone(&spans)));
+    d.handle("orders.placed", HandlerOptions::default(), |_, _| async { Err(HandlerError::new("broken")) }).unwrap();
+    d.start(true).await.unwrap();
+    d.publish("orders.placed", payload("o-1"), PublishOptions::default()).await.unwrap();
+    until("dead-lettered", || d.metrics().dead_lettered == 1).await;
+    until("spans recorded", || spans.len() == 4).await;
+    let refused = d.publish("orders.placed", pso_json::object! { "nope" => 1_i64 }, PublishOptions::default()).await;
+    assert!(refused.is_err());
+    d.stop().await;
+    let recorded = spans.drain(10);
+    assert_eq!(
+        recorded[3].attributes.iter().find(|(k, _)| k == "pso.dispatch.outcome").map(|(_, v)| v),
+        Some(&AttributeValue::from("dead_letter"))
+    );
+    let failed = &recorded[4];
+    assert_eq!(failed.name, "orders publish");
+    assert!(failed.error);
+    assert!(failed.attributes.contains(&("error.type".to_owned(), AttributeValue::from("PSO_DISPATCH_SCHEMA"))));
+    assert_eq!(failed.parent_span_id, None, "no trace was passed: a new one starts");
+}
