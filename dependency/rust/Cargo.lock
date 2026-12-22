@@ -141,6 +141,7 @@ dependencies = [
  "pso-core",
  "pso-data",
  "pso-json",
+ "pso-kafka",
  "pso-redis",
  "ring",
  "tokio",
@@ -155,6 +156,7 @@ dependencies = [
  "pso-dispatch",
  "pso-http",
  "pso-json",
+ "pso-kafka",
  "pso-redis",
  "pso-security",
  "ring",
@@ -175,6 +177,14 @@ dependencies = [
 [[package]]
 name = "pso-json"
 version = "0.3.0"
+
+[[package]]
+name = "pso-kafka"
+version = "0.3.0"
+dependencies = [
+ "pso-http",
+ "tokio",
+]
 
 [[package]]
 name = "pso-macros"

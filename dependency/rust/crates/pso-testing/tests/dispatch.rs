@@ -100,7 +100,7 @@ async fn invalid_dispatch_settings_stop_the_start_with_every_problem() {
     env.insert("PSO_DISPATCH_ENABLED".to_owned(), "true".to_owned());
     env.insert("PSO_DISPATCH_PROVIDER".to_owned(), "kafka".to_owned());
     let problems = DispatchSettings::from_env(&env, "orders", false).unwrap_err();
-    assert!(problems.iter().any(|p| p.contains("PSO_DISPATCH_PROVIDER=kafka")), "{problems:?}");
+    assert!(problems.iter().any(|p| p.starts_with("PSO_DISPATCH_KAFKA_BROKERS")), "{problems:?}");
     // through the service, an event folder with a broken declaration stops the start
     let dir = events_dir("broken");
     std::fs::write(dir.join("orders.events.json"), r#"{"events": [{"name": "Not A Name"}]}"#).unwrap();

@@ -295,7 +295,7 @@ impl Dispatch {
         }
     }
 
-    /// The runtime `settings` describe: the Redis or `RabbitMQ` transport, the Redis idempotency store, or the in-process ones (`PSO_DISPATCH_PROVIDER=memory`).
+    /// The runtime `settings` describe: the Redis, `RabbitMQ` or Kafka transport, the Redis idempotency store, or the in-process ones (`PSO_DISPATCH_PROVIDER=memory`).
     /// Nothing connects yet: [`Dispatch::start`] does.
     ///
     /// # Errors
@@ -313,6 +313,13 @@ impl Dispatch {
                 &settings.rabbitmq_url,
                 settings.rabbitmq_ca_file.as_deref(),
                 source,
+            )?),
+            "kafka" => Transport::Kafka(crate::transport::kafka::KafkaTransport::new(
+                &settings.kafka.brokers,
+                settings.kafka.tls,
+                settings.kafka.ca_file.as_deref(),
+                source,
+                Arc::clone(&logger),
             )?),
             _ => Transport::Memory(Arc::new(crate::transport::memory::MemoryTransport::new())),
         };
@@ -907,7 +914,10 @@ impl Dispatch {
     /// Samples consumer lag and dead-letter depth in the background, unless it is off or the transport cannot tell.
     pub fn start_backlog(&self, targets: Vec<(String, String)>) {
         let interval = self.inner.settings.backlog_interval;
-        if interval.is_zero() || !matches!(self.inner.transport, Transport::Redis(_) | Transport::Rabbit(_)) || targets.is_empty() {
+        if interval.is_zero()
+            || !matches!(self.inner.transport, Transport::Redis(_) | Transport::Rabbit(_) | Transport::Kafka(_))
+            || targets.is_empty()
+        {
             return;
         }
         let runtime = self.clone();

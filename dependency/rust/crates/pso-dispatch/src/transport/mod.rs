@@ -3,6 +3,7 @@
 //! Every transport has the same contract: `publish` returns only once the broker accepted the message; a delivery is acknowledged
 //! only after it was handled or dead-lettered (at least once); a delivery that is not acknowledged comes back.
 
+pub mod kafka;
 pub mod memory;
 pub mod rabbitmq;
 pub mod redis;
@@ -31,7 +32,7 @@ pub(crate) type OnMessage = Arc<dyn Fn(Delivery) -> BoxFuture + Send + Sync>;
 /// A message to send.
 #[derive(Clone, Copy, Debug)]
 pub struct Outgoing<'a> {
-    /// The channel (a Redis stream, a `RabbitMQ` exchange `pso.<channel>`).
+    /// The channel (a Redis stream, a `RabbitMQ` exchange `pso.<channel>`, a Kafka topic).
     pub channel: &'a str,
     /// The exact bytes (a signature covers them).
     pub body: &'a [u8],
@@ -48,7 +49,7 @@ pub struct PublishResult {
     pub id: String,
     /// The channel.
     pub channel: String,
-    /// `redis`, `rabbitmq` or `memory`.
+    /// `redis`, `rabbitmq`, `kafka` or `memory`.
     pub provider: &'static str,
     /// What the acknowledgement guarantees.
     pub acknowledgement: &'static str,
@@ -83,6 +84,7 @@ pub(crate) enum Token {
     Memory(memory::Queue),
     Redis { stream: String, group: String, entry: String, key: Option<String> },
     Rabbit { channel: pso_amqp::Channel, tag: u64, group: String, properties: Box<pso_amqp::Properties> },
+    Kafka(Box<kafka::KafkaToken>),
 }
 
 /// One consumer group on one channel.
@@ -103,6 +105,7 @@ pub(crate) struct SubscriptionHandle {
     permits: Arc<Semaphore>,
     concurrency: u32,
     tasks: Vec<JoinHandle<()>>,
+    finish: Option<BoxFuture>,
 }
 
 impl SubscriptionHandle {
@@ -113,7 +116,13 @@ impl SubscriptionHandle {
         concurrency: u32,
         tasks: Vec<JoinHandle<()>>,
     ) -> Self {
-        SubscriptionHandle { running, wake, permits, concurrency, tasks }
+        SubscriptionHandle { running, wake, permits, concurrency, tasks, finish: None }
+    }
+
+    /// What runs once the deliveries being handled finished, before the tasks end (leaving a consumer group).
+    pub(crate) fn with_finish(mut self, finish: BoxFuture) -> Self {
+        self.finish = Some(finish);
+        self
     }
 
     /// Stops reading, waits up to `timeout` for the deliveries being handled, then ends the tasks.
@@ -121,6 +130,9 @@ impl SubscriptionHandle {
         self.running.store(false, Ordering::SeqCst);
         self.wake.notify_waiters();
         let _ = tokio::time::timeout(timeout, self.permits.acquire_many(self.concurrency)).await;
+        if let Some(finish) = self.finish {
+            let _ = tokio::time::timeout(Duration::from_secs(5), finish).await;
+        }
         for task in self.tasks {
             task.abort();
         }
@@ -135,6 +147,8 @@ pub enum Transport {
     Redis(redis::RedisTransport),
     /// `RabbitMQ` (AMQP 0-9-1).
     Rabbit(rabbitmq::RabbitTransport),
+    /// Kafka (and Redpanda).
+    Kafka(kafka::KafkaTransport),
 }
 
 impl std::fmt::Debug for Transport {
@@ -144,12 +158,13 @@ impl std::fmt::Debug for Transport {
 }
 
 impl Transport {
-    /// `memory`, `redis` or `rabbitmq`.
+    /// `memory`, `redis`, `rabbitmq` or `kafka`.
     pub fn provider(&self) -> &'static str {
         match self {
             Transport::Memory(_) => "memory",
             Transport::Redis(_) => "redis",
             Transport::Rabbit(_) => "rabbitmq",
+            Transport::Kafka(_) => "kafka",
         }
     }
 
@@ -162,6 +177,7 @@ impl Transport {
             Transport::Memory(_) => Ok(()),
             Transport::Redis(t) => t.connect().await,
             Transport::Rabbit(t) => t.connect().await,
+            Transport::Kafka(t) => t.connect().await,
         }
     }
 
@@ -179,6 +195,7 @@ impl Transport {
             Transport::Memory(t) => Ok(t.publish(message, id)),
             Transport::Redis(t) => t.publish(message, id, timeout).await,
             Transport::Rabbit(t) => t.publish(message, id, timeout).await,
+            Transport::Kafka(t) => t.publish(message, id, timeout).await,
         }
     }
 
@@ -187,6 +204,7 @@ impl Transport {
             Transport::Memory(t) => Ok(t.subscribe(&subscription, on)),
             Transport::Redis(t) => t.subscribe(subscription, on).await,
             Transport::Rabbit(t) => t.subscribe(subscription, on).await,
+            Transport::Kafka(t) => t.subscribe(subscription, on).await,
         }
     }
 
@@ -194,17 +212,18 @@ impl Transport {
         match (self, &delivery.token) {
             (Transport::Redis(t), Token::Redis { stream, group, entry, .. }) => t.ack(stream, group, entry).await,
             (_, Token::Rabbit { channel, tag, .. }) => rabbitmq::RabbitTransport::ack(channel, *tag).await,
+            (_, Token::Kafka(token)) => kafka::KafkaTransport::ack(token).await,
             _ => Ok(()),
         }
     }
 
-    /// Leaves a delivery unacknowledged: it comes back (Redis: reclaimed once idle; `RabbitMQ`: released after a pause; memory:
-    /// re-queued shortly).
+    /// Leaves a delivery unacknowledged: it comes back (Redis: reclaimed once idle; `RabbitMQ`: released after a pause; Kafka: its
+    /// partition reads it again after a pause, the offset not committed; memory: re-queued shortly).
     pub(crate) fn nack(delivery: Delivery) {
         match delivery.token {
             Token::Memory(queue) => queue.requeue(delivery.body, delivery.headers, Duration::from_millis(50)),
             Token::Rabbit { channel, tag, .. } => rabbitmq::RabbitTransport::nack(channel, tag),
-            Token::Redis { .. } => {}
+            Token::Redis { .. } | Token::Kafka(_) => {}
         }
     }
 
@@ -215,6 +234,7 @@ impl Transport {
                 t.retry_later(&delivery.channel, stream, group, entry, key.as_deref(), &delivery.body, headers, delay_ms).await
             }
             (Transport::Rabbit(t), Token::Rabbit { .. }) => t.retry_later(delivery, headers, delay_ms).await,
+            (Transport::Kafka(t), Token::Kafka(token)) => t.retry_later(delivery, token, headers, delay_ms).await,
             (_, Token::Memory(queue)) => {
                 queue.requeue(delivery.body.clone(), headers.clone(), Duration::from_millis(delay_ms));
                 Ok(())
@@ -229,6 +249,7 @@ impl Transport {
             Transport::Memory(_) => Health { up: true, detail: "in-process memory transport".to_owned() },
             Transport::Redis(t) => t.health().await,
             Transport::Rabbit(t) => t.health(),
+            Transport::Kafka(t) => t.health().await,
         }
     }
 
@@ -241,6 +262,7 @@ impl Transport {
             Transport::Memory(_) => Ok((None, None)),
             Transport::Redis(t) => t.consumer_backlog(channel, group).await,
             Transport::Rabbit(t) => t.consumer_backlog(channel, group).await,
+            Transport::Kafka(t) => t.consumer_backlog(channel, group).await,
         }
     }
 
@@ -253,6 +275,7 @@ impl Transport {
             Transport::Memory(t) => Ok(t.depth(dead_letter_channel)),
             Transport::Redis(t) => t.dead_letter_depth(dead_letter_channel).await,
             Transport::Rabbit(t) => t.dead_letter_depth(dead_letter_channel).await,
+            Transport::Kafka(t) => t.dead_letter_depth(dead_letter_channel).await,
         }
     }
 
@@ -261,6 +284,7 @@ impl Transport {
         match self {
             Transport::Redis(t) => t.close(),
             Transport::Rabbit(t) => t.close().await,
+            Transport::Kafka(t) => t.close().await,
             Transport::Memory(_) => {}
         }
     }

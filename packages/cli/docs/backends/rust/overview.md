@@ -217,12 +217,12 @@ cache-control: no-store
 
 ## How it fits the workspace
 
-The service owns its endpoints under its prefix and checks every token itself. The orchestrator forwards public routes to it by name and may check scopes early, but the service's own access rules decide ([Security](/backends/rust/security)). In this version a Rust service **receives** calls but does not **make** them: it cannot call another service ([Calls to other services](/backends/rust/http-client)). Put the composition in the orchestrator, or in a service of another runtime. It publishes and consumes PSO Dispatch events over Redis Streams or RabbitMQ ([Dispatch](/backends/rust/dispatch)).
+The service owns its endpoints under its prefix and checks every token itself. The orchestrator forwards public routes to it by name and may check scopes early, but the service's own access rules decide ([Security](/backends/rust/security)). In this version a Rust service **receives** calls but does not **make** them: it cannot call another service ([Calls to other services](/backends/rust/http-client)). Put the composition in the orchestrator, or in a service of another runtime. It publishes and consumes PSO Dispatch events over Redis Streams, RabbitMQ or Kafka ([Dispatch](/backends/rust/dispatch)).
 
 ## Limits and what goes wrong
 
 - **`--template empty`** leaves out the products module, its migration and its tests. `src/modules/mod.rs` and `src/app/routes.rs` then list no module, the service starts, and `pso test` runs `tests/health.rs`.
 - **No database, no start.** `PSO: the service cannot start: the migrations cannot run: the database is unavailable: connection refused`, then exit code 1. Give the service PostgreSQL ([Database](/backends/rust/database)).
-- **A setting of a capability the runtime does not have** (`PSO_UPSTREAM_*`, `PSO_DISPATCH_PROVIDER=kafka`, token revocation or introspection, service credentials) stops the start with "is not available in the experimental Rust runtime yet". It is never silently ignored ([Configuration](/backends/rust/configuration)).
+- **A setting of a capability the runtime does not have** (`PSO_UPSTREAM_*`, token revocation or introspection, service credentials) stops the start with "is not available in the experimental Rust runtime yet". It is never silently ignored ([Configuration](/backends/rust/configuration)).
 - **`pso build` fails on lints** that `cargo build` alone accepts. Read the clippy message; it names the lint and the fix.
 - What no runtime of this version generates is listed in [Runtimes: limits](/backends/runtimes#limits-and-what-is-not-supported).

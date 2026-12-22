@@ -39,11 +39,6 @@ const DOTNET_PKG: Record<Provider, { pkg: string; ns: string; call: string }> = 
 /** The PHP client libraries (exact versions, locked by composer.lock); Kafka uses the rdkafka extension of the service image. */
 const PHP_LIB: Record<Provider, [string, string]> = { redis: ["predis/predis", "3.8.2"], rabbitmq: ["php-amqplib/php-amqplib", "3.7.5"], kafka: ["ext-rdkafka", "*"] };
 
-/** Refuses what the runtime cannot do yet: the experimental Rust runtime has Redis Streams and RabbitMQ (its own clients, part of the pso crate). */
-export function requireNativeDispatch(runtime: NativeRuntime, service: string, provider?: Provider): void {
-  if (runtime === "rust" && provider === "kafka") throw new CliError(`${service}: PSO Dispatch over ${provider} is not available in the experimental Rust runtime yet`, "Use redis or rabbitmq: pso dispatch:install redis --service " + service);
-}
-
 /** Which provider's client is a dependency of the project (null: none). */
 export function installedNativeProvider(dir: string, runtime: NativeRuntime): Provider | null {
   // the pso crate carries the Redis and RabbitMQ clients: the recorded provider is the installed one
@@ -86,7 +81,6 @@ export interface NativeInstall { writes: Array<[string, string]>; changes: strin
 /** The file changes that install `provider` into a native service (nothing is written here). */
 export function planNativeInstall(svc: ServiceDecl, dir: string, provider: Provider): NativeInstall {
   const runtime = svc.runtime as NativeRuntime;
-  requireNativeDispatch(runtime, svc.name, provider);
   const writes: Array<[string, string]> = [];
   const changes: string[] = [];
   let relock = false;
@@ -127,7 +121,7 @@ export function planNativeInstall(svc: ServiceDecl, dir: string, provider: Provi
       changes.push(`composer.json: + ${lib} ${ver}${provider === "kafka" ? " (the rdkafka extension is part of the service image)" : ""}`);
       relock = provider !== "kafka";
     }
-  } else if (runtime !== "rust") { // the pso crate of a Rust service carries the Redis and RabbitMQ clients: nothing to add
+  } else if (runtime !== "rust") { // the pso crate of a Rust service carries the Redis, RabbitMQ and Kafka clients: nothing to add
     const f = join(dir, "pyproject.toml");
     const t = readFileSync(f, "utf8");
     const m = /"pso-sdk(\[[^\]]*\])?==([^"]+)"/.exec(t);
@@ -151,7 +145,6 @@ export function planNativeInstall(svc: ServiceDecl, dir: string, provider: Provi
 /** The changes that remove the provider client and disable Dispatch (event declarations and handlers stay). */
 export function planNativeRemove(svc: ServiceDecl, dir: string): NativeInstall {
   const runtime = svc.runtime as NativeRuntime;
-  requireNativeDispatch(runtime, svc.name);
   const p = installedNativeProvider(dir, runtime);
   const writes: Array<[string, string]> = []; const changes: string[] = [];
   let relock = false;

@@ -33,6 +33,6 @@ A `calls` entry for a Rust service in `pso.infra.json` is refused by the infrast
 
 - **Compose in the orchestrator.** An orchestrator action that needs the catalog and billing calls both ([Orchestrator clients](/orchestrator/connections/upstream-clients)).
 - **Let the other service call the Rust one.** When billing needs product data, billing calls catalog, not the other way round.
-- **Share through events**: the Rust service publishes and consumes them over Redis Streams or RabbitMQ ([Dispatch](/backends/rust/dispatch)).
+- **Share through events**: the Rust service publishes and consumes them over Redis Streams, RabbitMQ or Kafka ([Dispatch](/backends/rust/dispatch)).
 
 Do not add a general-purpose HTTP crate to make the call yourself. It would bypass the SSRF rules, the workspace's mutual TLS, the correlation id and the problem mapping that the PSO client applies in every other runtime.

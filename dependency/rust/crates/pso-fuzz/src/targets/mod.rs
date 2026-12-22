@@ -7,6 +7,7 @@ pub mod dispatch;
 pub mod http;
 pub mod json;
 pub mod jwt;
+pub mod kafka;
 
 use crate::engine::Target;
 
@@ -42,6 +43,7 @@ pub fn all() -> Vec<Target> {
             max_len: 2 * 1024,
         },
         Target { name: "amqp", seeds: amqp::seeds(), dictionary: amqp::DICTIONARY, check: amqp::amqp, max_len: 8 * 1024 },
+        Target { name: "kafka", seeds: kafka::seeds(), dictionary: kafka::DICTIONARY, check: kafka::kafka, max_len: 8 * 1024 },
     ]
 }
 

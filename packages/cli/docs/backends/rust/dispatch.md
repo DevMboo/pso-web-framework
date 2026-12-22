@@ -1,19 +1,19 @@
 ---
 title: Rust Dispatch
-description: PSO Dispatch in a Rust service - installing Redis Streams or RabbitMQ, declaring events, publishing directly or through the transactional outbox, generated consumers, retries, idempotency, dead letters and configuration.
+description: PSO Dispatch in a Rust service - installing Redis Streams, RabbitMQ or Kafka, declaring events, publishing directly or through the transactional outbox, generated consumers, retries, idempotency, dead letters and configuration.
 order: 6
 status: partial
-keywords: [rust, dispatch, events, publish, consumer, handler, outbox, redis, rabbitmq, amqp, make:dispatch-event, make:dispatch-handler, ConsumeContext, idempotency, experimental]
+keywords: [rust, dispatch, events, publish, consumer, handler, outbox, redis, rabbitmq, amqp, kafka, make:dispatch-event, make:dispatch-handler, ConsumeContext, idempotency, experimental]
 related: [dispatch/overview, dispatch/native-runtimes, dispatch/operate/outbox, dispatch/operate/reliability, backends/rust/database, backends/rust/testing, backends/rust/configuration]
 ---
 > [!STATUS]
-> **Not implemented:** PSO Dispatch over Kafka, and the producer and consumer spans of Dispatch, in the experimental Rust runtime. Redis Streams, RabbitMQ, the transactional outbox and `pso make:dispatch-handler` work.
+> **Not implemented:** the producer and consumer spans of Dispatch, in the experimental Rust runtime. Redis Streams, RabbitMQ, Kafka, the transactional outbox and `pso make:dispatch-handler` work.
 
-PSO Dispatch carries events between services: a Rust service publishes the same canonical envelope, signed the same way, as a Spring Boot, Node, ASP.NET Core, Laravel, FastAPI or Django service, and consumes theirs. The runtime is the `pso-dispatch` crate, which the `pso` crate re-exports. It speaks to Redis and to RabbitMQ with PSO's own clients (`pso-redis`, and `pso-amqp` for AMQP 0-9-1, TLS through rustls), so a service adds no dependency. Consumers and the outbox relay start with the service and stop with it: there is no separate worker process. The cross-runtime picture is on [Dispatch in the native runtimes](/dispatch/native-runtimes).
+PSO Dispatch carries events between services: a Rust service publishes the same canonical envelope, signed the same way, as a Spring Boot, Node, ASP.NET Core, Laravel, FastAPI or Django service, and consumes theirs. The runtime is the `pso-dispatch` crate, which the `pso` crate re-exports. It speaks to Redis, RabbitMQ and Kafka with PSO's own clients (`pso-redis`, `pso-amqp` for AMQP 0-9-1 and `pso-kafka`, TLS through rustls), so a service adds no dependency. Consumers and the outbox relay start with the service and stop with it: there is no separate worker process. The cross-runtime picture is on [Dispatch in the native runtimes](/dispatch/native-runtimes).
 
 ## 1. Install the provider
 
-A new service has Dispatch disabled. Choose the broker once, Redis Streams or RabbitMQ:
+A new service has Dispatch disabled. Choose the broker once, Redis Streams, RabbitMQ or Kafka:
 
 ```bash
 pso dispatch:install redis --service catalog
@@ -24,9 +24,9 @@ dispatch/pso.dispatch.json: provider redis (enabled stays false)
 .infra/dispatch/redis.compose.yml: a local development broker (not started by PSO)
 ```
 
-`pso dispatch:install rabbitmq --service catalog` does the same for RabbitMQ (`.infra/dispatch/rabbitmq.compose.yml`). Nothing is added to `Cargo.toml` in either case.
+`pso dispatch:install rabbitmq --service catalog` and `pso dispatch:install kafka --service catalog` do the same for RabbitMQ and Kafka (`.infra/dispatch/rabbitmq.compose.yml`, `.infra/dispatch/kafka.compose.yml`). Nothing is added to `Cargo.toml` in any case.
 
-`dispatch/pso.dispatch.json` records the choice and becomes the default of `PSO_DISPATCH_PROVIDER` and `PSO_DISPATCH_ENABLED` for `pso dev` and the infrastructure environments. Set `"enabled": true` there, or `PSO_DISPATCH_ENABLED=true` in an environment, and give the broker address in `PSO_DISPATCH_REDIS_URL` or `PSO_DISPATCH_RABBITMQ_URL` (in `services/catalog/.env` when it carries a password). `pso dispatch:install kafka` stops with "not available in the experimental Rust runtime yet" before it changes anything.
+`dispatch/pso.dispatch.json` records the choice and becomes the default of `PSO_DISPATCH_PROVIDER` and `PSO_DISPATCH_ENABLED` for `pso dev` and the infrastructure environments. Set `"enabled": true` there, or `PSO_DISPATCH_ENABLED=true` in an environment, and give the broker address in `PSO_DISPATCH_REDIS_URL`, `PSO_DISPATCH_RABBITMQ_URL` (in `services/catalog/.env` when it carries a password) or `PSO_DISPATCH_KAFKA_BROKERS`.
 
 ## 2. Declare the event
 
@@ -43,7 +43,7 @@ The first is an event this service publishes; the second, with `--consume-only`,
 
 `State` carries `dispatch: Option<Dispatch>`: `Some` when `PSO_DISPATCH_ENABLED=true`.
 
-**Directly**, when the event does not have to agree with a database change. `publish` validates the payload against the declared schema, builds the envelope, signs it when the service has a signing key, and returns once the broker accepted it (Redis: the entry was added; RabbitMQ: the publisher confirm of a persistent message routed to a durable queue):
+**Directly**, when the event does not have to agree with a database change. `publish` validates the payload against the declared schema, builds the envelope, signs it when the service has a signing key, and returns once the broker accepted it (Redis: the entry was added; RabbitMQ: the publisher confirm of a persistent message routed to a durable queue; Kafka: every in-sync replica has the record, `acks=all` with an idempotent producer):
 
 ```rust title="src/modules/products/service.rs (your code)"
 use pso::{PublishOptions, Problem};
@@ -119,12 +119,14 @@ A consumer of an event `dispatch/*.events.json` does not declare stops the start
 
 What happens to each message, as in every runtime:
 
-- **Once per event id.** Before the handler runs, PSO claims `<group>:<event id>` in Redis (`PSO_DISPATCH_IDEMPOTENCY_STORE=redis`) and renews the claim while it runs. The default store is Redis with the Redis provider and memory with RabbitMQ; production refuses memory, so a RabbitMQ service sets `PSO_DISPATCH_IDEMPOTENCY_STORE=redis` and `PSO_DISPATCH_IDEMPOTENCY_REDIS_URL`. A redelivered event that was handled is acknowledged without running the handler again (`pso_dispatch_duplicates_total`).
-- **Retries.** An `Err` is retried `PSO_DISPATCH_RETRY_MAX_ATTEMPTS` times with back-off, in the process (`inline`, the default) or through the broker (`PSO_DISPATCH_RETRY_MODE=delayed`, with `PSO_DISPATCH_RETRY_DELAYS`), so a long delay does not hold a consumer. On Redis the group's delay set and retry stream hold the message; on RabbitMQ one TTL queue per delay, `pso.<channel>.<group>.retry.<ms>`, sends it back to the group's queue (no plugin). A panic in a handler is a failure like any other.
+- **Once per event id.** Before the handler runs, PSO claims `<group>:<event id>` in Redis (`PSO_DISPATCH_IDEMPOTENCY_STORE=redis`) and renews the claim while it runs. The default store is Redis with the Redis provider and memory with RabbitMQ and Kafka; production refuses memory, so a RabbitMQ or Kafka service sets `PSO_DISPATCH_IDEMPOTENCY_STORE=redis` and `PSO_DISPATCH_IDEMPOTENCY_REDIS_URL`. A redelivered event that was handled is acknowledged without running the handler again (`pso_dispatch_duplicates_total`).
+- **Retries.** An `Err` is retried `PSO_DISPATCH_RETRY_MAX_ATTEMPTS` times with back-off, in the process (`inline`, the default) or through the broker (`PSO_DISPATCH_RETRY_MODE=delayed`, with `PSO_DISPATCH_RETRY_DELAYS`), so a long delay does not hold a consumer. On Redis the group's delay set and retry stream hold the message; on RabbitMQ one TTL queue per delay, `pso.<channel>.<group>.retry.<ms>`, sends it back to the group's queue (no plugin); on Kafka one topic per delay, `<channel>.<group>.retry-<ms>ms`, is read by the group `<group>.retry`, which waits for each record's due time. A panic in a handler is a failure like any other.
 - **Dead letters.** A message that cannot be handled goes to `<channel>.dlq` with `x-pso-reason`, `x-pso-attempts`, `x-pso-group`, `x-pso-original-channel` and `x-pso-dead-letter-id`. A message that is not an envelope goes there at once (`PSO_DISPATCH_ENVELOPE_INVALID`).
-- **Acknowledgement last.** A message is acknowledged only after it was handled or dead-lettered. On Redis, a consumer that crashed leaves its messages pending and another one takes them over after 60 seconds; on RabbitMQ the broker gives the unacknowledged messages of a closed connection to another consumer at once, and a released message waits one second before it goes back to its queue.
+- **Acknowledgement last.** A message is acknowledged only after it was handled or dead-lettered. On Redis, a consumer that crashed leaves its messages pending and another one takes them over after 60 seconds; on RabbitMQ the broker gives the unacknowledged messages of a closed connection to another consumer at once, and a released message waits one second before it goes back to its queue; on Kafka the offset is committed only after the message was handled or dead-lettered, so a message being retried holds the later messages of its partition, and a member that stops leaves its group at once so the others take its partitions.
 
 The RabbitMQ topology is that of every runtime: a durable topic exchange `pso.<channel>` (routing key: the event type), a durable queue `pso.<channel>.<group>` bound with `#`, persistent messages, prefetch = `PSO_DISPATCH_CONCURRENCY`, and `pso.<channel>.dlq` (routing key `dead`) declared by every consumer. After a lost connection the service connects again, with a back-off of up to 10 seconds, and declares its queues again.
+
+The Kafka topology is that of every runtime too: one topic per channel, the event key as the record key (so the events of one key stay in order within their partition), consumer groups that start from the earliest offset, and `<channel>.dlq`. Missing topics are created with one partition and replication factor 1, as in the other runtimes; create them in advance, with the partitions and replication you need, where that matters. A compressed record batch is refused (its partition waits and the error is logged): producers of the channel must not compress.
 
 ## 5. Configuration
 
@@ -133,11 +135,14 @@ Every variable is in the service's `.env.development`, commented, with its defau
 | Variable | Default | What it does |
 |---|---|---|
 | `PSO_DISPATCH_ENABLED` | `false` | starts Dispatch |
-| `PSO_DISPATCH_PROVIDER` | none | `redis`, `rabbitmq`, or `memory` in tests (refused in production) |
+| `PSO_DISPATCH_PROVIDER` | none | `redis`, `rabbitmq`, `kafka`, or `memory` in tests (refused in production) |
 | `PSO_DISPATCH_REDIS_URL` | none | `redis://[user:password@]host[:port][/db]`, or `rediss://` for TLS |
 | `PSO_DISPATCH_REDIS_CA_FILE` | none | the authority of a `rediss://` server with its own |
 | `PSO_DISPATCH_RABBITMQ_URL` | none | `amqp://[user:password@]host[:port][/vhost]` (`%2F` is `/`), or `amqps://` for TLS; `?heartbeat=<seconds>` (default 15) |
 | `PSO_DISPATCH_RABBITMQ_CA_FILE` | none | the authority of an `amqps://` server with its own |
+| `PSO_DISPATCH_KAFKA_BROKERS` | none | `host:port,host:port` (or `KAFKA_BROKERS`) |
+| `PSO_DISPATCH_KAFKA_SSL` | `false` | TLS to every broker |
+| `PSO_DISPATCH_KAFKA_CA_FILE` | none | the authority of brokers with their own |
 | `PSO_DISPATCH_CONCURRENCY` | `1` | messages one consumer group handles at once |
 | `PSO_DISPATCH_RETRY_MAX_ATTEMPTS` | `3` | attempts before the dead-letter channel |
 | `PSO_DISPATCH_RETRY_MODE` | `inline` | `inline` or `delayed` |
@@ -149,9 +154,8 @@ Production requires publisher authentication: `PSO_DISPATCH_SIGNING_KEY` on publ
 
 ## 6. Health and metrics
 
-With Dispatch enabled, `/health/ready` has a `dispatch` check (Redis answers `PING`; the RabbitMQ connection is open, "connection lost; reconnecting" otherwise), and `/metrics` adds the series of every runtime: `pso_dispatch_published_total`, `pso_dispatch_consumed_total`, `pso_dispatch_failed_total`, `pso_dispatch_retried_total`, `pso_dispatch_dead_lettered_total`, `pso_dispatch_duplicates_total`, `pso_dispatch_untrusted_total`, and the gauges `pso_dispatch_consumer_lag`, `pso_dispatch_consumer_pending` and `pso_dispatch_dead_letter_depth` (sampled every `PSO_DISPATCH_BACKLOG_INTERVAL`; on RabbitMQ the lag is the ready messages of the group's queue, and AMQP does not report pending ones). `pso dispatch:health` reads them.
+With Dispatch enabled, `/health/ready` has a `dispatch` check (Redis answers `PING`; the RabbitMQ connection is open, "connection lost; reconnecting" otherwise; a Kafka broker answers a metadata request), and `/metrics` adds the series of every runtime: `pso_dispatch_published_total`, `pso_dispatch_consumed_total`, `pso_dispatch_failed_total`, `pso_dispatch_retried_total`, `pso_dispatch_dead_lettered_total`, `pso_dispatch_duplicates_total`, `pso_dispatch_untrusted_total`, and the gauges `pso_dispatch_consumer_lag`, `pso_dispatch_consumer_pending` and `pso_dispatch_dead_letter_depth` (sampled every `PSO_DISPATCH_BACKLOG_INTERVAL`; on RabbitMQ the lag is the ready messages of the group's queue, and AMQP does not report pending ones; on Kafka it is the end offsets minus the group's committed offsets). `pso dispatch:health` reads them.
 
 ## What is not available yet
 
-- **Kafka.** `pso dispatch:install kafka` and `PSO_DISPATCH_PROVIDER=kafka` stop with "not available in the experimental Rust runtime yet". A workspace on Kafka can keep its Rust services out of the event flow, or move to Redis Streams or RabbitMQ.
 - **Spans.** The trace context travels in the envelope (`PublishOptions::traceparent`), but the Rust runtime does not export producer and consumer spans.

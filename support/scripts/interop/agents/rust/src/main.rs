@@ -2,8 +2,8 @@
 //! support/scripts/interop/dispatch/interop.events.json.
 //!
 //! Line protocol shared by every agent: READY | RECEIVED <json> | PUBLISHED <provider> | ERROR <code> <message>.
-//! Environment: CL_PROVIDER (redis | rabbitmq), CL_MODE (consume|publish), CL_SOURCE, CL_GROUP, CL_TYPE, CL_PAYLOAD, CL_ID, CL_CORRELATION,
-//! CL_TRUST_MODE, CL_EVENTS_DIR, PSO_TEST_REDIS_URL, PSO_TEST_RABBITMQ_URL, PSO_DISPATCH_SIGNING_KEY, PSO_DISPATCH_TRUST_KEY_<SERVICE>.
+//! Environment: CL_PROVIDER (redis | rabbitmq | kafka), CL_MODE (consume|publish), CL_SOURCE, CL_GROUP, CL_TYPE, CL_PAYLOAD, CL_ID, CL_CORRELATION,
+//! CL_TRUST_MODE, CL_EVENTS_DIR, PSO_TEST_REDIS_URL, PSO_TEST_RABBITMQ_URL, PSO_TEST_KAFKA_BROKERS, PSO_DISPATCH_SIGNING_KEY, PSO_DISPATCH_TRUST_KEY_<SERVICE>.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -28,6 +28,7 @@ fn dispatch() -> Result<Dispatch, String> {
         ("PSO_DISPATCH_TRUST_MODE", std::env::var("CL_TRUST_MODE").unwrap_or_else(|_| "off".to_owned())),
         ("PSO_DISPATCH_REDIS_URL", var("PSO_TEST_REDIS_URL")),
         ("PSO_DISPATCH_RABBITMQ_URL", var("PSO_TEST_RABBITMQ_URL")),
+        ("PSO_DISPATCH_KAFKA_BROKERS", var("PSO_TEST_KAFKA_BROKERS")),
         ("PSO_DISPATCH_IDEMPOTENCY_STORE", "memory".to_owned()),
         ("PSO_DISPATCH_RETRY_INITIAL_DELAY_MS", "20".to_owned()),
     ] {

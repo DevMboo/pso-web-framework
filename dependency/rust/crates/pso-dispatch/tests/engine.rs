@@ -302,6 +302,7 @@ fn settings_follow_the_shared_rules() {
     for (name, value) in [
         ("PSO_DISPATCH_PROVIDER", "kafka"),
         ("PSO_DISPATCH_PROVIDER", "rabbitmq"),
+        ("PSO_DISPATCH_PROVIDER", "nats"),
         ("PSO_DISPATCH_SIGNING_KEY", "short"),
         ("PSO_DISPATCH_RETRY_DELAYS", "50ms"),
         ("PSO_DISPATCH_BACKLOG_INTERVAL", "2h"),
@@ -322,4 +323,29 @@ fn settings_follow_the_shared_rules() {
     let wrong = env(&[("PSO_DISPATCH_ENABLED", "true"), ("PSO_DISPATCH_PROVIDER", "rabbitmq"), ("RABBITMQ_URL", "http://broker")]);
     let problems = DispatchSettings::from_env(&wrong, "orders", false).unwrap_err();
     assert!(problems.iter().any(|p| p.starts_with("PSO_DISPATCH_RABBITMQ_URL:")), "{problems:?}");
+    let kafka = DispatchSettings::from_env(
+        &env(&[
+            ("PSO_DISPATCH_ENABLED", "true"),
+            ("PSO_DISPATCH_PROVIDER", "kafka"),
+            ("KAFKA_BROKERS", "kafka-1:9092, kafka-2:9092"),
+            ("PSO_DISPATCH_KAFKA_SSL", "true"),
+            ("PSO_DISPATCH_KAFKA_CA_FILE", "/run/ca.pem"),
+        ]),
+        "orders",
+        false,
+    )
+    .unwrap();
+    assert_eq!((kafka.provider.as_str(), kafka.kafka.brokers.as_str()), ("kafka", "kafka-1:9092, kafka-2:9092"));
+    assert!(kafka.kafka.tls);
+    assert_eq!(kafka.kafka.ca_file.as_deref(), Some("/run/ca.pem"));
+    for (brokers, expected) in
+        [("", "PSO_DISPATCH_KAFKA_BROKERS (or KAFKA_BROKERS) is required"), ("kafka://broker:9092", "PSO_DISPATCH_KAFKA_BROKERS:")]
+    {
+        let mut pairs = vec![("PSO_DISPATCH_ENABLED", "true"), ("PSO_DISPATCH_PROVIDER", "kafka")];
+        if !brokers.is_empty() {
+            pairs.push(("PSO_DISPATCH_KAFKA_BROKERS", brokers));
+        }
+        let problems = DispatchSettings::from_env(&env(&pairs), "orders", false).unwrap_err();
+        assert!(problems.iter().any(|p| p.starts_with(expected)), "{brokers}: {problems:?}");
+    }
 }

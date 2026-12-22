@@ -1,7 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError, writeFiles } from "../fsx.ts";
-import { requireNativeDispatch } from "./dispatch-native.ts";
 import type { NativeRuntime } from "./integrations.ts";
 import { nativeMakeFiles } from "./generators.ts";
 
@@ -116,7 +115,6 @@ export function csharpPayloadRecord(name: string, schema: DeclaredEvent["schema"
 
 /** The consumer of a declared event, generated and registered. Returns what was written and what the developer still has to do. */
 export function nativeDispatchHandler(dir: string, runtime: NativeRuntime, service: string, event: string, o: { group?: string; dryRun: boolean; force: boolean }): { files: string[]; notes: string[] } {
-  requireNativeDispatch(runtime, service);
   const decl = declared(dir, runtime, service, event);
   if (!decl) throw new CliError(`${service} does not declare ${event}`, `Declare it first: pso make:dispatch-event ${event} --consume-only --service ${service} (the producer's declaration, with publish: false)`);
   if (runtime === "rust") return rustDispatchHandler(dir, event, o);

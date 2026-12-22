@@ -229,17 +229,19 @@ test("pso test on a rust service: the category is the module, the filter and --f
   assert.deepEqual(unit.unsupported.map((u) => u.option), ["--coverage"]);
 });
 
-test("what the experimental runtime does not have yet is refused, not imitated (Kafka, make:client); events are declared and contract-tested", async () => {
+test("what the experimental runtime does not have yet is refused, not imitated (make:client); events are declared and contract-tested", async () => {
   const ws = await workspace("pso-rust-refuse-");
   assert.equal((await pso(ws, "create", "service", "catalog", "--runtime", "rust", "--experimental", "--no-lock")).code, 0);
-  const dispatch = await pso(ws, "dispatch:install", "kafka", "--service", "catalog");
-  assert.equal(dispatch.code, 1);
-  assert.match(dispatch.err, /PSO Dispatch over kafka is not available in the experimental Rust runtime yet/);
-  // RabbitMQ is the pso crate's own AMQP client: recorded, nothing added to Cargo.toml
+  // Kafka and RabbitMQ are the pso crate's own clients: recorded, nothing added to Cargo.toml
+  const kafka = await pso(ws, "dispatch:install", "kafka", "--service", "catalog");
+  assert.equal(kafka.code, 0, kafka.err);
+  assert.deepEqual(readNativeDispatch(join(ws, "services", "catalog")), { provider: "kafka", enabled: false });
+  assert.equal((await pso(ws, "dispatch:remove", "--service", "catalog")).code, 0);
   const rabbit = await pso(ws, "dispatch:install", "rabbitmq", "--service", "catalog");
   assert.equal(rabbit.code, 0, rabbit.err);
   assert.deepEqual(readNativeDispatch(join(ws, "services", "catalog")), { provider: "rabbitmq", enabled: false });
-  assert.equal(readFileSync(join(ws, "services", "catalog", "Cargo.toml"), "utf8").includes("lapin"), false);
+  const manifest = readFileSync(join(ws, "services", "catalog", "Cargo.toml"), "utf8");
+  assert.equal(manifest.includes("lapin") || manifest.includes("rdkafka"), false);
   const client = await pso(ws, "make:client", "catalog", "--service", "catalog");
   assert.match(client.err, /make:client is not available in the experimental Rust runtime yet/);
   assert.equal((await pso(ws, "make:dispatch-event", "catalog.product-created", "--service", "catalog")).code, 0);

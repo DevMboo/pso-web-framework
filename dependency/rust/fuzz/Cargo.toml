@@ -98,3 +98,10 @@ path = "fuzz_targets/amqp.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "kafka"
+path = "fuzz_targets/kafka.rs"
+test = false
+doc = false
+bench = false

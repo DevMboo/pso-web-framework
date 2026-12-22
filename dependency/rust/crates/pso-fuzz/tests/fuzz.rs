@@ -54,7 +54,7 @@ fn config() {
 #[test]
 fn every_target_has_a_test() {
     let names: Vec<&str> = targets::all().iter().map(|t| t.name).collect();
-    assert_eq!(names, ["http_head", "chunked", "json", "base64", "jwt", "jwks", "config", "envelope", "resp", "regex", "amqp"]);
+    assert_eq!(names, ["http_head", "chunked", "json", "base64", "jwt", "jwks", "config", "envelope", "resp", "regex", "amqp", "kafka"]);
 }
 
 /// The seeds reach what each parser accepts, not only its refusals: a valid token is accepted behind its signature, a valid head
@@ -76,6 +76,11 @@ fn the_seeds_reach_the_accepting_paths() {
     assert!(matches!(&json, Some(Ok(l)) if l.starts_with("accepted an object")), "{json:?}");
     let jwks = label("jwks", &first("jwks"));
     assert_eq!(jwks, Some(Ok("kept 1".to_owned())));
+    let kafka: Vec<_> =
+        targets::all().into_iter().find(|t| t.name == "kafka").map_or_else(Vec::new, |t| t.seeds.iter().map(|s| (t.check)(s)).collect());
+    let expected =
+        ["1 records", "1 records", "record with 1 headers", "record with 0 headers", "fetch read", "subscription read", "assignment read"];
+    assert_eq!(kafka, expected.map(|l| Ok(l.to_owned())));
 }
 
 #[test]
@@ -96,4 +101,9 @@ fn regex() {
 #[test]
 fn amqp() {
     fuzz("amqp");
+}
+
+#[test]
+fn kafka() {
+    fuzz("kafka");
 }

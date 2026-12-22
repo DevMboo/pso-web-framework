@@ -5,7 +5,7 @@
 // The five backend runtimes of a workspace plus the Node orchestrator: spring (Spring Boot through the PSO starters), dotnet (Pso.AspNetCore
 // hosting), laravel (pso/laravel), fastapi (pso-fastapi: Pso.from_environment, @pso.handler, the application lifespan) and django (pso-django:
 // handlers.py run by manage.py pso_worker, pso_django.dispatch.publish). "python" (pso-sdk alone) and "php" remain as aliases. "rust" (the
-// experimental runtime: pso-dispatch with its own Redis and AMQP clients) takes part in the Redis and RabbitMQ rounds, only when asked for.
+// experimental runtime: pso-dispatch with its own Redis, AMQP and Kafka clients) takes part only when asked for.
 //
 // Brokers and agents run in one private Docker network (nothing is published on the host; Kafka advertises its service name). Each agent
 // is a small program on its runtime's PSO development kit (support/scripts/interop/agents/*) speaking a line protocol. Every consumer runs with
@@ -71,9 +71,6 @@ const AGENTS = {
   django: { image: `pso-interop-python:${RUN}`, cmd: ["python", "/repo/support/scripts/interop/agents/django_agent.py"], mounts: [repo] },
   rust: { image: "debian:trixie-slim", cmd: ["/agent/pso-interop-agent"], mounts: [repo, `type=bind,src=${hostPath(join(work, "rust", "release"))},dst=/agent,readonly`], env: { CL_EVENTS_DIR: "/repo/support/scripts/interop/dispatch" } },
 };
-/** The providers each runtime speaks (every runtime not listed speaks all of them). */
-const SPEAKS = { rust: ["redis", "rabbitmq"] };
-const speaks = (rt, provider) => (SPEAKS[rt] ?? ["redis", "rabbitmq", "kafka"]).includes(provider);
 AGENTS.laravel = AGENTS.php;
 if (RUNTIMES.some((r) => ["python", "fastapi", "django"].includes(r))) {
   const ctx = join(work, "python");
@@ -139,13 +136,12 @@ const typed = (producer) => ({ orderId: randomUUID(), placedAt: "2026-11-28T12:3
 
 for (const provider of PROVIDERS) {
   console.log(`\n=== ${provider}`);
-  const runtimes = RUNTIMES.filter((rt) => speaks(rt, provider));
-  const consumers = runtimes.map((rt) => startConsumer(rt, provider));
+  const consumers = RUNTIMES.map((rt) => startConsumer(rt, provider));
   const end = Date.now() + 240_000;
   while (consumers.some((c) => !c.ready) && Date.now() < end) await sleep(500);
   for (const c of consumers) check(`${provider}: ${c.rt} consumer started`, c.ready, c.stderr.slice(-400));
   if (provider === "kafka") await sleep(8000); // consumer group assignment
-  for (const producer of runtimes) {
+  for (const producer of RUNTIMES) {
     for (const [type, payload] of [["it.user-created", { run: `${producer}-${RUN}`, n: 7, mode: "ok" }], ["it.order-placed", typed(producer)]]) {
       const id = randomUUID(), correlation = `corr-${producer}-${randomBytes(4).toString("hex")}`;
       const p = publish(producer, provider, type, payload, id, correlation);
@@ -162,7 +158,7 @@ for (const provider of PROVIDERS) {
     }
   }
   // a producer claiming another service's name without that service's key: refused by every consumer (dead-lettered, never handled)
-  const forger = runtimes[0], victim = runtimes[runtimes.length - 1];
+  const forger = RUNTIMES[0], victim = RUNTIMES[RUNTIMES.length - 1];
   const fid = randomUUID();
   const f = publish(forger, provider, "it.user-created", { run: `forged-${RUN}`, n: 1, mode: "ok" }, fid, "corr-forged-1", { source: SOURCES[victim], key: randomBytes(30).toString("base64url") });
   check(`${provider}: forged publish accepted by the broker`, f.ok, f.out);

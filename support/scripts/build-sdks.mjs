@@ -22,7 +22,7 @@ const only = new Set((arg("only") ?? "nuget,composer,python,cargo").split(","));
 const OUT = resolve(arg("out") ?? join(ROOT, "dependency"));
 const ROOTS = { nuget: "dotnet/nuget", composer: "php/composer", python: "python/wheels", cargo: "rust/cargo" };
 /** The crates a Rust service may depend on (pso-test-pki only serves the framework's own tests). */
-const CARGO_CRATES = ["pso", "pso-amqp", "pso-core", "pso-data", "pso-dispatch", "pso-http", "pso-json", "pso-macros", "pso-redis", "pso-security", "pso-testing"];
+const CARGO_CRATES = ["pso", "pso-amqp", "pso-core", "pso-data", "pso-dispatch", "pso-http", "pso-json", "pso-kafka", "pso-macros", "pso-redis", "pso-security", "pso-testing"];
 const DIR = Object.fromEntries(Object.entries(ROOTS).map(([eco, rel]) => [eco, join(OUT, ...rel.split("/"))]));
 const DOTNET_IMAGE = "mcr.microsoft.com/dotnet/sdk:10.0.404-noble";
 const PHP_IMAGE = "pso-toolchain-php:8.4";

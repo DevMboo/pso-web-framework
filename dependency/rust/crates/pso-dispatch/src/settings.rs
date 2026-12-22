@@ -35,6 +35,8 @@ pub struct DispatchSettings {
     pub rabbitmq_url: String,
     /// `PSO_DISPATCH_RABBITMQ_CA_FILE`: a private authority for `amqps://`.
     pub rabbitmq_ca_file: Option<String>,
+    /// The Kafka brokers (`PSO_DISPATCH_KAFKA_*`).
+    pub kafka: KafkaSettings,
     /// `PSO_DISPATCH_CONCURRENCY`: messages one consumer group handles at once.
     pub concurrency: u32,
     /// `PSO_DISPATCH_BATCH_SIZE`: messages read at once.
@@ -80,6 +82,7 @@ impl Default for DispatchSettings {
             redis_ca_file: None,
             rabbitmq_url: String::new(),
             rabbitmq_ca_file: None,
+            kafka: KafkaSettings::default(),
             concurrency: 1,
             batch_size: 10,
             retry: RetryPolicy::default(),
@@ -119,6 +122,27 @@ fn duration_ms(v: &str) -> Result<u64, String> {
 
 fn list(v: Option<&String>) -> Vec<String> {
     v.map_or_else(Vec::new, |v| v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(str::to_owned).collect())
+}
+
+/// The Kafka brokers of Dispatch.
+#[derive(Clone, Debug, Default)]
+pub struct KafkaSettings {
+    /// `PSO_DISPATCH_KAFKA_BROKERS` (or `KAFKA_BROKERS`): the bootstrap brokers, `host:port,host:port`.
+    pub brokers: String,
+    /// `PSO_DISPATCH_KAFKA_SSL`: TLS to every broker.
+    pub tls: bool,
+    /// `PSO_DISPATCH_KAFKA_CA_FILE`: a private authority for the brokers' certificates.
+    pub ca_file: Option<String>,
+}
+
+impl KafkaSettings {
+    fn read(r: &mut Reader<'_>) -> KafkaSettings {
+        KafkaSettings {
+            brokers: r.get("PSO_DISPATCH_KAFKA_BROKERS").or_else(|| r.get("KAFKA_BROKERS")).cloned().unwrap_or_default(),
+            tls: r.flag("PSO_DISPATCH_KAFKA_SSL", false),
+            ca_file: r.get("PSO_DISPATCH_KAFKA_CA_FILE").cloned(),
+        }
+    }
 }
 
 struct Reader<'a> {
@@ -169,6 +193,7 @@ impl DispatchSettings {
             .map_or_else(|| if enabled { String::new() } else { "memory".to_owned() }, |v| v.trim().to_ascii_lowercase());
         let redis_url = r.get("PSO_DISPATCH_REDIS_URL").or_else(|| r.get("REDIS_URL")).cloned().unwrap_or_default();
         let rabbitmq_url = r.get("PSO_DISPATCH_RABBITMQ_URL").or_else(|| r.get("RABBITMQ_URL")).cloned().unwrap_or_default();
+        let kafka = KafkaSettings::read(&mut r);
         let mode_text = r.get("PSO_DISPATCH_TRUST_MODE").map_or_else(|| "off".to_owned(), |v| v.trim().to_ascii_lowercase());
         let mode = TrustMode::parse(&mode_text).unwrap_or_else(|| {
             r.problems.push("PSO_DISPATCH_TRUST_MODE must be one of off, permissive, required".to_owned());
@@ -203,25 +228,7 @@ impl DispatchSettings {
         let store_text = r
             .get("PSO_DISPATCH_IDEMPOTENCY_STORE")
             .map_or_else(|| if provider == "redis" { "redis".to_owned() } else { "memory".to_owned() }, |v| v.trim().to_ascii_lowercase());
-        let idempotency_store = match store_text.as_str() {
-            "redis" => IdempotencyStore::Redis,
-            "memory" => IdempotencyStore::Memory,
-            "database" => {
-                if enabled {
-                    r.problems.push(
-                        "PSO_DISPATCH_IDEMPOTENCY_STORE=database is not available in the experimental Rust runtime yet: use redis"
-                            .to_owned(),
-                    );
-                }
-                IdempotencyStore::Memory
-            }
-            _ => {
-                if enabled {
-                    r.problems.push("PSO_DISPATCH_IDEMPOTENCY_STORE must be memory, redis or database".to_owned());
-                }
-                IdempotencyStore::Memory
-            }
-        };
+        let idempotency_store = idempotency_store(&store_text, enabled, &mut r.problems);
         let idempotency_redis_url = r.get("PSO_DISPATCH_IDEMPOTENCY_REDIS_URL").cloned().unwrap_or_else(|| redis_url.clone());
         let outbox_enabled = r.flag("PSO_DISPATCH_OUTBOX_ENABLED", false);
         let (backlog_interval, backlog_timeout) = {
@@ -235,7 +242,11 @@ impl DispatchSettings {
             if production && mode == TrustMode::Off && r.get("PSO_DISPATCH_ALLOW_UNAUTHENTICATED").map(String::as_str) != Some("true") {
                 r.problems.push("production requires publisher authentication: set PSO_DISPATCH_TRUST_MODE to \"required\" (or \"permissive\" while migrating) with PSO_DISPATCH_SIGNING_KEY on publishers and PSO_DISPATCH_TRUST_KEY_<SERVICE> on consumers. To keep a legacy installation running unauthenticated, set PSO_DISPATCH_ALLOW_UNAUTHENTICATED=true (insecure)".to_owned());
             }
-            let url = if provider == "rabbitmq" { &rabbitmq_url } else { &redis_url };
+            let url = match provider.as_str() {
+                "rabbitmq" => &rabbitmq_url,
+                "kafka" => &kafka.brokers,
+                _ => &redis_url,
+            };
             r.problems.extend(provider_problem(&provider, url, production));
             r.problems.extend(store_problem(idempotency_store, &idempotency_redis_url, production));
         }
@@ -249,6 +260,7 @@ impl DispatchSettings {
             redis_ca_file,
             rabbitmq_url,
             rabbitmq_ca_file,
+            kafka,
             concurrency,
             batch_size,
             retry,
@@ -263,7 +275,21 @@ impl DispatchSettings {
     }
 }
 
-/// The problem of the provider of an enabled Dispatch, if any; `url` is the provider's URL.
+/// The store of `PSO_DISPATCH_IDEMPOTENCY_STORE`; a problem is reported only when Dispatch is enabled.
+fn idempotency_store(text: &str, enabled: bool, problems: &mut Vec<String>) -> IdempotencyStore {
+    let problem = match text {
+        "redis" => return IdempotencyStore::Redis,
+        "memory" => return IdempotencyStore::Memory,
+        "database" => "PSO_DISPATCH_IDEMPOTENCY_STORE=database is not available in the experimental Rust runtime yet: use redis",
+        _ => "PSO_DISPATCH_IDEMPOTENCY_STORE must be memory, redis or database",
+    };
+    if enabled {
+        problems.push(problem.to_owned());
+    }
+    IdempotencyStore::Memory
+}
+
+/// The problem of the provider of an enabled Dispatch, if any; `url` is the provider's URL (Kafka: its broker list).
 fn provider_problem(provider: &str, url: &str, production: bool) -> Option<String> {
     match provider {
         "memory" if production => Some("PSO_DISPATCH_PROVIDER=memory is a test transport: it is refused in production".to_owned()),
@@ -274,9 +300,8 @@ fn provider_problem(provider: &str, url: &str, production: bool) -> Option<Strin
             Some("PSO_DISPATCH_RABBITMQ_URL (or RABBITMQ_URL) is required for the rabbitmq provider".to_owned())
         }
         "rabbitmq" => pso_amqp::AmqpUrl::parse(url).err().map(|e| format!("PSO_DISPATCH_RABBITMQ_URL: {e}")),
-        "kafka" => {
-            Some("PSO_DISPATCH_PROVIDER=kafka is not available in the experimental Rust runtime yet: use redis or rabbitmq".to_owned())
-        }
+        "kafka" if url.is_empty() => Some("PSO_DISPATCH_KAFKA_BROKERS (or KAFKA_BROKERS) is required for the kafka provider".to_owned()),
+        "kafka" => pso_kafka::Brokers::parse(url).err().map(|e| format!("PSO_DISPATCH_KAFKA_BROKERS: {e}")),
         _ => Some(format!("PSO_DISPATCH_PROVIDER must be one of {} when PSO_DISPATCH_ENABLED=true", PROVIDERS.join(", "))),
     }
 }

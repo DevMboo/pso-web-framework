@@ -12,6 +12,7 @@ publish.workspace = true
 pso-core = { path = "../pso-core" }
 pso-data = { path = "../pso-data" }
 pso-json = { path = "../pso-json" }
+pso-kafka = { path = "../pso-kafka" }
 pso-amqp = { path = "../pso-amqp" }
 pso-redis = { path = "../pso-redis" }
 ring = { workspace = true, features = ["alloc"] }
