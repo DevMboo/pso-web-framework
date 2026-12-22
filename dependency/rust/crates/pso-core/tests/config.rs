@@ -1,11 +1,11 @@
-//! The configuration: defaults, every problem reported together, production rules, secret files, and refusal of capabilities the
-//! experimental runtime does not have yet.
+//! The configuration: defaults, every problem reported together, production rules, secret files, the token checks, and refusal of
+//! capabilities the experimental runtime does not have.
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use pso_core::config::{Environment, LogFormat, LogLevel, Secret, SslMode, normalize_prefix};
+use pso_core::config::{Environment, IntrospectionOnFailure, LogFormat, LogLevel, Secret, SslMode, normalize_prefix};
 use pso_core::{ConfigError, Settings};
 
 fn env(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -106,8 +106,6 @@ fn production_rules() {
 
 #[test]
 fn unsupported_capabilities_are_refused_not_ignored() {
-    let p = problems(&[("PSO_SERVICE_NAME", "billing"), ("PSO_JWT_REVOCATION_FILE", "/r.json")]);
-    assert_eq!(p, ["PSO_JWT_REVOCATION_FILE: token revocation is not available in the experimental Rust runtime yet"]);
     // Dispatch is read by pso-dispatch (DispatchSettings), not refused here
     assert!(load(&[("PSO_SERVICE_NAME", "billing"), ("PSO_DISPATCH_ENABLED", "true")]).is_ok());
     let jwt = [
@@ -118,6 +116,117 @@ fn unsupported_capabilities_are_refused_not_ignored() {
         ("PSO_JWT_ALGORITHMS", "ES256,ES512"),
     ];
     assert_eq!(problems(&jwt), ["PSO_JWT_ALGORITHMS: ES512 (P-521) is not available in the experimental Rust runtime yet"]);
+}
+
+const JWT: [(&str, &str); 4] = [
+    ("PSO_SERVICE_NAME", "billing"),
+    ("PSO_JWT_ISSUER", "https://idp.test"),
+    ("PSO_JWT_AUDIENCE", "pso-api"),
+    ("PSO_JWT_JWKS_URI", "https://idp.test/jwks"),
+];
+
+fn with_jwt(extra: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static str)> {
+    JWT.iter().chain(extra).copied().collect()
+}
+
+#[test]
+fn token_checks_need_jwt_validation_and_a_valid_revocation_file() {
+    let p = problems(&[("PSO_SERVICE_NAME", "billing"), ("PSO_JWT_REVOCATION_FILE", "/r.json")]);
+    assert_eq!(
+        p,
+        [
+            "PSO_JWT_REVOCATION_FILE / PSO_JWT_INTROSPECTION_URI need JWT validation (PSO_JWT_ISSUER, PSO_JWT_AUDIENCE, PSO_JWT_JWKS_URI)",
+            "PSO_JWT_REVOCATION_FILE: /r.json cannot be read (NotFound)",
+        ]
+    );
+    let dir = std::env::temp_dir().join(format!("pso-core-revocation-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let good = dir.join("good.json");
+    std::fs::write(&good, r#"{"jti":["a"],"subjects":[{"sub":"u","issuedBefore":"2025-12-20T00:00:00Z"}]}"#).unwrap();
+    let bad = dir.join("bad.json");
+    std::fs::write(&bad, r#"{"jti":["a"],"users":[]}"#).unwrap();
+    let good_path: &'static str = Box::leak(good.display().to_string().into_boxed_str());
+    let bad_path: &'static str = Box::leak(bad.display().to_string().into_boxed_str());
+
+    let s = load(&with_jwt(&[("PSO_JWT_REVOCATION_FILE", good_path), ("PSO_JWT_REVOCATION_RELOAD_SECONDS", "30")])).unwrap();
+    let revocation = s.jwt.unwrap().revocation.unwrap();
+    assert_eq!((revocation.file, revocation.reload_seconds), (good.clone(), 30));
+    assert_eq!(
+        problems(&with_jwt(&[("PSO_JWT_REVOCATION_FILE", bad_path), ("PSO_JWT_REVOCATION_RELOAD_SECONDS", "0")])),
+        [
+            "PSO_JWT_REVOCATION_RELOAD_SECONDS must be a whole number between 1 and 300".to_owned(),
+            format!(
+                "PSO_JWT_REVOCATION_FILE: {bad_path} is not a valid revocation list (only the keys \"jti\" and \"subjects\" are allowed)"
+            ),
+        ]
+    );
+    let missing = dir.join("missing.json").display().to_string();
+    let missing: &'static str = Box::leak(missing.into_boxed_str());
+    assert_eq!(
+        problems(&with_jwt(&[("PSO_JWT_REVOCATION_FILE", missing)])),
+        [format!("PSO_JWT_REVOCATION_FILE: {missing} cannot be read (NotFound)")]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn introspection_settings_have_the_defaults_and_rules_of_every_runtime() {
+    let s = load(&with_jwt(&[
+        ("PSO_JWT_INTROSPECTION_URI", "http://127.0.0.1:9100/introspect"),
+        ("PSO_JWT_INTROSPECTION_CLIENT_ID", "billing"),
+        ("PSO_JWT_INTROSPECTION_CLIENT_SECRET", "s3cr3t-value"),
+    ]))
+    .unwrap();
+    let i = s.jwt.unwrap().introspection.unwrap();
+    assert_eq!((i.uri.host.as_str(), i.client_id.as_str(), i.client_secret.expose()), ("127.0.0.1", "billing", "s3cr3t-value"));
+    assert_eq!((i.timeout_ms, i.cache_ttl_seconds, i.negative_cache_ttl_seconds, i.cache_max_entries), (2000, 60, 300, 10_000));
+    assert_eq!(i.on_failure, IntrospectionOnFailure::Closed);
+    assert!(!format!("{i:?}").contains("s3cr3t-value"), "the secret never shows in Debug");
+
+    let p = problems(&with_jwt(&[
+        ("PSO_JWT_INTROSPECTION_URI", "http://idp.example/introspect"),
+        ("PSO_JWT_INTROSPECTION_CLIENT_SECRET", "s3cr3t-value"),
+        ("PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE", "/run/secrets/x"),
+        ("PSO_JWT_INTROSPECTION_ON_FAILURE", "maybe"),
+        ("PSO_JWT_INTROSPECTION_TIMEOUT_MS", "50"),
+    ]));
+    assert_eq!(
+        p,
+        [
+            "PSO_JWT_INTROSPECTION_URI: must use https (plain http is accepted only for a loopback host outside production)",
+            "PSO_JWT_INTROSPECTION_CLIENT_ID is required when PSO_JWT_INTROSPECTION_URI is set",
+            "PSO_JWT_INTROSPECTION_CLIENT_SECRET and PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE are exclusive: set only one",
+            "PSO_JWT_INTROSPECTION_ON_FAILURE must be closed or open",
+            "PSO_JWT_INTROSPECTION_TIMEOUT_MS must be a whole number between 100 and 10000",
+        ]
+    );
+    assert!(p.iter().all(|m| !m.contains("s3cr3t-value")), "a problem never shows a secret");
+
+    let p = problems(&with_jwt(&[
+        ("PSO_ENV", "production"),
+        ("PSO_JWT_INTROSPECTION_URI", "https://10.0.0.5/introspect"),
+        ("PSO_JWT_INTROSPECTION_CLIENT_ID", "billing"),
+        ("PSO_JWT_INTROSPECTION_CLIENT_SECRET", "x"),
+    ]));
+    assert_eq!(
+        p,
+        ["PSO_JWT_INTROSPECTION_URI: the host is a private, link-local, metadata or otherwise blocked address (approve it explicitly: \
+          PSO_JWT_INTROSPECTION_PRIVATE_HOSTS = host:port)"]
+    );
+    assert!(
+        load(&with_jwt(&[
+            ("PSO_JWT_INTROSPECTION_URI", "https://10.0.0.5/introspect"),
+            ("PSO_JWT_INTROSPECTION_PRIVATE_HOSTS", "10.0.0.5:443"),
+            ("PSO_JWT_INTROSPECTION_CLIENT_ID", "billing"),
+            ("PSO_JWT_INTROSPECTION_CLIENT_SECRET", "x"),
+            ("PSO_JWT_INTROSPECTION_ON_FAILURE", "OPEN"),
+        ]))
+        .is_ok_and(|s| s.jwt.unwrap().introspection.unwrap().on_failure == IntrospectionOnFailure::Open)
+    );
+    assert_eq!(
+        problems(&with_jwt(&[("PSO_JWT_INTROSPECTION_CLIENT_ID", "billing")])),
+        ["PSO_JWT_INTROSPECTION_CLIENT_ID has no effect without PSO_JWT_INTROSPECTION_URI"]
+    );
 }
 
 #[test]

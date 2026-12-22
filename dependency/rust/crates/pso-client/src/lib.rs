@@ -6,6 +6,7 @@
 //! | [`client`] | [`ServiceClient`] and [`Call`]: the declared services, the path policy, the headers carried, the answer's kind |
 //! | [`resilience`] | retries with jittered backoff within one deadline, and the circuit breaker |
 //! | [`tokens`] | service credentials: client credentials and token exchange, cached and shared |
+//! | [`introspection`] | RFC 7662 token introspection of inbound tokens, cached under the token's SHA-256 |
 //! | [`error`] | [`UpstreamError`], a kind of the shared problem catalog |
 //! | [`wire`] | HTTP/1.1 requests written and answers read without I/O (strict, bounded) |
 //! | [`sender`] | one-way `POST`s to a configured URL, for PSO's own exporters (OTLP) |
@@ -16,6 +17,7 @@
 pub mod client;
 mod connect;
 pub mod error;
+pub mod introspection;
 pub mod resilience;
 pub mod sender;
 pub mod tokens;
@@ -24,6 +26,7 @@ pub mod wire;
 
 pub use client::{Call, Caller, MAX_RESPONSE_BYTES, Response, ServiceClient, path_segment};
 pub use error::{UpstreamError, UpstreamKind};
+pub use introspection::{Introspector, Refusal};
 pub use resilience::{CircuitSnapshot, CircuitState};
 pub use sender::{SendFailure, Sender};
 pub use tokens::{ServiceTokens, TokenFailure};

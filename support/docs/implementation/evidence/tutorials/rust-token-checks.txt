@@ -1,0 +1,50 @@
+# PSO for Rust (experimental): the revocation list and RFC 7662 introspection, behind the Verified blocks of docs/backends/rust/security.md
+# Captured 2026-12-22 on Windows 11, Rust 1.100.1, PostgreSQL 18 in a local container, a generated catalog service and a local identity
+# provider in Node (ES256 JWKS, /introspect with HTTP Basic). Tokens and the client secret are removed; the JSON log lines are shown
+# without their timestamp.
+
+=== revoked.json at start
+{"jti": ["stolen-1"], "subjects": [{"sub": "user-out", "issuedBefore": "2030-01-01T00:00:00Z"}]}
+
+=== calls (GET /products with each token), the file edited twice while the service ran
+valid token          -> 200
+jti listed           -> 401
+subject cut-off      -> 401
+inactive at the IdP  -> 401
+IdP drops the call   -> 401
+# revoked.json: {"jti": ["stolen-1", "fresh-1"], ...}; 6 seconds later
+fresh-1 listed now   -> 401
+# revoked.json: {"jti": ["fresh-1"], "users": []} (invalid); 6 seconds later
+after a bad edit     -> 401
+after a bad edit     -> 401
+
+=== service log (logger pso.security)
+{"level":"info","logger":"pso.security","message":"bearer token refused","service":"catalog","reason":"revoked"}
+{"level":"info","logger":"pso.security","message":"bearer token refused","service":"catalog","reason":"revoked"}
+{"level":"info","logger":"pso.security","message":"bearer token refused","service":"catalog","reason":"inactive"}
+{"level":"warn","logger":"pso.security","message":"token introspection failed; the token is refused (PSO_JWT_INTROSPECTION_ON_FAILURE=closed)","service":"catalog","error":"network"}
+{"level":"info","logger":"pso.security","message":"bearer token refused","service":"catalog","reason":"introspection_unavailable"}
+{"level":"info","logger":"pso.security","message":"the revocation list was reloaded","service":"catalog","file":"../../../revoked.json","jti":2,"subjects":1}
+{"level":"info","logger":"pso.security","message":"bearer token refused","service":"catalog","reason":"revoked"}
+{"level":"warn","logger":"pso.security","message":"the revocation list could not be reloaded; the last good list keeps applying","service":"catalog","file":"../../../revoked.json","error":"only the keys \"jti\" and \"subjects\" are allowed"}
+{"level":"info","logger":"pso.security","message":"bearer token refused","service":"catalog","reason":"revoked"}
+{"level":"info","logger":"pso.security","message":"bearer token refused","service":"catalog","reason":"revoked"}
+
+=== identity provider log of this run (requests 1 to 3 were an earlier run): the listed tokens never reached /introspect
+introspect #4: active=true
+introspect #5: active=false
+# request 6 (the "IdP drops the call" token) was closed without an answer, so it has no line
+
+=== start with an invalid configuration
+PSO: the service cannot start: the configuration is not valid:
+  - PSO_JWT_REVOCATION_FILE: ../../../bad-revoked.json is not a valid revocation list ("jti" must be a list of strings)
+  - PSO_JWT_INTROSPECTION_URI: must use https (plain http is accepted only for a loopback host outside production)
+  - PSO_JWT_INTROSPECTION_CLIENT_ID is required when PSO_JWT_INTROSPECTION_URI is set
+  - PSO_JWT_INTROSPECTION_CLIENT_SECRET or PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE is required when PSO_JWT_INTROSPECTION_URI is set
+  - PSO_JWT_INTROSPECTION_ON_FAILURE must be closed or open
+exit 1
+
+=== start with ES512
+PSO: the service cannot start: the configuration is not valid:
+  - PSO_JWT_ALGORITHMS: ES512 (P-521) is not available in the experimental Rust runtime yet
+exit 1

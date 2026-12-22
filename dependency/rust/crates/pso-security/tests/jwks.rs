@@ -156,6 +156,8 @@ fn settings(uri: &str, ca_file: Option<std::path::PathBuf>, private_hosts: &[&st
         private_hosts: private_hosts.iter().map(|h| (*h).to_owned()).collect(),
         roles_claim: "roles".to_owned(),
         clock_skew_seconds: 30,
+        revocation: None,
+        introspection: None,
     }
 }
 

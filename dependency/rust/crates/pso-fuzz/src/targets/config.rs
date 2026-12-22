@@ -48,10 +48,15 @@ const VARIABLES: &[&str] = &[
     "PSO_JWT_REVOCATION_FILE",
     "PSO_JWT_INTROSPECTION_URI",
     "PSO_OAUTH_TOKEN_URI",
+    "PSO_JWT_REVOCATION_RELOAD_SECONDS",
+    "PSO_JWT_INTROSPECTION_CLIENT_ID",
+    "PSO_JWT_INTROSPECTION_CLIENT_SECRET",
+    "PSO_JWT_INTROSPECTION_ON_FAILURE",
+    "PSO_JWT_INTROSPECTION_PRIVATE_HOSTS",
 ];
 
 /// The variables whose values are secrets.
-const SECRETS: &[&str] = &["PSO_DB_PASSWORD", "DB_PASSWORD"];
+const SECRETS: &[&str] = &["PSO_DB_PASSWORD", "DB_PASSWORD", "PSO_JWT_INTROSPECTION_CLIENT_SECRET"];
 
 /// The loader on an environment built from the input (one variable per line). Properties:
 ///

@@ -64,16 +64,7 @@ impl JwtVerifier {
     /// # Errors
     /// The [`AuthFailure`] that names why (for the log; the caller only gets the challenge).
     pub async fn verify_header(&self, authorization: Option<&str>) -> Result<Principal, AuthFailure> {
-        let authorization = authorization.filter(|a| !a.is_empty()).ok_or(AuthFailure::Missing)?;
-        if authorization.len() > MAX_TOKEN_BYTES + "Bearer ".len() {
-            return Err(AuthFailure::TooLarge);
-        }
-        let (scheme, token) = authorization.split_once(' ').unwrap_or((authorization, ""));
-        let token = token.trim();
-        if !scheme.eq_ignore_ascii_case("bearer") || token.is_empty() || token.contains(char::is_whitespace) {
-            return Err(AuthFailure::Malformed);
-        }
-        self.verify(token).await
+        self.verify(bearer_token(authorization)?).await
     }
 
     /// Validates a compact JWS token.
@@ -141,6 +132,23 @@ impl JwtVerifier {
             _ => Err(AuthFailure::Invalid),
         }
     }
+}
+
+/// The token of an `Authorization` header value: `Bearer <token>`, the scheme without case.
+///
+/// # Errors
+/// [`AuthFailure::Missing`], [`AuthFailure::TooLarge`] or [`AuthFailure::Malformed`].
+pub fn bearer_token(authorization: Option<&str>) -> Result<&str, AuthFailure> {
+    let authorization = authorization.filter(|a| !a.is_empty()).ok_or(AuthFailure::Missing)?;
+    if authorization.len() > MAX_TOKEN_BYTES + "Bearer ".len() {
+        return Err(AuthFailure::TooLarge);
+    }
+    let (scheme, token) = authorization.split_once(' ').unwrap_or((authorization, ""));
+    let token = token.trim();
+    if !scheme.eq_ignore_ascii_case("bearer") || token.is_empty() || token.contains(char::is_whitespace) {
+        return Err(AuthFailure::Malformed);
+    }
+    Ok(token)
 }
 
 fn json_object(segment: &str) -> Option<Value> {

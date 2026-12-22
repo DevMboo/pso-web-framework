@@ -50,6 +50,8 @@ fn verifier(doc: &Value, algorithms: Vec<String>) -> JwtVerifier {
         private_hosts: Vec::new(),
         roles_claim: "roles".to_owned(),
         clock_skew_seconds: 30,
+        revocation: None,
+        introspection: None,
     };
     let cache = JwksCache::new(Arc::new(Offline), None);
     assert!(cache.load(doc.get("jwks").unwrap()) > 0);

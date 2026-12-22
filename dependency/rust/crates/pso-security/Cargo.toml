@@ -12,6 +12,7 @@ publish.workspace = true
 pso-core = { path = "../pso-core" }
 pso-json = { path = "../pso-json" }
 pso-http = { path = "../pso-http" }
+pso-client = { path = "../pso-client" }
 ring = { workspace = true, features = ["alloc"] }
 tokio = { workspace = true, features = ["net", "io-util", "time", "sync"] }
 rustls = { workspace = true, features = ["ring", "std", "tls12"] }

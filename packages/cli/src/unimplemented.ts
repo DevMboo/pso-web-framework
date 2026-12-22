@@ -11,7 +11,7 @@ export const NOT_IMPLEMENTED: readonly string[] = [];
  * in step. When a capability is implemented, it leaves this list and its page returns to `implemented` in the same change.
  */
 export const MISSING_CAPABILITIES: ReadonlyArray<{ capability: string; page: string }> = [
-  { capability: "Rust (experimental): token revocation lists, RFC 7662 token introspection and the ES512 algorithm", page: "backends/rust/security" },
+  { capability: "Rust (experimental): the ES512 algorithm", page: "backends/rust/security" },
   { capability: "Rust (experimental): pso test --coverage and --watch", page: "backends/rust/testing" },
 ];
 

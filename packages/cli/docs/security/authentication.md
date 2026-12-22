@@ -9,7 +9,7 @@ status: implemented
 > [!STATUS]
 > A revocation list (a file, or a Redis set in the orchestrator) and token introspection (RFC 7662) can be added after local validation, in every runtime; a refused token gets the same `401` as an expired one.
 >
-> **Not validated:** introspection over https with a private CA (`caFile`) is not exercised by a test in any runtime; the tests use a loopback http server.
+> **Not validated:** introspection over https with a private CA (`caFile`) is exercised only by the Rust runtime's tests; the other runtimes test it with a loopback http server.
 >
 > **By design:** PSO validates tokens and is not an identity provider: it issues no production tokens and stores no passwords (`pso idp:dev` and `pso dev:token` are development tools). Token exchange is covered on [Service identity](/security/transport/service-identity).
 
@@ -176,7 +176,7 @@ The list is a JSON file that you control. It is checked again for changes every 
 
 Several orchestrator instances can share one list held in Redis: `revocation.redisUrl` (`PSO_JWT_REVOCATION_REDIS_URL`) and `revocation.redisKey` (default `pso:revoked:jti`). Every request runs `SISMEMBER <key> <jti>`, so an id you add with `SADD` takes effect at once. This uses the `ioredis` package that the shared rate limit uses. A non-local Redis must use `rediss://` in production. If Redis cannot be read, the token is refused unless `revocation.onFailure` is `open`. The file and the Redis set can be used together.
 
-The file format is a cross-runtime contract, checked by one shared set of cases: the orchestrator, the Spring starter and the .NET, PHP and Python SDKs reach the same verdict for every case.
+The file format is a cross-runtime contract, checked by one shared set of cases: the orchestrator, the Spring starter and the .NET, PHP, Python and Rust SDKs reach the same verdict for every case.
 
 ### Token introspection (RFC 7662)
 

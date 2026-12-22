@@ -105,7 +105,7 @@ pub(crate) fn form_encode(text: &str) -> String {
 }
 
 /// RFC 6749 2.3.1: both parts form-urlencoded before the Basic encoding.
-fn basic_credentials(client_id: &str, secret: &str) -> String {
+pub(crate) fn basic_credentials(client_id: &str, secret: &str) -> String {
     format!("Basic {}", pso_core::base64::standard::encode(format!("{}:{}", form_encode(client_id), form_encode(secret)).as_bytes()))
 }
 

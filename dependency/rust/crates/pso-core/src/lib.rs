@@ -6,6 +6,7 @@
 //! | [`problem`] | RFC 9457 Problem Details with the shared catalog and member order |
 //! | [`correlation`] | correlation ids and W3C trace context |
 //! | [`log`], [`redact`] | redacted structured logs, exported as OTLP log records when configured |
+//! | [`revocation`] | the token revocation list of `PSO_JWT_REVOCATION_FILE` (shared contract) |
 //! | [`trace`] | spans: W3C trace context, kinds and attributes, the bounded queue the OTLP exporter drains |
 //! | [`metrics`] | Prometheus text metrics |
 //! | [`ids`], [`time`], [`decimal`] | UUIDs and random ids, RFC 3339 instants, exact decimals |
@@ -21,6 +22,7 @@ pub mod log;
 pub mod metrics;
 pub mod problem;
 pub mod redact;
+pub mod revocation;
 pub mod time;
 pub mod trace;
 pub mod url;

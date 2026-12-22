@@ -87,7 +87,7 @@ test("the commented settings file of service-rust names every variable the runti
   const listed = new Set(text.match(/\b(?:PSO_[A-Z0-9_]+|PORT|HOST)\b/g));
   const crates = join(TEMPLATES_DIR, "..", "..", "..", "dependency", "rust", "crates");
   // pso-core reads the service settings (and the upstreams, PSO_OAUTH_*, PSO_OTEL_*); pso-dispatch reads PSO_DISPATCH_* (its trust keys too)
-  const config = ["pso-core/src/config.rs", "pso-core/src/config/upstream.rs", "pso-core/src/config/telemetry.rs", "pso-dispatch/src/settings.rs", "pso-dispatch/src/trust.rs"].map((f) => readFileSync(join(crates, ...f.split("/")), "utf8")).join("\n");
+  const config = ["pso-core/src/config.rs", "pso-core/src/config/upstream.rs", "pso-core/src/config/telemetry.rs", "pso-core/src/config/token_checks.rs", "pso-dispatch/src/settings.rs", "pso-dispatch/src/trust.rs"].map((f) => readFileSync(join(crates, ...f.split("/")), "utf8")).join("\n");
   const read = new Set([...config.matchAll(/"((?:PSO_[A-Z0-9_]+[A-Z0-9])|PORT|HOST)"/g)].map((m) => m[1]!));
   assert.ok(read.size > 30, "the settings reader was found");
   assert.deepEqual([...read].filter((v) => !listed.has(v)).sort(), [], "read by the runtime, missing from the file");

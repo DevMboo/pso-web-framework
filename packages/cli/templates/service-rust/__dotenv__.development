@@ -43,6 +43,19 @@
 # An identity provider on a private network or with its own certificate authority:
 # PSO_JWT_JWKS_PRIVATE_HOSTS=idp:8443   # host:port approvals (any other private address is refused)
 # PSO_JWT_JWKS_CA_FILE=                 # PEM file of its authority
+# Opt-in checks after local validation; a refused token gets the same 401 as an expired one, the reason goes to the log.
+# PSO_JWT_REVOCATION_FILE=              # JSON list: {"jti": [...], "subjects": [{"sub": "...", "issuedBefore": 1766188800}]}
+# PSO_JWT_REVOCATION_RELOAD_SECONDS=5   # how often the file is checked for changes (1 to 300)
+# PSO_JWT_INTROSPECTION_URI=            # RFC 7662 endpoint (https; http only to loopback outside production)
+# PSO_JWT_INTROSPECTION_CLIENT_ID={{name}}
+#   PSO_JWT_INTROSPECTION_CLIENT_SECRET goes in .env (a secret), or PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE names the file.
+# PSO_JWT_INTROSPECTION_TIMEOUT_MS=2000 # the whole request (100 to 10000)
+# PSO_JWT_INTROSPECTION_CACHE_TTL_SECONDS=60            # active answers (0 to 3600), never beyond the token's exp
+# PSO_JWT_INTROSPECTION_NEGATIVE_CACHE_TTL_SECONDS=300  # inactive answers (0 to 3600)
+# PSO_JWT_INTROSPECTION_CACHE_MAX_ENTRIES=10000         # answers kept (1 to 100000)
+# PSO_JWT_INTROSPECTION_ON_FAILURE=closed   # closed (no answer = 401) | open (accept the locally validated token)
+# PSO_JWT_INTROSPECTION_CA_FILE=        # PEM authority of the endpoint
+# PSO_JWT_INTROSPECTION_PRIVATE_HOSTS=  # host:port approvals of an endpoint on a private address
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 # CORS: leave it empty. Browsers talk to the orchestrator (the shells are served on its origin), and the orchestrator calls this
@@ -151,6 +164,4 @@
 # PSO_OAUTH_PRIVATE_HOSTS=              # host:port approvals of a token endpoint on a private address (https only)
 
 # ---------------------------------------------------------------------------------------------------------------------------------
-# Not available in the experimental Rust runtime yet. Setting any of these stops the start with a message, it is never ignored:
-#   PSO_JWT_REVOCATION_FILE, PSO_JWT_INTROSPECTION_URI.
-#   Per-route and per-caller rate limits are not available either.
+# Not available in the experimental Rust runtime yet: per-route and per-caller rate limits, and the ES512 algorithm (refused at start).

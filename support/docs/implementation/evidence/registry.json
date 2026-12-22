@@ -729,7 +729,7 @@
       ]
     },
     "backends/rust/security": {
-      "verified": 2,
+      "verified": 5,
       "evidence": [
         {
           "kind": "transcript",
@@ -738,6 +738,14 @@
         {
           "kind": "test",
           "artifact": "packages/cli/test/runtime-rust.test.ts"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/rust-token-checks.txt"
+        },
+        {
+          "kind": "test",
+          "artifact": "dependency/rust/crates/pso-security/tests/checks.rs"
         }
       ]
     },

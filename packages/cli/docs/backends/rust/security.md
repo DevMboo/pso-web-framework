@@ -1,13 +1,13 @@
 ---
 title: Rust security
-description: How a Rust service declares who may call each route, how it validates JWTs, what a refused request looks like, and the security the experimental runtime does not have yet.
+description: How a Rust service declares who may call each route, how it validates JWTs, the revocation list and token introspection, what a refused request looks like, and the security the experimental runtime does not have yet.
 order: 4
 status: partial
-keywords: [rust, security, jwt, jwks, scopes, roles, access, deny by default, cors, tls, mutual tls, experimental]
+keywords: [rust, security, jwt, jwks, scopes, roles, access, deny by default, revocation, introspection, rfc 7662, cors, tls, mutual tls, experimental]
 related: [backends/rust/configuration, backends/rust/overview, backends/security-integration, security/authentication, security/authorization]
 ---
 > [!STATUS]
-> **Not implemented:** token revocation lists (`PSO_JWT_REVOCATION_FILE`), RFC 7662 token introspection (`PSO_JWT_INTROSPECTION_URI`) and the ES512 algorithm in the experimental Rust runtime. A setting of either stops the start; use short-lived tokens, or a service of another runtime when a route needs them.
+> **Not implemented:** the ES512 algorithm (P-521) in the experimental Rust runtime: `PSO_JWT_ALGORITHMS` with `ES512` stops the start. Use ES256, ES384, RS256 or PS256, or a service of another runtime when the identity provider signs only with ES512.
 
 A Rust service is deny-by-default and checks every token itself. The orchestrator may check scopes early, but that check is a convenience: the service's own access rules decide ([Security integration](/backends/security-integration)).
 
@@ -99,6 +99,56 @@ The signing keys come from the JWKS endpoint:
 
 Without the JWT settings, every protected route answers `401`: the service fails closed. `pso dev` gives it a development identity, and `pso dev:token` issues tokens that identity signs. `pso dev:token --service <name>` gives a token with exactly the scopes that service's route tables use, to call it directly on its port.
 
+## Revocation list and token introspection
+
+A signed token stays valid until it expires. Two opt-in checks refuse it earlier. They run only after the token passed every check above, in this order, with the same variables, defaults and rules as every other runtime ([Authentication](/security/authentication#revocation-list-and-token-introspection)):
+
+1. **Revocation list.** `PSO_JWT_REVOCATION_FILE` names a JSON file you control: `{"jti": [...], "subjects": [{"sub": "...", "issuedBefore": ...}]}`. A listed `jti` is refused, and so is every token of a listed subject issued strictly before `issuedBefore` (epoch seconds or an RFC 3339 time), or without `iat`. The file is checked for changes every `PSO_JWT_REVOCATION_RELOAD_SECONDS` (default 5), so revoking a token needs no restart. It must be valid at start; a later invalid or unreadable version is ignored, with one warning, and the last good list stays in force.
+2. **Token introspection (RFC 7662).** `PSO_JWT_INTROSPECTION_URI` with `PSO_JWT_INTROSPECTION_CLIENT_ID` and `PSO_JWT_INTROSPECTION_CLIENT_SECRET` (or `_CLIENT_SECRET_FILE`, a mounted secret) asks the identity provider whether the token is still active: a `POST` of `token=...&token_type_hint=access_token` with HTTP Basic, no redirects, 64 KiB at most, the whole exchange within `PSO_JWT_INTROSPECTION_TIMEOUT_MS` (default 2000). The endpoint follows the JWKS rules: https (plain http only to loopback outside production), `PSO_JWT_INTROSPECTION_CA_FILE` for a private authority, `PSO_JWT_INTROSPECTION_PRIVATE_HOSTS` to approve a private address.
+
+| Introspection answer | Result |
+|---|---|
+| `200` with `"active": true` | accepted, and reused for `PSO_JWT_INTROSPECTION_CACHE_TTL_SECONDS` (default 60) |
+| `"active": true` for another `sub` than the token's | refused, as inactive |
+| `"active": false` | refused, and reused for `PSO_JWT_INTROSPECTION_NEGATIVE_CACHE_TTL_SECONDS` (default 300) |
+| no usable answer: timeout, connection or TLS error, a status other than `200`, a body without a boolean `active` | refused with `PSO_JWT_INTROSPECTION_ON_FAILURE=closed` (the default), accepted on its local validation with `open`; never cached |
+
+The cache holds at most `PSO_JWT_INTROSPECTION_CACHE_MAX_ENTRIES` (default 10000) answers, keyed by the SHA-256 of the token, never the token itself. An answer is never reused past the token's `exp`, nor, when active, past the `exp` in the answer; a token without `exp` is asked about every time.
+
+A refused token gets the ordinary `401` with `www-authenticate: Bearer error="invalid_token"`, the same as an expired one: the caller cannot learn why. The reason goes to the service log, never with the token or the secret. Captured from a generated service with a revocation file and a local identity provider (JWKS and introspection), then the file edited twice while it ran:
+
+```text evidence="verified"
+valid token          -> 200
+jti listed           -> 401
+subject cut-off      -> 401
+inactive at the IdP  -> 401
+IdP drops the call   -> 401
+fresh-1 listed now   -> 401
+after a bad edit     -> 401
+```
+
+```json evidence="verified"
+{"level":"info","logger":"pso.security","message":"bearer token refused","service":"catalog","reason":"revoked"}
+{"level":"info","logger":"pso.security","message":"bearer token refused","service":"catalog","reason":"inactive"}
+{"level":"warn","logger":"pso.security","message":"token introspection failed; the token is refused (PSO_JWT_INTROSPECTION_ON_FAILURE=closed)","service":"catalog","error":"network"}
+{"level":"info","logger":"pso.security","message":"bearer token refused","service":"catalog","reason":"introspection_unavailable"}
+{"level":"info","logger":"pso.security","message":"the revocation list was reloaded","service":"catalog","file":"../../../revoked.json","jti":2,"subjects":1}
+{"level":"warn","logger":"pso.security","message":"the revocation list could not be reloaded; the last good list keeps applying","service":"catalog","file":"../../../revoked.json","error":"only the keys \"jti\" and \"subjects\" are allowed"}
+```
+
+The listed tokens never reached the introspection endpoint: the revocation list is checked first. A configuration that cannot work stops the start, with every problem at once and no secret in the messages:
+
+```text evidence="verified"
+PSO: the service cannot start: the configuration is not valid:
+  - PSO_JWT_REVOCATION_FILE: ../../../bad-revoked.json is not a valid revocation list ("jti" must be a list of strings)
+  - PSO_JWT_INTROSPECTION_URI: must use https (plain http is accepted only for a loopback host outside production)
+  - PSO_JWT_INTROSPECTION_CLIENT_ID is required when PSO_JWT_INTROSPECTION_URI is set
+  - PSO_JWT_INTROSPECTION_CLIENT_SECRET or PSO_JWT_INTROSPECTION_CLIENT_SECRET_FILE is required when PSO_JWT_INTROSPECTION_URI is set
+  - PSO_JWT_INTROSPECTION_ON_FAILURE must be closed or open
+```
+
+The checks are PSO's own code (`pso_core::revocation`, `pso_security::checks`, `pso_client::introspection`), over the HTTP/1.1, TLS and address policy of the service client. The revocation contract shared by every runtime (`support/fixtures/contracts/revocation`) runs in the crate's tests, and so do introspection over https with a private authority and with an untrusted one.
+
 ## Problem responses
 
 A refused request is an RFC 9457 problem with a PSO code and the correlation id, the same as in every runtime. The caller learns only that the token was refused; the reason (expired, wrong audience, unknown key) goes to the service log:
@@ -134,6 +184,8 @@ Mutual TLS is what makes the orchestrator the only client that reaches the servi
 
 - **Every request is `401` with a token you trust.** Read the service log: the line of the refused request gives the reason. The usual causes are the issuer (`https://idp/realms/x` is not `https://idp/realms/x/`), the audience, or a JWKS endpoint the service cannot reach.
 - **The start stops at `PSO_JWT_JWKS_URI: must use https`.** Use HTTPS, or a loopback address in development.
+- **Every token is refused after you set `PSO_JWT_INTROSPECTION_URI`.** Look for `token introspection failed` in the log: `status_401` means the identity provider refused the client id or secret, `blocked_address` an endpoint on a private address that `PSO_JWT_INTROSPECTION_PRIVATE_HOSTS` does not approve, `tls` a certificate the service does not trust (`PSO_JWT_INTROSPECTION_CA_FILE`).
+- **A token you revoked still passes.** The file is checked at most every `PSO_JWT_REVOCATION_RELOAD_SECONDS`. If the log says `could not be reloaded`, the edit is invalid and the previous list is still in force.
 - **`403` with the right scope in the token.** The orchestrator and the service may read different claims: the scope must be in `scope` or `scp`, separated by spaces or commas.
 
 ## Common mistakes
@@ -141,3 +193,4 @@ Mutual TLS is what makes the orchestrator the only client that reaches the servi
 - **Making a route public to test it.** Use `pso dev:token --scopes ...` instead. A public route is public in production too.
 - **Checking a role inside a handler when the route table can say it.** Put the rule in `routes.rs`, where a reviewer reads all the routes together, and keep handler checks for rules that depend on the data.
 - **Trusting a header such as `X-User-Id`.** The caller is `request.principal()`, from a verified token, and nothing else.
+- **`PSO_JWT_INTROSPECTION_ON_FAILURE=open` to silence refusals.** With `open`, a token revoked at the identity provider is accepted whenever the provider cannot be reached. Fix the endpoint or its credentials instead.

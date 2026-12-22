@@ -4,8 +4,7 @@
 //! Every problem is collected and reported together when the service starts; a value is never printed, only the variable's name. Secrets
 //! never come from a file in the image: `PSO_SECRET_FILES=DB_PASSWORD` reads `/run/secrets/DB_PASSWORD` into the variable `DB_PASSWORD`.
 //!
-//! Capabilities that the experimental Rust runtime does not have yet (revocation, introspection) are refused when they are configured,
-//! never ignored.
+//! A capability that the experimental Rust runtime does not have (the ES512 algorithm) is refused when it is configured, never ignored.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -14,9 +13,11 @@ use std::path::{Path, PathBuf};
 use crate::url::{Url, split_host_port};
 
 mod telemetry;
+mod token_checks;
 mod upstream;
 
 pub use telemetry::{OtlpProtocol, TelemetrySettings};
+pub use token_checks::{IntrospectionOnFailure, IntrospectionSettings, RevocationSettings};
 pub use upstream::{OAuthAuthMethod, OAuthSettings, Resilience, UpstreamAuth, UpstreamSettings};
 
 /// The directory of mounted secret files.
@@ -100,6 +101,10 @@ pub struct JwtSettings {
     pub roles_claim: String,
     /// The tolerance on `exp` and `nbf`.
     pub clock_skew_seconds: u32,
+    /// The revocation list checked after local validation (`PSO_JWT_REVOCATION_*`), when configured.
+    pub revocation: Option<RevocationSettings>,
+    /// RFC 7662 introspection after local validation (`PSO_JWT_INTROSPECTION_*`), when configured.
+    pub introspection: Option<IntrospectionSettings>,
 }
 
 /// `PSO_DB_SSLMODE`: how the PostgreSQL connection uses TLS.
@@ -272,7 +277,6 @@ impl Settings {
 
         let tls = read_tls(&r, p);
         let jwt = read_jwt(&r, production, p);
-        read_unsupported(&r, p);
         let (upstreams, oauth) = upstream::read(&r, production, p);
         let telemetry = telemetry::read(&r, &service, production, p);
 
@@ -376,6 +380,7 @@ fn read_logging(r: &Reader<'_>, p: &mut Vec<String>) -> (LogLevel, LogFormat) {
 fn read_jwt(r: &Reader<'_>, production: bool, p: &mut Vec<String>) -> Option<JwtSettings> {
     let (issuer, audience, jwks) = (r.get("PSO_JWT_ISSUER"), r.get("PSO_JWT_AUDIENCE"), r.get("PSO_JWT_JWKS_URI"));
     if issuer.is_none() && audience.is_none() && jwks.is_none() {
+        let _ = token_checks::read(r, false, production, p);
         if production {
             p.push("PSO_JWT_ISSUER, PSO_JWT_AUDIENCE and PSO_JWT_JWKS_URI must be configured in production".to_owned());
         }
@@ -415,6 +420,7 @@ fn read_jwt(r: &Reader<'_>, production: bool, p: &mut Vec<String>) -> Option<Jwt
         }
     }
     let clock_skew_seconds = r.int("PSO_JWT_CLOCK_SKEW_SECONDS", 30, 0, 300, p);
+    let (revocation, introspection) = token_checks::read(r, true, production, p);
     Some(JwtSettings {
         issuer: issuer?.to_owned(),
         audience: audience?.to_owned(),
@@ -424,6 +430,8 @@ fn read_jwt(r: &Reader<'_>, production: bool, p: &mut Vec<String>) -> Option<Jwt
         private_hosts,
         roles_claim: r.get("PSO_JWT_ROLES_CLAIM").unwrap_or("roles").to_owned(),
         clock_skew_seconds,
+        revocation,
+        introspection,
     })
 }
 
@@ -437,18 +445,6 @@ fn jwks_problem(raw: &str) -> Result<Url, String> {
         Ok(url)
     } else {
         Err("must use https (plain http is accepted only for loopback in development)".to_owned())
-    }
-}
-
-/// Settings of capabilities the experimental Rust runtime does not have yet.
-fn read_unsupported(r: &Reader<'_>, p: &mut Vec<String>) {
-    const LATER: &str = "is not available in the experimental Rust runtime yet";
-    let mut flagged = |name: &str, what: &str| p.push(format!("{name}: {what} {LATER}"));
-    if r.get("PSO_JWT_REVOCATION_FILE").is_some() {
-        flagged("PSO_JWT_REVOCATION_FILE", "token revocation");
-    }
-    if r.get("PSO_JWT_INTROSPECTION_URI").is_some() {
-        flagged("PSO_JWT_INTROSPECTION_URI", "token introspection");
     }
 }
 

@@ -1,10 +1,12 @@
-//! The shared contracts of every PSO runtime (`support/fixtures/contracts`): the problem catalog and the correlation id rule.
+//! The shared contracts of every PSO runtime (`support/fixtures/contracts`): the problem catalog, the correlation id rule and the token
+//! revocation list.
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use std::path::PathBuf;
 
 use pso_core::correlation::{accept_correlation_id, is_safe_correlation_id};
 use pso_core::problem::{CONTENT_TYPE, FieldProblem, KINDS, Kind, Problem};
+use pso_core::revocation::RevocationList;
 use pso_json::Value;
 
 /// `PSO_FIXTURES`, or `support/fixtures/contracts` found by walking up from this crate (the layout of the other SDK tests).
@@ -25,6 +27,24 @@ fn fixtures() -> PathBuf {
 fn load(rel: &str) -> Value {
     let text = std::fs::read_to_string(fixtures().join(rel)).unwrap();
     pso_json::parse(&text).unwrap()
+}
+
+#[test]
+fn the_revocation_list_gives_every_case_its_verdict() {
+    let contract = load("revocation/cases.json");
+    let list = RevocationList::parse(pso_json::to_string(contract.get("list").unwrap()).as_bytes()).unwrap();
+    let cases = contract.get("cases").and_then(Value::as_array).unwrap();
+    assert!(cases.len() >= 12);
+    for case in cases {
+        let name = case.get("name").and_then(Value::as_str).unwrap();
+        let expected = case.get("revoked").and_then(Value::as_bool).unwrap();
+        assert_eq!(list.revoked(case.get("claims").unwrap()), expected, "{name}");
+    }
+    for case in contract.get("invalid").and_then(Value::as_array).unwrap() {
+        let name = case.get("name").and_then(Value::as_str).unwrap();
+        let content = case.get("content").and_then(Value::as_str).unwrap();
+        assert!(RevocationList::parse(content.as_bytes()).is_err(), "{name}");
+    }
 }
 
 #[test]

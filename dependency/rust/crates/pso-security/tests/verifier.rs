@@ -86,6 +86,8 @@ fn setup(roles_claim: &str) -> (Signer, JwtVerifier) {
         private_hosts: Vec::new(),
         roles_claim: roles_claim.to_owned(),
         clock_skew_seconds: 30,
+        revocation: None,
+        introspection: None,
     };
     let cache = JwksCache::new(Arc::new(Offline), None);
     cache.load(&pso_json::object! { "keys" => vec![signer.jwk("k1")] });

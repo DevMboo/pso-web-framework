@@ -92,14 +92,14 @@ The exporter is PSO's own code (crate `pso-otel`: the protobuf and JSON encoding
 
 ## What the experimental runtime refuses
 
-A setting of a capability this runtime does not have yet stops the start. It is never accepted and silently ignored, because a service that seems configured to check revoked tokens but never does is worse than one that does not start:
+A setting of a capability this runtime does not have yet stops the start. It is never accepted and silently ignored, because a service that seems configured one way but behaves another is worse than one that does not start:
 
 ```text evidence="verified"
 PSO: the service cannot start: the configuration is not valid:
-  - PSO_JWT_REVOCATION_FILE: token revocation is not available in the experimental Rust runtime yet
+  - PSO_JWT_ALGORITHMS: ES512 (P-521) is not available in the experimental Rust runtime yet
 ```
 
-The same happens with `PSO_JWT_INTROSPECTION_URI`. [Security](/backends/rust/security) says what is missing and what to do instead.
+[Security](/backends/rust/security) says what to use instead. The revocation list (`PSO_JWT_REVOCATION_*`) and token introspection (`PSO_JWT_INTROSPECTION_*`) are read like every other setting: [Security](/backends/rust/security#revocation-list-and-token-introspection) lists them.
 
 The services this one calls (`PSO_UPSTREAM_<NAME>`) and its service credentials (`PSO_OAUTH_*`) are read like every other setting: [Calls to other services](/backends/rust/http-client) lists them.
 

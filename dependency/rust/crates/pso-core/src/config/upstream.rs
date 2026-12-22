@@ -343,7 +343,13 @@ fn read_oauth(r: &Reader<'_>, with_auth: &[&UpstreamSettings], production: bool,
     } else if client_id.chars().count() > 256 || client_id.chars().any(char::is_control) {
         p.push("PSO_OAUTH_CLIENT_ID must be 1 to 256 characters without control characters".to_owned());
     }
-    let client_secret = read_client_secret(r, p);
+    let client_secret = read_secret(
+        r,
+        "PSO_OAUTH_CLIENT_SECRET",
+        "PSO_OAUTH_CLIENT_SECRET_FILE",
+        "PSO_OAUTH_CLIENT_SECRET or PSO_OAUTH_CLIENT_SECRET_FILE is required for service credentials",
+        p,
+    );
     let methods = [("client_secret_basic", OAuthAuthMethod::ClientSecretBasic), ("client_secret_post", OAuthAuthMethod::ClientSecretPost)];
     let auth_method =
         r.choice("PSO_OAUTH_AUTH_METHOD", OAuthAuthMethod::ClientSecretBasic, &methods, "client_secret_basic or client_secret_post", p);
@@ -394,17 +400,18 @@ fn token_uri(raw: &str, private_hosts: &[String], production: bool) -> Result<Ur
     Ok(url)
 }
 
-fn read_client_secret(r: &Reader<'_>, p: &mut Vec<String>) -> Secret {
-    let inline = r.get("PSO_OAUTH_CLIENT_SECRET").unwrap_or_default();
-    let file = r.get("PSO_OAUTH_CLIENT_SECRET_FILE").map_or("", str::trim);
-    let var = "PSO_OAUTH_CLIENT_SECRET_FILE";
+/// A client secret given inline (`inline_var`) or as a file (`file_var`, at most 4 KiB, trimmed): exactly one of the two.
+pub(super) fn read_secret(r: &Reader<'_>, inline_var: &str, file_var: &str, missing: &str, p: &mut Vec<String>) -> Secret {
+    let inline = r.get(inline_var).unwrap_or_default();
+    let file = r.get(file_var).map_or("", str::trim);
+    let var = file_var;
     if !inline.is_empty() && !file.is_empty() {
-        p.push("PSO_OAUTH_CLIENT_SECRET and PSO_OAUTH_CLIENT_SECRET_FILE are exclusive: set only one".to_owned());
+        p.push(format!("{inline_var} and {file_var} are exclusive: set only one"));
         return Secret::default();
     }
     if file.is_empty() {
         if inline.trim().is_empty() {
-            p.push("PSO_OAUTH_CLIENT_SECRET or PSO_OAUTH_CLIENT_SECRET_FILE is required for service credentials".to_owned());
+            p.push(missing.to_owned());
         }
         return Secret::new(inline.trim());
     }
