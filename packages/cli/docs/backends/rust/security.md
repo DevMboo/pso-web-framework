@@ -147,7 +147,7 @@ PSO: the service cannot start: the configuration is not valid:
   - PSO_JWT_INTROSPECTION_ON_FAILURE must be closed or open
 ```
 
-The checks are PSO's own code (`pso_core::revocation`, `pso_security::checks`, `pso_client::introspection`), over the HTTP/1.1, TLS and address policy of the service client. The revocation contract shared by every runtime (`support/fixtures/contracts/revocation`) runs in the crate's tests, and so do introspection over https with a private authority and with an untrusted one.
+The checks are PSO's own code (`pso_core::revocation`, `pso_security::checks`, `pso_client::introspection`), over the HTTP/1.1, TLS and address policy of the service client. The set of revocation cases every runtime shares runs in the crate's tests, and so do introspection over https with a private authority and with an untrusted one.
 
 ## Problem responses
 
