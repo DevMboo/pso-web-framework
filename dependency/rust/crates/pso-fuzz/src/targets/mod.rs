@@ -1,7 +1,9 @@
 //! The parsers under test. Each function takes the raw input, runs the parser, and returns an outcome label or the broken property;
 //! [`all`] gives each one with its seeds and dictionary, for the engine. The libFuzzer harness calls the same functions.
 
+pub mod amqp;
 pub mod config;
+pub mod dispatch;
 pub mod http;
 pub mod json;
 pub mod jwt;
@@ -18,6 +20,28 @@ pub fn all() -> Vec<Target> {
         Target { name: "jwt", seeds: jwt::jwt_seeds(), dictionary: jwt::DICTIONARY, check: jwt::jwt, max_len: 8 * 1024 },
         Target { name: "jwks", seeds: jwt::jwks_seeds(), dictionary: jwt::DICTIONARY, check: jwt::jwks, max_len: 16 * 1024 },
         Target { name: "config", seeds: config::config_seeds(), dictionary: config::DICTIONARY, check: config::config, max_len: 4 * 1024 },
+        Target {
+            name: "envelope",
+            seeds: dispatch::envelope_seeds(),
+            dictionary: dispatch::ENVELOPE_DICTIONARY,
+            check: dispatch::envelope,
+            max_len: 16 * 1024,
+        },
+        Target {
+            name: "resp",
+            seeds: dispatch::resp_seeds(),
+            dictionary: dispatch::RESP_DICTIONARY,
+            check: dispatch::resp,
+            max_len: 8 * 1024,
+        },
+        Target {
+            name: "regex",
+            seeds: dispatch::regex_seeds(),
+            dictionary: dispatch::REGEX_DICTIONARY,
+            check: dispatch::regex,
+            max_len: 2 * 1024,
+        },
+        Target { name: "amqp", seeds: amqp::seeds(), dictionary: amqp::DICTIONARY, check: amqp::amqp, max_len: 8 * 1024 },
     ]
 }
 

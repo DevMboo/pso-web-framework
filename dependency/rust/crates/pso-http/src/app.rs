@@ -60,6 +60,12 @@ pub trait ReadinessCheck: Send + Sync {
     fn check(&self) -> BoxFuture<'_, (bool, String)>;
 }
 
+/// Series a component adds to `/metrics` (Dispatch, for one): complete lines of the Prometheus text format.
+pub trait MetricsSource: Send + Sync {
+    /// The lines, each ending with a line feed.
+    fn render(&self) -> String;
+}
+
 /// A service: its state, its routes and the PSO pipeline around them.
 pub struct App<S> {
     state: Arc<S>,
@@ -73,6 +79,7 @@ pub struct App<S> {
     policy: RatePolicy,
     trusted: Vec<Cidr>,
     checks: Vec<(String, Arc<dyn ReadinessCheck>)>,
+    sources: Vec<Arc<dyn MetricsSource>>,
     draining: AtomicBool,
 }
 
@@ -85,6 +92,7 @@ pub struct AppBuilder<S> {
     metrics: Option<Arc<Metrics>>,
     authenticator: Arc<dyn Authenticator>,
     checks: Vec<(String, Arc<dyn ReadinessCheck>)>,
+    sources: Vec<Arc<dyn MetricsSource>>,
 }
 
 impl<S: Send + Sync + 'static> AppBuilder<S> {
@@ -121,6 +129,13 @@ impl<S: Send + Sync + 'static> AppBuilder<S> {
     pub fn check(mut self, name: &str, check: Arc<dyn ReadinessCheck>) -> AppBuilder<S> {
         self.checks.push((name.to_owned(), check));
         self.checks.sort_by(|a, b| a.0.cmp(&b.0));
+        self
+    }
+
+    /// Series added to `/metrics`.
+    #[must_use]
+    pub fn metrics_source(mut self, source: Arc<dyn MetricsSource>) -> AppBuilder<S> {
+        self.sources.push(source);
         self
     }
 
@@ -162,6 +177,7 @@ impl<S: Send + Sync + 'static> AppBuilder<S> {
             metrics,
             authenticator: self.authenticator,
             checks: self.checks,
+            sources: self.sources,
             draining: AtomicBool::new(false),
         })
     }
@@ -184,6 +200,7 @@ impl<S: Send + Sync + 'static> App<S> {
             metrics: None,
             authenticator: Arc::new(RejectAll),
             checks: Vec::new(),
+            sources: Vec::new(),
         }
     }
 
@@ -414,7 +431,13 @@ impl<S: Send + Sync + 'static> App<S> {
                 let body = pso_json::object! { "status" => if ok { "UP" } else { "DOWN" }, "checks" => checks };
                 Response::json(if ok { 200 } else { 503 }, &body)
             }
-            _ => Response::bytes(200, "text/plain; version=0.0.4", self.metrics.render(&[]).into_bytes()),
+            _ => {
+                let mut text = self.metrics.render(&[]);
+                for source in &self.sources {
+                    text.push_str(&source.render());
+                }
+                Response::bytes(200, "text/plain; version=0.0.4", text.into_bytes())
+            }
         }
     }
 }

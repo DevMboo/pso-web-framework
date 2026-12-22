@@ -17,6 +17,7 @@ import { fromLibtest } from "../src/testing/normalize.ts";
 import { planFor } from "../src/testing/adapters.ts";
 import { nativeDenyByDefault } from "../src/commands-security.ts";
 import { nativeHandlers } from "../src/commands-studio.ts";
+import { nativeConsumers, nativeDispatchEnv, readNativeDispatch } from "../src/runtimes/dispatch-native.ts";
 
 const dirs: string[] = [];
 after(() => { for (const d of dirs) { try { rmSync(d, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); } catch { /* the OS reaps temp */ } } });
@@ -84,12 +85,14 @@ test("the service-rust template: the CRUD or none, no marker left, the kit vendo
 test("the commented settings file of service-rust names every variable the runtime reads, and none it does not", () => {
   const text = readFileSync(join(TEMPLATES_DIR, "service-rust", "__dotenv__.development"), "utf8");
   const listed = new Set(text.match(/\b(?:PSO_[A-Z0-9_]+|PORT|HOST)\b/g));
-  const config = readFileSync(join(TEMPLATES_DIR, "..", "..", "..", "dependency", "rust", "crates", "pso-core", "src", "config.rs"), "utf8");
+  const crates = join(TEMPLATES_DIR, "..", "..", "..", "dependency", "rust", "crates");
+  // pso-core reads the service settings; pso-dispatch reads PSO_DISPATCH_* (its trust keys too)
+  const config = ["pso-core/src/config.rs", "pso-dispatch/src/settings.rs", "pso-dispatch/src/trust.rs"].map((f) => readFileSync(join(crates, ...f.split("/")), "utf8")).join("\n");
   const read = new Set([...config.matchAll(/"((?:PSO_[A-Z0-9_]+[A-Z0-9])|PORT|HOST)"/g)].map((m) => m[1]!));
   assert.ok(read.size > 30, "the settings reader was found");
   assert.deepEqual([...read].filter((v) => !listed.has(v)).sort(), [], "read by the runtime, missing from the file");
-  assert.deepEqual([...listed].filter((v) => !read.has(v) && v !== "PSO_UPSTREAM_").sort(), [], "in the file, unknown to the runtime");
-  for (const s of ["PSO_DB_PASSWORD="]) assert.ok(!text.includes(s), `${s} is a secret: it never appears as a line to fill in`);
+  assert.deepEqual([...listed].filter((v) => !read.has(v) && v !== "PSO_UPSTREAM_" && v !== "PSO_DISPATCH_TRUST_KEY_").sort(), [], "in the file, unknown to the runtime");
+  for (const s of ["PSO_DB_PASSWORD=", "PSO_DISPATCH_SIGNING_KEY=", "PSO_DISPATCH_REDIS_URL="]) assert.ok(!text.includes(s), `${s} is a secret: it never appears as a line to fill in`);
 });
 
 test("the rust integration: lock file, commands, CRUD files, and SQL migrations numbered after the last one", () => {
@@ -226,12 +229,17 @@ test("pso test on a rust service: the category is the module, the filter and --f
   assert.deepEqual(unit.unsupported.map((u) => u.option), ["--coverage"]);
 });
 
-test("what the experimental runtime does not have yet is refused, not imitated; its events can be declared and contract-tested", async () => {
+test("what the experimental runtime does not have yet is refused, not imitated (Kafka, make:client); events are declared and contract-tested", async () => {
   const ws = await workspace("pso-rust-refuse-");
   assert.equal((await pso(ws, "create", "service", "catalog", "--runtime", "rust", "--experimental", "--no-lock")).code, 0);
-  const dispatch = await pso(ws, "dispatch:install", "redis", "--service", "catalog");
+  const dispatch = await pso(ws, "dispatch:install", "kafka", "--service", "catalog");
   assert.equal(dispatch.code, 1);
-  assert.match(dispatch.err, /PSO Dispatch is not available in the experimental Rust runtime yet/);
+  assert.match(dispatch.err, /PSO Dispatch over kafka is not available in the experimental Rust runtime yet/);
+  // RabbitMQ is the pso crate's own AMQP client: recorded, nothing added to Cargo.toml
+  const rabbit = await pso(ws, "dispatch:install", "rabbitmq", "--service", "catalog");
+  assert.equal(rabbit.code, 0, rabbit.err);
+  assert.deepEqual(readNativeDispatch(join(ws, "services", "catalog")), { provider: "rabbitmq", enabled: false });
+  assert.equal(readFileSync(join(ws, "services", "catalog", "Cargo.toml"), "utf8").includes("lapin"), false);
   const client = await pso(ws, "make:client", "catalog", "--service", "catalog");
   assert.match(client.err, /make:client is not available in the experimental Rust runtime yet/);
   assert.equal((await pso(ws, "make:dispatch-event", "catalog.product-created", "--service", "catalog")).code, 0);
@@ -256,10 +264,38 @@ test("what the experimental runtime does not have yet is refused, not imitated; 
   assert.deepEqual(nativeHandlers(join(ws, "services", "catalog"), "rust", "orders"), []);
 });
 
+test("Dispatch in a rust service: redis installed in pso.dispatch.json, a consumer generated and listed, the outbox migration numbered", async () => {
+  const ws = await workspace("pso-rust-dispatch-");
+  assert.equal((await pso(ws, "create", "service", "catalog", "--runtime", "rust", "--experimental", "--no-lock")).code, 0);
+  const svc = join(ws, "services", "catalog");
+  const install = await pso(ws, "dispatch:install", "redis", "--service", "catalog");
+  assert.equal(install.code, 0, install.err);
+  assert.deepEqual(readNativeDispatch(svc), { provider: "redis", enabled: false });
+  assert.equal(readFileSync(join(svc, "Cargo.toml"), "utf8").includes("redis"), false, "the pso crate carries the Redis client: no dependency is added");
+  assert.equal((await pso(ws, "make:dispatch-event", "orders.placed", "--consume-only", "--service", "catalog")).code, 0);
+  const handler = await pso(ws, "make:dispatch-handler", "orders.placed", "--service", "catalog", "--group", "catalog-orders");
+  assert.equal(handler.code, 0, handler.err);
+  const consumer = readFileSync(join(svc, "src", "consumers", "orders_placed.rs"), "utf8");
+  assert.match(consumer, /dispatch\.handle\("orders\.placed", HandlerOptions \{ group: Some\("catalog-orders"\.to_owned\(\)\), \.\.HandlerOptions::default\(\) \}/);
+  assert.match(readFileSync(join(svc, "src", "consumers", "mod.rs"), "utf8"), /^pub mod orders_placed;$/m);
+  const registry = readFileSync(join(svc, "src", "app", "dispatch.rs"), "utf8");
+  assert.match(registry, /^ {4}crate::consumers::orders_placed::register,\n {4}\/\/ pso:dispatch-consumers$/m);
+  assert.deepEqual(nativeConsumers(svc, "rust"), [{ event: "orders.placed", target: "consumers::orders_placed", file: "src/consumers/orders_placed.rs", group: "catalog-orders" }]);
+  assert.equal((await pso(ws, "make:dispatch-handler", "orders.placed", "--service", "catalog")).code, 1, "an existing consumer is not replaced without --force");
+  const outbox = await pso(ws, "dispatch:outbox", "--service", "catalog");
+  assert.equal(outbox.code, 0, outbox.err);
+  assert.match(readFileSync(join(svc, "migrations", "V2__pso_outbox.sql"), "utf8"), /CREATE TABLE IF NOT EXISTS pso_outbox/);
+  assert.equal(readNativeDispatch(svc)?.outbox, true);
+  assert.equal(nativeDispatchEnv(svc)["PSO_DISPATCH_OUTBOX_ENABLED"], "true");
+  assert.match((await pso(ws, "dispatch:outbox", "--service", "catalog")).out, /already has the outbox enabled/);
+});
+
 test("code shown on the Rust pages is the generated code of a service named catalog, line for line and in order", async () => {
   const ws = await workspace("pso-rust-doccode-");
   assert.equal((await pso(ws, "create", "service", "catalog", "--runtime", "rust", "--experimental", "--no-lock")).code, 0);
   const svc = join(ws, "services", "catalog");
+  // the Dispatch page shows the consumer of orders.placed as make:dispatch-handler writes it
+  for (const args of [["dispatch:install", "redis"], ["make:dispatch-event", "orders.placed", "--consume-only"], ["make:dispatch-handler", "orders.placed"]]) assert.equal((await pso(ws, ...args, "--service", "catalog")).code, 0, args.join(" "));
   const norm = (l: string) => l.trim().replace(/\s+/g, " ");
   const docs = join(import.meta.dirname, "..", "docs", "backends", "rust");
   const problems: string[] = [];

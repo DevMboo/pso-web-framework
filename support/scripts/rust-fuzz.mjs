@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Coverage-guided fuzzing of the Rust SDK with libFuzzer, in Docker (Linux): the targets of dependency/rust/crates/pso-fuzz (the HTTP
-// head, chunked bodies, JSON, base64url, JWT, JWKS, configuration), each for a fixed time. PSO's own fuzzer runs the same targets on
+// head, chunked bodies, JSON, base64url, JWT, JWKS, configuration, the Dispatch envelope, RESP replies, contract patterns, AMQP frames), each for a fixed time. PSO's own fuzzer runs the same targets on
 // every `cargo test`; this run adds coverage guidance.
 //
 //   node support/scripts/rust-fuzz.mjs [--seconds 60] [--targets http_head,jwt] [--jobs 1]
@@ -18,7 +18,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const RUST = join(ROOT, "dependency", "rust");
 const FUZZ = join(RUST, "fuzz");
 const IMAGE = "pso-fuzz-rust:2";
-const ALL = ["http_head", "chunked", "json", "base64", "jwt", "jwks", "config"];
+const ALL = ["http_head", "chunked", "json", "base64", "jwt", "jwks", "config", "envelope", "resp", "regex", "amqp"];
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);

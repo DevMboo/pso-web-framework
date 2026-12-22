@@ -15,6 +15,7 @@ pso-macros = { path = "../pso-macros" }
 pso-http = { path = "../pso-http" }
 pso-security = { path = "../pso-security" }
 pso-data = { path = "../pso-data" }
+pso-dispatch = { path = "../pso-dispatch" }
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [lints]

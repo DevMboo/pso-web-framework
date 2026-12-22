@@ -106,21 +106,16 @@ fn production_rules() {
 
 #[test]
 fn unsupported_capabilities_are_refused_not_ignored() {
-    let p = problems(&[
-        ("PSO_SERVICE_NAME", "billing"),
-        ("PSO_DISPATCH_ENABLED", "true"),
-        ("PSO_UPSTREAM_CATALOG", "catalog:8080"),
-        ("PSO_JWT_REVOCATION_FILE", "/r.json"),
-    ]);
+    let p = problems(&[("PSO_SERVICE_NAME", "billing"), ("PSO_UPSTREAM_CATALOG", "catalog:8080"), ("PSO_JWT_REVOCATION_FILE", "/r.json")]);
     assert_eq!(
         p,
         [
-            "PSO_DISPATCH_ENABLED: Dispatch is not available in the experimental Rust runtime yet",
             "PSO_JWT_REVOCATION_FILE: token revocation is not available in the experimental Rust runtime yet",
             "PSO_UPSTREAM_CATALOG: calling other services (PSO_UPSTREAM_*) is not available in the experimental Rust runtime yet",
         ]
     );
-    assert!(load(&[("PSO_SERVICE_NAME", "billing"), ("PSO_DISPATCH_ENABLED", "false")]).is_ok());
+    // Dispatch is read by pso-dispatch (DispatchSettings), not refused here
+    assert!(load(&[("PSO_SERVICE_NAME", "billing"), ("PSO_DISPATCH_ENABLED", "true")]).is_ok());
     let jwt = [
         ("PSO_SERVICE_NAME", "billing"),
         ("PSO_JWT_ISSUER", "https://idp.test"),

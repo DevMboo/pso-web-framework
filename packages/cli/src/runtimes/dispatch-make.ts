@@ -34,6 +34,57 @@ export function nativeDispatchEvent(dir: string, runtime: NativeRuntime, service
   return { [rel]: JSON.stringify(doc, null, 2) + "\n" };
 }
 
+/** The consumer module of a Rust service (src/consumers/<event>.rs), declared in src/consumers/mod.rs and listed in src/app/dispatch.rs. */
+function rustDispatchHandler(dir: string, event: string, o: { group?: string; dryRun: boolean; force: boolean }): { files: string[]; notes: string[] } {
+  const mod = event.replace(/[.-]/g, "_");
+  const rel = `src/consumers/${mod}.rs`;
+  if (existsSync(join(dir, ...rel.split("/"))) && !o.force) throw new CliError(`${rel} already exists`, "Pass --force to replace it, or edit it by hand");
+  const options = o.group ? `HandlerOptions { group: Some("${o.group}".to_owned()), ..HandlerOptions::default() }` : "HandlerOptions::default()";
+  const files: Record<string, string> = {
+    [rel]: `//! The consumer of \`${event}\`. PSO claims each event id before the handler runs, so a redelivered event is handled once; an error is
+//! retried (\`PSO_DISPATCH_RETRY_*\`), then the event goes to \`<channel>.dlq\` with the error's kind as the reason.
+
+use pso::json::Value;
+use pso::{ConsumeContext, Context, Dispatch, DispatchError, HandlerError, HandlerOptions, Pool};
+
+/// Registers the consumer (listed in \`crate::app::dispatch\`).
+///
+/// # Errors
+/// \`${event}\` is not declared in \`dispatch/*.events.json\`.
+pub fn register(dispatch: &Dispatch, context: &Context) -> Result<(), DispatchError> {
+    let db = context.db.clone();
+    dispatch.handle("${event}", ${options}, move |payload: Value, event: ConsumeContext| {
+        let db = db.clone();
+        async move { handle(&db, &payload, &event).await }
+    })
+}
+
+/// Handles one event: the payload was validated against its declared schema. \`event.verified_source\` is the publisher only when
+/// its signature verified; never decide on \`event.envelope.source\`.
+///
+/// # Errors
+/// What makes the event worth retrying; return \`HandlerError::new("kind")\` with a short reason (never the payload).
+async fn handle(db: &Pool, payload: &Value, event: &ConsumeContext) -> Result<(), HandlerError> {
+    // the work of this event: read the payload and change the data on this connection (in a transaction when it writes twice)
+    let _connection = db.get().await?;
+    let _ = (payload, event);
+    Ok(())
+}
+`,
+  };
+  const notes: string[] = [];
+  const modFile = join(dir, "src", "consumers", "mod.rs");
+  const modText = existsSync(modFile) ? readFileSync(modFile, "utf8") : "//! The PSO Dispatch consumers: one file per consumed event, written by `pso make:dispatch-handler <event>` and registered in\n//! `crate::app::dispatch`.\n";
+  if (!new RegExp(`^pub mod ${mod};`, "m").test(modText)) files["src/consumers/mod.rs"] = `${modText.replace(/\s*$/, "")}${/^pub mod /m.test(modText) ? "\n" : "\n\n"}pub mod ${mod};\n`;
+  const regFile = join(dir, "src", "app", "dispatch.rs");
+  const reg = `    crate::consumers::${mod}::register,`;
+  const regText = existsSync(regFile) ? readFileSync(regFile, "utf8") : undefined;
+  if (regText === undefined || !regText.includes("// pso:dispatch-consumers")) notes.push(`list it in the consumers the service registers: ${reg.trim()}`);
+  else if (!regText.includes(reg)) files["src/app/dispatch.rs"] = regText.replace(/^([ \t]*\/\/ pso:dispatch-consumers)/m, `${reg}\n$1`);
+  const results = writeFiles(dir, files, { dryRun: o.dryRun, force: true });
+  return { files: results.map((r) => `${r.action ?? ""} ${r.path ?? ""}`.trim()), notes };
+}
+
 interface DeclaredEvent { name?: string; version?: number; schema?: { properties?: Record<string, { type?: string | string[] }>; required?: string[] } }
 
 /** The declaration of `event` in the service's events file (its highest version), or undefined. */
@@ -68,6 +119,7 @@ export function nativeDispatchHandler(dir: string, runtime: NativeRuntime, servi
   requireNativeDispatch(runtime, service);
   const decl = declared(dir, runtime, service, event);
   if (!decl) throw new CliError(`${service} does not declare ${event}`, `Declare it first: pso make:dispatch-event ${event} --consume-only --service ${service} (the producer's declaration, with publish: false)`);
+  if (runtime === "rust") return rustDispatchHandler(dir, event, o);
   const base = event.replace(/\./g, "-");
   const files = nativeMakeFiles(runtime, "dispatch-handler", base, dir);
   const g = o.group ? o.group : undefined;

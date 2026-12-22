@@ -129,6 +129,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pso-amqp"
+version = "0.3.0"
+dependencies = [
+ "pso-http",
+ "tokio",
+]
+
+[[package]]
 name = "pso-core"
 version = "0.3.0"
 dependencies = [
@@ -137,12 +145,41 @@ dependencies = [
 ]
 
 [[package]]
-name = "pso-fuzz"
+name = "pso-data"
 version = "0.3.0"
 dependencies = [
  "pso-core",
  "pso-http",
  "pso-json",
+ "ring",
+ "rustls",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
+name = "pso-dispatch"
+version = "0.3.0"
+dependencies = [
+ "pso-amqp",
+ "pso-core",
+ "pso-data",
+ "pso-json",
+ "pso-redis",
+ "ring",
+ "tokio",
+]
+
+[[package]]
+name = "pso-fuzz"
+version = "0.3.0"
+dependencies = [
+ "pso-amqp",
+ "pso-core",
+ "pso-dispatch",
+ "pso-http",
+ "pso-json",
+ "pso-redis",
  "pso-security",
  "ring",
 ]
@@ -169,6 +206,16 @@ dependencies = [
 [[package]]
 name = "pso-json"
 version = "0.3.0"
+
+[[package]]
+name = "pso-redis"
+version = "0.3.0"
+dependencies = [
+ "pso-http",
+ "rustls",
+ "tokio",
+ "tokio-rustls",
+]
 
 [[package]]
 name = "pso-security"

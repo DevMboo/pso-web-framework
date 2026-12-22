@@ -427,9 +427,6 @@ fn jwks_problem(raw: &str) -> Result<Url, String> {
 fn read_unsupported(r: &Reader<'_>, p: &mut Vec<String>) {
     const LATER: &str = "is not available in the experimental Rust runtime yet";
     let mut flagged = |name: &str, what: &str| p.push(format!("{name}: {what} {LATER}"));
-    if r.get("PSO_DISPATCH_ENABLED").is_some_and(|v| truthy(v) == Some(true)) {
-        flagged("PSO_DISPATCH_ENABLED", "Dispatch");
-    }
     if r.get("PSO_JWT_REVOCATION_FILE").is_some() {
         flagged("PSO_JWT_REVOCATION_FILE", "token revocation");
     }

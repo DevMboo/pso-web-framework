@@ -9,7 +9,7 @@ import { emit, requireWorkspace, type Command, type Ctx } from "./commands.ts";
 import { addPomDependency } from "./commands-java.ts";
 import { buildLock, discoverDispatch, lockFindings, LOCK_FILE, PROVIDERS, readLock, type Finding, type Provider, type ServiceDispatch } from "./dispatch-static.ts";
 import { frameworkSpecs } from "./specs.ts";
-import { planNativeInstall, planNativeRemove } from "./runtimes/dispatch-native.ts";
+import { NATIVE_DISPATCH_FILE, planNativeInstall, planNativeRemove, readNativeDispatch } from "./runtimes/dispatch-native.ts";
 import { integrationOf, isNativeRuntime, type NativeRuntime } from "./runtimes/integrations.ts";
 import { resolveToolchain } from "./runtimes/toolchain.ts";
 import { lockFileOf, runSteps, toolchainMode } from "./runtimes/lifecycle.ts";
@@ -83,6 +83,35 @@ const OUTBOX_SQL = `CREATE TABLE IF NOT EXISTS pso_outbox (
 CREATE INDEX IF NOT EXISTS pso_outbox_pending ON pso_outbox (next_attempt_at) WHERE published_at IS NULL AND failed_at IS NULL;
 `;
 
+/**
+ * The outbox of a Rust service: the pso_outbox migration in migrations/ (numbered after the last one; migrations are append-only) and
+ * `outbox: true` in dispatch/pso.dispatch.json, which `pso dev` and the infrastructure environments turn into PSO_DISPATCH_OUTBOX_ENABLED.
+ */
+function rustOutbox(ctx: Ctx, svc: ServiceDecl, dir: string, dry: boolean): number {
+  const settings = readNativeDispatch(dir);
+  if (!settings || settings.provider === "none") throw new CliError(`${svc.name} has no dispatch provider`, `Run \`pso dispatch:install redis --service ${svc.name}\` first: the outbox relays to a broker`);
+  const changes: string[] = [];
+  const writes: Array<[string, string]> = [];
+  const migDir = join(dir, "migrations");
+  const existing = existsSync(migDir) ? readdirSafe(migDir).filter((f) => /^V\d+__.*\.sql$/.test(f)) : [];
+  if (!existing.some((f) => readFileSync(join(migDir, f), "utf8").includes("pso_outbox"))) {
+    const next = Math.max(0, ...existing.map((f) => Number(/^V(\d+)__/.exec(f)?.[1] ?? 0))) + 1;
+    const file = `V${next}__pso_outbox.sql`;
+    writes.push([join(migDir, file), "-- PSO Dispatch transactional outbox. Migrations are immutable once applied: add a new version instead of editing this one.\n" + OUTBOX_SQL]);
+    changes.push(`migrations/${file}: the pso_outbox table`);
+  }
+  if (!settings.outbox) {
+    const file = join(dir, ...NATIVE_DISPATCH_FILE.split("/"));
+    const current = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    writes.push([file, JSON.stringify({ ...current, outbox: true }, null, 2) + "\n"]);
+    changes.push(`${NATIVE_DISPATCH_FILE}: outbox true (PSO_DISPATCH_OUTBOX_ENABLED=true in pso dev and the environments)`);
+  }
+  if (!dry) for (const [f, c] of writes) { mkdirSync(join(f, ".."), { recursive: true }); writeFileSync(f, c); }
+  const how = `\npublish: ${NATIVE_OUTBOX.rust.publish}. Delivery stays at-least-once: consumers deduplicate on the event id.`;
+  emit(ctx, { service: svc.name, runtime: "rust", dryRun: dry, changes, publish: NATIVE_OUTBOX.rust.publish }, changes.length ? `${dry ? "[dry-run] " : ""}${changes.join(`\n${dry ? "[dry-run] " : ""}`)}${how}` : `${svc.name} already has the outbox enabled: nothing to change${how}`);
+  return 0;
+}
+
 /** Where the outbox of each native SDK is, and the one migration it needs. */
 /**
  * The transactional outbox of the native runtimes is part of their PSO SDK. `dispatch:outbox` checks that the service has the piece its
@@ -116,9 +145,9 @@ const NATIVE_OUTBOX: Record<NativeRuntime, NativeOutbox> = {
     publish: "pso_django.dispatch.outbox.publish(\"type\", payload) inside transaction.atomic(); python manage.py pso_worker relays it",
   },
   rust: {
-    present: () => false,
-    missing: "The transactional outbox is not available in the experimental Rust runtime yet",
-    publish: "",
+    present: (dir) => anyFile(filesUnder(join(dir, "migrations"), ".sql", 0), /pso_outbox/),
+    missing: "pso dispatch:outbox writes migrations/V<n>__pso_outbox.sql",
+    publish: "state.dispatch.store(&mut tx, \"type\", payload, &PublishOptions::default()) inside the transaction that changes the data, then tx.commit(); the service's relay sends it",
   },
 };
 
@@ -340,10 +369,11 @@ export const DISPATCH_COMMANDS: Record<string, Command> = {
 
   "dispatch:outbox": {
     usage: "pso dispatch:outbox [--service <name>] [--dry-run] [--json]",
-    summary: "Enable the transactional outbox in a Spring service with PostgreSQL: adds the pso_outbox Flyway migration and sets pso.dispatch.outbox.enabled (idempotent)",
+    summary: "Enable the transactional outbox: in Spring Boot the pso_outbox Flyway migration and pso.dispatch.outbox.enabled; in Rust the pso_outbox migration and outbox in dispatch/pso.dispatch.json; the other native runtimes are checked (idempotent)",
     run(ctx) {
       const { svc, dir } = target(ctx);
       const dry = ctx.flags["dry-run"] === true;
+      if (svc.runtime === "rust") return rustOutbox(ctx, svc, dir, dry);
       if (isNativeRuntime(svc.runtime)) {
         const o = NATIVE_OUTBOX[svc.runtime];
         if (!o.present(dir)) throw new CliError(`${svc.name} (${integrationOf(svc.runtime).label}) has the PSO outbox in its SDK, but this project does not set it up`, o.missing);

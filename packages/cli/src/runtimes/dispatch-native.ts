@@ -5,14 +5,14 @@ import { CliError } from "../fsx.ts";
 import type { NativeRuntime } from "./integrations.ts";
 
 /**
- * PSO Dispatch in the native runtimes (ASP.NET Core, Laravel, FastAPI, Django). Each SDK reads the neutral environment contract
+ * PSO Dispatch in the native runtimes (ASP.NET Core, Laravel, FastAPI, Django, Rust). Each SDK reads the neutral environment contract
  * (PSO_DISPATCH_ENABLED, PSO_DISPATCH_PROVIDER, PSO_DISPATCH_REDIS_URL...). The service records its choice in `dispatch/pso.dispatch.json`
  * (provider, enabled), which `pso dev` and the infrastructure topology turn into environment DEFAULTS: a variable an environment declares
  * explicitly always wins. Event contracts are the same JSON files as everywhere (`dispatch/*.events.json`).
  */
 export const NATIVE_DISPATCH_FILE = "dispatch/pso.dispatch.json";
 export type Provider = "redis" | "rabbitmq" | "kafka";
-export interface NativeDispatchSettings { provider: Provider | "none"; enabled: boolean }
+export interface NativeDispatchSettings { provider: Provider | "none"; enabled: boolean; outbox?: boolean }
 
 export function readNativeDispatch(dir: string): NativeDispatchSettings | undefined {
   const f = join(dir, ...NATIVE_DISPATCH_FILE.split("/"));
@@ -20,7 +20,7 @@ export function readNativeDispatch(dir: string): NativeDispatchSettings | undefi
   try {
     const j = JSON.parse(readFileSync(f, "utf8")) as Partial<NativeDispatchSettings>;
     const provider = j.provider === "redis" || j.provider === "rabbitmq" || j.provider === "kafka" ? j.provider : "none";
-    return { provider, enabled: j.enabled === true };
+    return { provider, enabled: j.enabled === true, ...(j.outbox === true ? { outbox: true } : {}) };
   } catch { return undefined; }
 }
 
@@ -28,7 +28,7 @@ export function readNativeDispatch(dir: string): NativeDispatchSettings | undefi
 export function nativeDispatchEnv(dir: string): Record<string, string> {
   const s = readNativeDispatch(dir);
   if (!s) return {};
-  return { PSO_DISPATCH_ENABLED: String(s.enabled && s.provider !== "none"), ...(s.provider !== "none" ? { PSO_DISPATCH_PROVIDER: s.provider } : {}) };
+  return { PSO_DISPATCH_ENABLED: String(s.enabled && s.provider !== "none"), ...(s.provider !== "none" ? { PSO_DISPATCH_PROVIDER: s.provider } : {}), ...(s.outbox ? { PSO_DISPATCH_OUTBOX_ENABLED: "true" } : {}) };
 }
 
 const DOTNET_PKG: Record<Provider, { pkg: string; ns: string; call: string }> = {
@@ -39,14 +39,15 @@ const DOTNET_PKG: Record<Provider, { pkg: string; ns: string; call: string }> = 
 /** The PHP client libraries (exact versions, locked by composer.lock); Kafka uses the rdkafka extension of the service image. */
 const PHP_LIB: Record<Provider, [string, string]> = { redis: ["predis/predis", "3.8.2"], rabbitmq: ["php-amqplib/php-amqplib", "3.7.5"], kafka: ["ext-rdkafka", "*"] };
 
-/** Refuses what the runtime cannot do yet: the experimental Rust runtime has no Dispatch client (events can be declared already). */
-export function requireNativeDispatch(runtime: NativeRuntime, service: string): void {
-  if (runtime === "rust") throw new CliError(`${service}: PSO Dispatch is not available in the experimental Rust runtime yet`, "Its events can be declared already (pso make:dispatch-event writes dispatch/<service>.events.json); publishing and consuming come in a later version");
+/** Refuses what the runtime cannot do yet: the experimental Rust runtime has Redis Streams and RabbitMQ (its own clients, part of the pso crate). */
+export function requireNativeDispatch(runtime: NativeRuntime, service: string, provider?: Provider): void {
+  if (runtime === "rust" && provider === "kafka") throw new CliError(`${service}: PSO Dispatch over ${provider} is not available in the experimental Rust runtime yet`, "Use redis or rabbitmq: pso dispatch:install redis --service " + service);
 }
 
 /** Which provider's client is a dependency of the project (null: none). */
 export function installedNativeProvider(dir: string, runtime: NativeRuntime): Provider | null {
-  if (runtime === "rust") return null;
+  // the pso crate carries the Redis and RabbitMQ clients: the recorded provider is the installed one
+  if (runtime === "rust") { const p = readNativeDispatch(dir)?.provider; return p === undefined || p === "none" ? null : p; }
   const read = (...p: string[]): string => { const f = join(dir, ...p); return existsSync(f) ? readFileSync(f, "utf8") : ""; };
   const providers: Provider[] = ["redis", "rabbitmq", "kafka"];
   if (runtime === "dotnet") {
@@ -68,6 +69,11 @@ export function nativeConsumers(dir: string, runtime: NativeRuntime): Array<{ ev
   const code = (f: string): string => { const t = readFileSync(f, "utf8"); return f.endsWith(".py") ? t.replace(/^\s*#.*$/gm, "") : t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, ""); };
   if (runtime === "dotnet") for (const f of walk(join(dir, "src"), /\.cs$/)) for (const m of code(f).matchAll(/AddHandler<\s*([\w.]+)\s*,[^>]*>\(\s*"([^"]+)"(?:\s*,\s*"([^"]*)")?/g)) out.push({ event: m[2]!, target: m[1]!, file: relp(f), ...(m[3] ? { group: m[3] } : {}) });
   if (runtime === "laravel") for (const f of walk(join(dir, "app"), /\.php$/).concat(walk(join(dir, "routes"), /\.php$/), walk(join(dir, "bootstrap"), /\.php$/))) for (const m of code(f).matchAll(/->on\(\s*'([^']+)'\s*,\s*([\w\\]+)::class(?:\s*,\s*'([^']*)')?/g)) out.push({ event: m[1]!, target: m[2]!, file: relp(f), ...(m[3] ? { group: m[3] } : {}) });
+  // pso make:dispatch-handler writes one consumer per file in src/consumers/: dispatch.handle("<event>", HandlerOptions { group: .. })
+  if (runtime === "rust") for (const f of walk(join(dir, "src"), /\.rs$/)) {
+    const text = code(f);
+    for (const m of text.matchAll(/\.handle\(\s*"([^"]+)"\s*,([\s\S]{0,300}?)\|/g)) { const g = /group:\s*Some\(\s*"([^"]*)"/.exec(m[2] ?? "")?.[1]; out.push({ event: m[1]!, target: relp(f).replace(/^src\//, "").replace(/\.rs$/, "").replace(/\//g, "::"), file: relp(f), ...(g ? { group: g } : {}) }); }
+  }
   if (runtime === "fastapi" || runtime === "django") for (const f of walk(dir, /\.py$/)) {
     const text = code(f);
     for (const m of text.matchAll(/@(?:\w+\.)?handler\(\s*["']([^"']+)["']([^)]*)\)\s*\n\s*(?:async\s+)?def\s+(\w+)/g)) { const g = /group\s*=\s*["']([^"']*)["']/.exec(m[2] ?? "")?.[1]; out.push({ event: m[1]!, target: m[3]!, file: relp(f), ...(g ? { group: g } : {}) }); }
@@ -80,7 +86,7 @@ export interface NativeInstall { writes: Array<[string, string]>; changes: strin
 /** The file changes that install `provider` into a native service (nothing is written here). */
 export function planNativeInstall(svc: ServiceDecl, dir: string, provider: Provider): NativeInstall {
   const runtime = svc.runtime as NativeRuntime;
-  requireNativeDispatch(runtime, svc.name);
+  requireNativeDispatch(runtime, svc.name, provider);
   const writes: Array<[string, string]> = [];
   const changes: string[] = [];
   let relock = false;
@@ -121,7 +127,7 @@ export function planNativeInstall(svc: ServiceDecl, dir: string, provider: Provi
       changes.push(`composer.json: + ${lib} ${ver}${provider === "kafka" ? " (the rdkafka extension is part of the service image)" : ""}`);
       relock = provider !== "kafka";
     }
-  } else {
+  } else if (runtime !== "rust") { // the pso crate of a Rust service carries the Redis and RabbitMQ clients: nothing to add
     const f = join(dir, "pyproject.toml");
     const t = readFileSync(f, "utf8");
     const m = /"pso-sdk(\[[^\]]*\])?==([^"]+)"/.exec(t);
@@ -136,7 +142,7 @@ export function planNativeInstall(svc: ServiceDecl, dir: string, provider: Provi
   const settingsFile = join(dir, ...NATIVE_DISPATCH_FILE.split("/"));
   const prev = readNativeDispatch(dir);
   if (!prev || prev.provider !== provider) {
-    writes.push([settingsFile, JSON.stringify({ $comment: "PSO Dispatch of this service. Becomes PSO_DISPATCH_PROVIDER / PSO_DISPATCH_ENABLED defaults for pso dev and the infrastructure environments; an environment can still override them.", provider, enabled: prev?.enabled ?? false }, null, 2) + "\n"]);
+    writes.push([settingsFile, JSON.stringify({ $comment: "PSO Dispatch of this service. Becomes PSO_DISPATCH_PROVIDER / PSO_DISPATCH_ENABLED defaults for pso dev and the infrastructure environments; an environment can still override them.", provider, enabled: prev?.enabled ?? false, ...(prev?.outbox ? { outbox: true } : {}) }, null, 2) + "\n"]);
     changes.push(`${NATIVE_DISPATCH_FILE}: provider ${provider} (enabled stays ${prev?.enabled ? "true" : "false"})`);
   }
   return { writes, changes, relock };
@@ -163,7 +169,7 @@ export function planNativeRemove(svc: ServiceDecl, dir: string): NativeInstall {
     const c = JSON.parse(readFileSync(f, "utf8")) as { require?: Record<string, string> };
     delete c.require?.[PHP_LIB[p][0]];
     writes.push([f, JSON.stringify(c, null, 4) + "\n"]); changes.push(`composer.json: - ${PHP_LIB[p][0]}`); relock = p !== "kafka";
-  } else if (p) {
+  } else if (p && runtime !== "rust") {
     const f = join(dir, "pyproject.toml");
     const t = readFileSync(f, "utf8");
     writes.push([f, t.replace(/"pso-sdk\[[^\]]*\]==/, `"pso-sdk==`)]); changes.push("pyproject.toml: pso-sdk without the provider extra"); relock = true;

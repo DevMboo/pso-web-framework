@@ -80,6 +80,34 @@
 # PSO_SECRET_FILES=PSO_DB_PASSWORD
 
 # ---------------------------------------------------------------------------------------------------------------------------------
+# PSO Dispatch (events between services, Redis Streams or RabbitMQ). `pso dispatch:install redis` (or rabbitmq) records the provider in
+# dispatch/pso.dispatch.json and `pso dev` turns it into PSO_DISPATCH_PROVIDER / PSO_DISPATCH_ENABLED; the events are declared in
+# dispatch/*.events.json and the consumers registered in src/app/dispatch.rs. Kafka is not available in the experimental Rust runtime yet.
+# PSO_DISPATCH_ENABLED=false
+# PSO_DISPATCH_PROVIDER=redis           # redis | rabbitmq | memory (memory: tests, refused in production)
+#   PSO_DISPATCH_REDIS_URL goes in .env when it carries a password (redis://:password@host:6379/0, rediss:// for TLS).
+# PSO_DISPATCH_REDIS_CA_FILE=           # PEM authority of a rediss:// server with its own certificate authority
+#   PSO_DISPATCH_RABBITMQ_URL goes in .env when it carries a password (amqp://user:password@host:5672/vhost, amqps:// for TLS).
+# PSO_DISPATCH_RABBITMQ_CA_FILE=        # PEM authority of an amqps:// server with its own certificate authority
+# PSO_DISPATCH_CONCURRENCY=1            # messages one consumer group handles at once
+# PSO_DISPATCH_BATCH_SIZE=10            # messages read at once
+# PSO_DISPATCH_RETRY_MAX_ATTEMPTS=3     # attempts before <channel>.dlq
+# PSO_DISPATCH_RETRY_INITIAL_DELAY_MS=1000
+# PSO_DISPATCH_RETRY_MODE=inline        # inline (in process) | delayed (the broker's retry stream or TTL queues, with PSO_DISPATCH_RETRY_DELAYS)
+# PSO_DISPATCH_RETRY_DELAYS=            # delayed mode: one delay per attempt, for example 5s,30s,5m
+# PSO_DISPATCH_IDEMPOTENCY_STORE=redis  # redis | memory: where handled event ids are remembered (memory is refused in production;
+#                                       #   with rabbitmq the default is memory: set redis and PSO_DISPATCH_IDEMPOTENCY_REDIS_URL)
+# PSO_DISPATCH_IDEMPOTENCY_REDIS_URL=   # default: the Dispatch Redis
+# PSO_DISPATCH_OUTBOX_ENABLED=false     # the relay publishes the pso_outbox rows (pso dispatch:outbox writes the migration)
+# PSO_DISPATCH_BACKLOG_INTERVAL=15s     # consumer lag and dead-letter depth on /metrics (0: off)
+# PSO_DISPATCH_BACKLOG_TIMEOUT=2s
+# Publisher authentication. Production requires it (or PSO_DISPATCH_ALLOW_UNAUTHENTICATED=true, insecure).
+# PSO_DISPATCH_TRUST_MODE=off           # off | permissive | required
+#   PSO_DISPATCH_SIGNING_KEY (this service signs what it publishes) and PSO_DISPATCH_TRUST_KEY_<SERVICE> (the key of each
+#   publisher this service trusts) are secrets: they go in .env, 32 characters or more.
+# PSO_DISPATCH_ALLOW_UNAUTHENTICATED=false
+
+# ---------------------------------------------------------------------------------------------------------------------------------
 # Not available in the experimental Rust runtime yet. Setting any of these stops the start with a message, it is never ignored:
-#   PSO_DISPATCH_ENABLED (Dispatch), PSO_UPSTREAM_* (calls to other services), PSO_JWT_REVOCATION_FILE, PSO_JWT_INTROSPECTION_URI,
-#   PSO_OAUTH_TOKEN_URI. Per-route and per-caller rate limits are not available either.
+#   PSO_UPSTREAM_* (calls to other services), PSO_JWT_REVOCATION_FILE, PSO_JWT_INTROSPECTION_URI, PSO_OAUTH_TOKEN_URI.
+#   Per-route and per-caller rate limits are not available either.

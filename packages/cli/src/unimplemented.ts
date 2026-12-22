@@ -11,7 +11,7 @@ export const NOT_IMPLEMENTED: readonly string[] = [];
  * in step. When a capability is implemented, it leaves this list and its page returns to `implemented` in the same change.
  */
 export const MISSING_CAPABILITIES: ReadonlyArray<{ capability: string; page: string }> = [
-  { capability: "Rust (experimental): publishing and consuming PSO Dispatch events, the transactional outbox and make:dispatch-handler (events can be declared and contract-tested)", page: "backends/rust/dispatch" },
+  { capability: "Rust (experimental): PSO Dispatch over Kafka, and the producer and consumer spans of Dispatch (Redis Streams, RabbitMQ, the transactional outbox and make:dispatch-handler work)", page: "backends/rust/dispatch" },
   { capability: "Rust (experimental): calling other services (PSO_UPSTREAM_*, the service client, make:client, retries, the circuit breaker, service credentials)", page: "backends/rust/http-client" },
   { capability: "Rust (experimental): token revocation lists, RFC 7662 token introspection and the ES512 algorithm", page: "backends/rust/security" },
   { capability: "Rust (experimental): pso test --coverage and --watch", page: "backends/rust/testing" },

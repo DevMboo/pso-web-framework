@@ -54,7 +54,7 @@ fn config() {
 #[test]
 fn every_target_has_a_test() {
     let names: Vec<&str> = targets::all().iter().map(|t| t.name).collect();
-    assert_eq!(names, ["http_head", "chunked", "json", "base64", "jwt", "jwks", "config"]);
+    assert_eq!(names, ["http_head", "chunked", "json", "base64", "jwt", "jwks", "config", "envelope", "resp", "regex", "amqp"]);
 }
 
 /// The seeds reach what each parser accepts, not only its refusals: a valid token is accepted behind its signature, a valid head
@@ -76,4 +76,24 @@ fn the_seeds_reach_the_accepting_paths() {
     assert!(matches!(&json, Some(Ok(l)) if l.starts_with("accepted an object")), "{json:?}");
     let jwks = label("jwks", &first("jwks"));
     assert_eq!(jwks, Some(Ok("kept 1".to_owned())));
+}
+
+#[test]
+fn envelope() {
+    fuzz("envelope");
+}
+
+#[test]
+fn resp() {
+    fuzz("resp");
+}
+
+#[test]
+fn regex() {
+    fuzz("regex");
+}
+
+#[test]
+fn amqp() {
+    fuzz("amqp");
 }

@@ -91,3 +91,112 @@ pub fn root_store(ca_file: Option<&Path>, setting: &str) -> Result<RootCertStore
     }
     Ok(store)
 }
+
+/// An outbound connection to a broker or another server: TCP, or TLS over TCP verified against [`root_store`].
+pub enum ClientStream {
+    /// Plain TCP.
+    Plain(tokio::net::TcpStream),
+    /// TLS over TCP.
+    Tls(Box<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>),
+}
+
+impl std::fmt::Debug for ClientStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.is_tls() { "ClientStream(tls)" } else { "ClientStream(tcp)" })
+    }
+}
+
+/// Why an outbound connection could not be made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConnectError {
+    /// The host could not be resolved or reached.
+    Unavailable(String),
+    /// TLS could not be set up, or the handshake failed (the certificate was not trusted, the name did not match).
+    Tls(String),
+}
+
+impl ClientStream {
+    /// Connects to `host:port` (every resolved address in turn), then, with `tls`, verifies the server for `host` against the
+    /// authorities of `ca_file` (`setting` names it in messages) or the system bundle.
+    ///
+    /// # Errors
+    /// [`ConnectError`] with what failed, never a credential.
+    pub async fn connect(host: &str, port: u16, tls: bool, ca_file: Option<&Path>, setting: &str) -> Result<ClientStream, ConnectError> {
+        let addresses = tokio::net::lookup_host((host, port))
+            .await
+            .map_err(|_| ConnectError::Unavailable(format!("the host {host} could not be resolved")))?;
+        let mut last = None;
+        let mut tcp = None;
+        for address in addresses {
+            match tokio::net::TcpStream::connect(address).await {
+                Ok(s) => {
+                    tcp = Some(s);
+                    break;
+                }
+                Err(e) => last = Some(e.kind().to_string()),
+            }
+        }
+        let tcp = tcp.ok_or_else(|| ConnectError::Unavailable(last.unwrap_or_else(|| "the host has no address".to_owned())))?;
+        let _ = tcp.set_nodelay(true);
+        if !tls {
+            return Ok(ClientStream::Plain(tcp));
+        }
+        let name = match host.parse::<std::net::IpAddr>() {
+            Ok(ip) => rustls::pki_types::ServerName::IpAddress(ip.into()),
+            Err(_) => rustls::pki_types::ServerName::try_from(host.to_owned())
+                .map_err(|_| ConnectError::Tls("the host is not a valid server name".to_owned()))?,
+        };
+        let roots = root_store(ca_file, setting).map_err(ConnectError::Tls)?;
+        let config = rustls::ClientConfig::builder_with_provider(crypto_provider())
+            .with_safe_default_protocol_versions()
+            .map_err(|e| ConnectError::Tls(e.to_string()))?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let stream = tokio_rustls::TlsConnector::from(Arc::new(config))
+            .connect(name, tcp)
+            .await
+            .map_err(|e| ConnectError::Tls(format!("the handshake failed: {e}")))?;
+        Ok(ClientStream::Tls(Box::new(stream)))
+    }
+
+    /// Whether the connection is encrypted.
+    pub fn is_tls(&self) -> bool {
+        matches!(self, ClientStream::Tls(_))
+    }
+}
+
+impl tokio::io::AsyncRead for ClientStream {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            ClientStream::Plain(s) => std::pin::Pin::new(s).poll_read(cx, buf),
+            ClientStream::Tls(s) => std::pin::Pin::new(s.as_mut()).poll_read(cx, buf),
+        }
+    }
+}
+
+impl tokio::io::AsyncWrite for ClientStream {
+    fn poll_write(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &[u8]) -> std::task::Poll<std::io::Result<usize>> {
+        match self.get_mut() {
+            ClientStream::Plain(s) => std::pin::Pin::new(s).poll_write(cx, buf),
+            ClientStream::Tls(s) => std::pin::Pin::new(s.as_mut()).poll_write(cx, buf),
+        }
+    }
+
+    fn poll_flush(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            ClientStream::Plain(s) => std::pin::Pin::new(s).poll_flush(cx),
+            ClientStream::Tls(s) => std::pin::Pin::new(s.as_mut()).poll_flush(cx),
+        }
+    }
+
+    fn poll_shutdown(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            ClientStream::Plain(s) => std::pin::Pin::new(s).poll_shutdown(cx),
+            ClientStream::Tls(s) => std::pin::Pin::new(s.as_mut()).poll_shutdown(cx),
+        }
+    }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "pso-amqp"
+description = "PSO's AMQP 0-9-1 client for RabbitMQ: publisher confirms, manual acknowledgements, heartbeats, TLS through rustls"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pso-http = { path = "../pso-http" }
+tokio = { workspace = true, features = ["net", "io-util", "time", "sync", "rt"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,15 @@
+# PSO Dispatch interoperability agent (Rust): the crates of this checkout, built by support/scripts/interop/dispatch-matrix.mjs in the
+# pinned Rust image. A package of its own, outside the SDK workspace: it is a test tool, never part of the kit.
+[package]
+name = "pso-interop-agent"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+pso-core = { path = "../../../../../dependency/rust/crates/pso-core" }
+pso-dispatch = { path = "../../../../../dependency/rust/crates/pso-dispatch" }
+pso-json = { path = "../../../../../dependency/rust/crates/pso-json" }
+tokio = { version = "=1.55.0", features = ["rt-multi-thread", "macros"] }
+
+[workspace]

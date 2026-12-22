@@ -10,6 +10,9 @@ publish.workspace = true
 
 [dependencies]
 pso-core = { path = "../pso-core" }
+pso-amqp = { path = "../pso-amqp" }
+pso-dispatch = { path = "../pso-dispatch" }
+pso-redis = { path = "../pso-redis" }
 pso-http = { path = "../pso-http" }
 pso-json = { path = "../pso-json" }
 pso-security = { path = "../pso-security" }
