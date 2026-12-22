@@ -15,7 +15,7 @@ pso test --all --type integration       # another category; --type unit,contract
 pso test --filter reserve               # tests whose name contains "reserve" (case-insensitive where the runner allows)
 pso test --failed                       # only the tests that failed in the last recorded run
 pso test --coverage --threshold-lines 80
-pso test --orchestrator gateway --watch # Node projects only
+pso test --orchestrator gateway --watch # Node projects and Rust services
 pso test --json > report.json           # the canonical report on stdout
 pso test --report junit --out build/junit.xml
 ```
@@ -68,7 +68,7 @@ Every run is recorded in `.infra/work/testing/runs/<run id>.json` (schema `pso.t
 
 ## Coverage
 
-`--coverage` asks each runner's own coverage tool: JaCoCo for Spring Boot (through Maven goals, no pom change), `Microsoft.Testing.Extensions.CodeCoverage` for .NET, pcov with PHPUnit's Clover report for Laravel, pytest-cov for FastAPI and Django, and Node's built-in coverage (LCOV) for the orchestrator and the frontends. Totals are sums of covered and total lines across projects, never an average of percentages. `--threshold-lines` and `--threshold-branches` fail the run (exit code 1) when a project is below; a metric the tool does not measure is *unavailable* and is not compared.
+`--coverage` asks each runner's own coverage tool: JaCoCo for Spring Boot (through Maven goals, no pom change), `Microsoft.Testing.Extensions.CodeCoverage` for .NET, pcov with PHPUnit's Clover report for Laravel, pytest-cov for FastAPI and Django, rustc's `-C instrument-coverage` with the toolchain's llvm-tools (LCOV) for Rust, and Node's built-in coverage (LCOV) for the orchestrator and the frontends. Totals are sums of covered and total lines across projects, never an average of percentages. `--threshold-lines` and `--threshold-branches` fail the run (exit code 1) when a project is below; a metric the tool does not measure is *unavailable* and is not compared.
 
 ## Resource limits
 

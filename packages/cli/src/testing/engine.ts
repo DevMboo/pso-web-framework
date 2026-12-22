@@ -147,7 +147,7 @@ async function runProject(ctx: Ctx, root: string, t: TestTarget, category: Categ
       tc = ensurePrepared(ctx, t.dir, t.runtime);
     }
     const runnerReportDir = tc?.mode === "docker" ? `${containerDir}/${relative(t.dir, reportDir).split(sep).join("/")}` : reportDir;
-    plan = planFor(t, { category, ...(o.filter ? { filter: o.filter } : {}), ...(o.only?.get(t.name) ? { only: o.only.get(t.name)! } : {}), coverage: o.coverage, watch: o.watch, reportDir, runnerReportDir, psoTesting });
+    plan = planFor(t, { category, ...(o.filter ? { filter: o.filter } : {}), ...(o.only?.get(t.name) ? { only: o.only.get(t.name)! } : {}), coverage: o.coverage, watch: o.watch, reportDir, runnerReportDir, psoTesting, ...(tc ? { toolchainMode: tc.mode } : {}) });
   } catch (e) {
     const err = e as Error & { hint?: string };
     errors.push(engineError(/docker/i.test(err.message) ? "PSO_TEST_INFRA_UNAVAILABLE" : "PSO_TEST_DEPENDENCY_MISSING", err.message, err.hint));
@@ -171,6 +171,12 @@ async function runProject(ctx: Ctx, root: string, t: TestTarget, category: Categ
       if (r.cancelled) { errors.push(engineError("PSO_TEST_CANCELLED", "cancelled while the dependencies were being prepared")); return result({ runner: runner(r.code) }); }
       if (r.code !== 0) { errors.push(engineError(r.timedOut ? "PSO_TEST_TIMEOUT" : "PSO_TEST_DEPENDENCY_MISSING", `\`${step.join(" ")}\` failed: the test dependencies could not be resolved`, "Check the lock file and the package sources (pso testing:install repairs PSO's own entries)", r.output)); return result({ runner: runner(r.code), nativeOutput: bound(r.output, 6000, "end") }); }
     }
+  }
+
+  // coverage PSO collects itself: the tools it needs are checked (and installed when the toolchain allows it) before any test runs
+  if (o.coverage && tc && plan.collector) {
+    const missing = plan.collector.before(tc);
+    if (missing) { errors.push(engineError("PSO_TEST_DEPENDENCY_MISSING", missing.error, missing.hint)); return result({ runner: runner(null) }); }
   }
 
   // the runner itself
@@ -210,8 +216,10 @@ async function runProject(ctx: Ctx, root: string, t: TestTarget, category: Categ
 
   // coverage: only what the tool measured; never computed from anything else
   let coverage: ProjectResult["coverage"];
+  let collectError: string | undefined;
+  if (o.coverage && tc && plan.collector && !r.cancelled && !r.timedOut && tests > 0) collectError = plan.collector.after(tc)?.error;
   if (o.coverage) {
-    const c = plan.coverage?.();
+    const c = collectError ? undefined : plan.coverage?.();
     if (c) {
       try {
         const rootReal = resolve(t.dir);
@@ -224,7 +232,7 @@ async function runProject(ctx: Ctx, root: string, t: TestTarget, category: Categ
         coverage = applyThreshold(scopeCoverage(readCoverage(c.path, c.format), rel), o.threshold);
         if (coverage.threshold && !coverage.threshold.met) errors.push(engineError("PSO_TEST_COVERAGE_BELOW_THRESHOLD", `coverage below the threshold: lines ${coverage.lines?.percent ?? "unavailable"}% (min ${o.threshold?.lines ?? "-"}), branches ${coverage.branches?.percent ?? "unavailable"}% (min ${o.threshold?.branches ?? "-"})`));
       } catch (e) { coverage = { unavailable: ["lines", "branches"], reason: `the coverage report could not be read: ${(e as Error).message}` }; }
-    } else coverage = { unavailable: ["lines", "branches"], reason: "the runner wrote no coverage report" };
+    } else coverage = { unavailable: ["lines", "branches"], reason: collectError ?? "the runner wrote no coverage report" };
   }
   const p = result({ runner: runner(r.code), suites, ...(coverage ? { coverage } : {}), ...(tests === 0 || errors.length ? { nativeOutput: bound(out, 8000, "end") } : {}) });
   return p;

@@ -3,7 +3,7 @@
 // have it yet. No Rust toolchain is needed: the services are created with --no-lock.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pso, tmp } from "./helpers.ts";
 import { parseEnvFile } from "../src/project-env.ts";
@@ -15,6 +15,8 @@ import { lockFileOf } from "../src/runtimes/lifecycle.ts";
 import { rustServiceScopes } from "../src/runtimes/rust-routes.ts";
 import { fromLibtest } from "../src/testing/normalize.ts";
 import { planFor } from "../src/testing/adapters.ts";
+import { COVERAGE_TARGET_DIR, IGNORED_FILES, coverageEnv, testExecutables } from "../src/testing/rust-coverage.ts";
+import { RUST_WATCHED, triggers, watchLoop } from "../src/testing/watch.ts";
 import { nativeDenyByDefault } from "../src/commands-security.ts";
 import { nativeHandlers } from "../src/commands-studio.ts";
 import { nativeConsumers, nativeDispatchEnv, readNativeDispatch } from "../src/runtimes/dispatch-native.ts";
@@ -230,7 +232,67 @@ test("pso test on a rust service: the category is the module, the filter and --f
   const unit = planFor(t, { ...base, category: "unit", coverage: true });
   assert.equal(unit.fromOutput?.keep?.("integration::paging"), false);
   assert.equal(unit.fromOutput?.keep?.("products::request::tests::x"), true);
-  assert.deepEqual(unit.unsupported.map((u) => u.option), ["--coverage"]);
+  assert.deepEqual(unit.unsupported, [], "coverage is supported");
+});
+
+test("pso test --coverage on a rust service: an instrumented build of its own, profiles in the run's folder, LCOV from llvm-tools", () => {
+  const t = { name: "catalog", kind: "service" as const, dir: ".", runtime: "rust", framework: "rust" };
+  const plan = planFor(t, { category: "unit", coverage: true, watch: false, reportDir: "r", runnerReportDir: "/work/.pso/test-results/1/unit", psoTesting: true, toolchainMode: "docker" });
+  assert.equal(plan.runner, "cargo test (libtest, -C instrument-coverage)");
+  assert.deepEqual(plan.env, { RUSTFLAGS: "-C instrument-coverage", LLVM_PROFILE_FILE: "/work/.pso/test-results/1/unit/profraw/pso-%p-%m.profraw", CARGO_TARGET_DIR: COVERAGE_TARGET_DIR });
+  assert.ok(plan.collector && plan.coverage, "PSO collects the coverage after the run");
+  assert.equal(planFor(t, { category: "unit", coverage: false, watch: false, reportDir: "r", runnerReportDir: "r", psoTesting: true }).collector, undefined);
+  const saved = process.env["RUSTFLAGS"];
+  process.env["RUSTFLAGS"] = "-C target-cpu=native";
+  try { assert.equal(coverageEnv("r", "native")["RUSTFLAGS"], "-C target-cpu=native -C instrument-coverage", "the developer's flags are kept"); } finally { if (saved === undefined) delete process.env["RUSTFLAGS"]; else process.env["RUSTFLAGS"] = saved; }
+  // cargo test --no-run --message-format=json: the test executables, nothing else
+  const messages = [
+    JSON.stringify({ reason: "compiler-artifact", target: { name: "catalog" }, profile: { test: false }, executable: null }),
+    JSON.stringify({ reason: "compiler-artifact", target: { name: "catalog" }, profile: { test: true }, executable: "/work/target/pso-coverage/debug/deps/catalog-1" }),
+    JSON.stringify({ reason: "compiler-artifact", target: { name: "products" }, profile: { test: true }, executable: "/work/target/pso-coverage/debug/deps/products-2" }),
+    JSON.stringify({ reason: "compiler-artifact", target: { name: "catalog" }, profile: { test: false }, executable: "/work/target/pso-coverage/debug/catalog" }),
+    "warning: unused import", JSON.stringify({ reason: "build-finished", success: true }),
+  ].join("\n");
+  assert.deepEqual(testExecutables(messages), ["/work/target/pso-coverage/debug/deps/catalog-1", "/work/target/pso-coverage/debug/deps/products-2"]);
+  const ignored = new RegExp(IGNORED_FILES);
+  for (const f of ["/work/.pso/vendor/cargo/crates/pso-core/src/lib.rs", "C:\\svc\\.pso\\vendor\\x.rs", "/work/tests/products.rs", "/cargo/registry/src/x/lib.rs", "C:\\Users\\u\\.cargo\\registry\\src\\x\\lib.rs", "/rustc/abc/library/core/src/lib.rs", "C:\\Users\\u\\.rustup\\toolchains\\x\\lib.rs"]) assert.ok(ignored.test(f), f);
+  for (const f of ["/work/src/modules/products/service.rs", "C:\\svc\\src\\main.rs"]) assert.ok(!ignored.test(f), f);
+});
+
+test("pso test --watch on a rust service: PSO runs the tests again after a change, once per burst, never for build output", async () => {
+  assert.ok(RUST_WATCHED.includes("src") && RUST_WATCHED.includes("Cargo.toml") && !RUST_WATCHED.includes("target"));
+  for (const f of ["src/lib.rs", "tests/products.rs", "Cargo.toml"]) assert.ok(triggers(f), f);
+  for (const f of ["target/debug/x", "src/.pso/x", "src/lib.rs~", "src/lib.rs.swp", "src/4913", ".git/index"]) assert.ok(!triggers(f), f);
+  const dir = tmp("pso-rust-watch-"); dirs.push(dir);
+  mkdirSync(join(dir, "src")); mkdirSync(join(dir, "target")); writeFileSync(join(dir, "src", "lib.rs"), "// 1\n"); writeFileSync(join(dir, "Cargo.toml"), "[package]\n");
+  // a whole-second modification time: a Date read back from stat is rounded to the millisecond, the file system keeps less than that
+  const stamp = new Date(Math.floor(Date.now() / 1000) * 1000 - 5000);
+  utimesSync(join(dir, "Cargo.toml"), stamp, stamp);
+  const runs: string[][] = [];
+  const ac = new AbortController();
+  let watching = 0;
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const until = async (ok: () => boolean, what: string) => { for (let i = 0; i < 100 && !ok(); i++) await wait(50); assert.ok(ok(), what); };
+  const loop = watchLoop({ dir, paths: ["src", "Cargo.toml", "target", "missing"], signal: ac.signal, debounceMs: 150, run: async (changed) => { runs.push(changed); }, onWatching: () => { watching++; } });
+  try {
+  await until(() => watching === 1, "the first run, then the wait");
+  writeFileSync(join(dir, "src", "lib.rs"), "// 2\n"); writeFileSync(join(dir, "src", "new.rs"), "// new\n");
+  await until(() => runs.length === 2, "a burst of saves starts one run");
+  assert.deepEqual(runs[0], [], "the first run is not caused by a change");
+  assert.ok(runs[1]!.includes("src/lib.rs") && runs[1]!.includes("src/new.rs"), JSON.stringify(runs[1]));
+  writeFileSync(join(dir, "target", "out.o"), "x");
+  // an event that changed nothing (Windows reports a file Cargo merely read): same size, same modification time
+  const toml = join(dir, "Cargo.toml");
+  utimesSync(toml, stamp, stamp);
+  await wait(600);
+  assert.equal(runs.length, 2, "neither build output nor an unchanged file starts a run: " + JSON.stringify(runs));
+  writeFileSync(toml, "[package]\nname = \"x\"\n");
+  await until(() => runs.length === 3, "a real change of a watched file starts a run");
+  assert.deepEqual(runs[2], ["Cargo.toml"]);
+  } finally {
+    ac.abort();
+    await loop;
+  }
 });
 
 test("Dispatch providers are recorded without new dependencies; make:client needs a contract; events are declared and contract-tested", async () => {

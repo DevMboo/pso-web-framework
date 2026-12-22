@@ -12,6 +12,10 @@ import { renderReport, useColor } from "./testing/render.ts";
 import { CATEGORIES, EXIT_CODES, type Category, type TestReport } from "./testing/report.ts";
 import { INSTALL_TESTING_COMMANDS } from "./testing/install.ts";
 import { MAKE_TEST_COMMANDS } from "./testing/generate.ts";
+import { RUST_WATCHED, watchLoop } from "./testing/watch.ts";
+
+/** Runners that watch by themselves (`node --watch`), and those PSO watches for (it runs them again after each change). */
+const NATIVE_WATCH = ["node"], PSO_WATCH: Record<string, string[]> = { rust: RUST_WATCHED };
 
 const intFlag = (v: string | boolean | undefined, name: string, lo: number, hi: number): number | undefined => {
   const s = str(v); if (s === undefined) return undefined;
@@ -49,7 +53,8 @@ export const TESTING_COMMANDS: Record<string, Command> = {
       const categories = categoriesOf(ctx.flags["type"]);
       const watch = ctx.flags["watch"] === true;
       if (watch && (targets.length !== 1 || categories.length !== 1)) throw new CliError("--watch runs one project and one test type", "Select it, for example: pso test --orchestrator gateway --watch");
-      if (watch && !["node"].includes(targets[0]!.runtime)) throw new CliError(`--watch is not supported by the ${targets[0]!.runtime} runner`, targets[0]!.runtime === "dotnet" ? "Run `dotnet watch test` in the project" : "Run pso test again after a change, or use the continuous-testing mode of your IDE");
+      const psoWatch = watch ? PSO_WATCH[targets[0]!.runtime] : undefined;
+      if (watch && !psoWatch && !NATIVE_WATCH.includes(targets[0]!.runtime)) throw new CliError(`--watch is not supported by the ${targets[0]!.runtime} runner`, targets[0]!.runtime === "dotnet" ? "Run `dotnet watch test` in the project" : "Run pso test again after a change, or use the continuous-testing mode of your IDE");
       let only: RunOptions["only"];
       if (ctx.flags["failed"] === true) {
         const lf = lastFailed(root);
@@ -68,26 +73,41 @@ export const TESTING_COMMANDS: Record<string, Command> = {
       const onSignal = () => ac.abort();
       process.once("SIGINT", onSignal); process.once("SIGTERM", onSignal);
       const line = (o: unknown) => process.stdout.write(`${JSON.stringify(o)}\n`);
-      let report: TestReport;
-      try {
-        report = await runTests(ctx, root, config, targets, {
+      const retain = Number(process.env["PSO_TEST_HISTORY"] ?? 50);
+      /** one run: recorded, exported and printed like any other */
+      const once = async (signal: AbortSignal): Promise<TestReport> => {
+        const report = await runTests(ctx, root, config, targets, {
           categories, ...(str(ctx.flags["filter"]) ? { filter: str(ctx.flags["filter"])! } : {}), ...(only ? { only } : {}), coverage: ctx.flags["coverage"] === true,
           ...(tl !== undefined || tb !== undefined ? { threshold: { ...(tl !== undefined ? { lines: tl } : {}), ...(tb !== undefined ? { branches: tb } : {}) } } : {}),
-          watch, timeoutMs: (intFlag(ctx.flags["timeout"], "timeout", 5, 86_400) ?? 1800) * 1000, concurrency: intFlag(ctx.flags["jobs"], "jobs", 1, 16) ?? defaultConcurrency(), signal: ac.signal,
+          // PSO's own watch loop runs the runner once per change; only a runner that watches by itself gets the flag
+          watch: watch && !psoWatch, timeoutMs: (intFlag(ctx.flags["timeout"], "timeout", 5, 86_400) ?? 1800) * 1000, concurrency: intFlag(ctx.flags["jobs"], "jobs", 1, 16) ?? defaultConcurrency(), signal,
           ...(events ? { onEvent: line, onOutput: (project: string, text: string) => line({ type: "output", project, line: text.slice(0, 2000) }) } : verbose && !json ? { onOutput: (project: string, text: string) => process.stderr.write(`[${project}] ${text}\n`) } : {}),
         });
+        saveRun(root, report, Number.isFinite(retain) && retain > 0 ? retain : 50);
+        const exported = format ? writeExport(root, report, format, str(ctx.flags["out"])) : undefined;
+        if (events) line({ type: "report", id: report.id, status: report.status, exitCode: EXIT_CODES[report.status], ...(exported ? { exported } : {}) });
+        else if (json) ctx.print(JSON.stringify(report, null, 2));
+        else {
+          ctx.print(renderReport(report, { color: useColor(), verbose, cwdCommand: (p) => `pso test --${p.kind === "service" ? "service" : p.kind} ${p.project} --type ${p.category}` }));
+          if (exported) ctx.print(`Report: ${exported}`);
+          ctx.print(`Exit code: ${EXIT_CODES[report.status]}`);
+        }
+        return report;
+      };
+      let report: TestReport | undefined;
+      try {
+        if (psoWatch) {
+          await watchLoop({
+            dir: targets[0]!.dir, paths: psoWatch, signal: ac.signal,
+            run: async (changed) => {
+              if (changed.length && !json && !events) ctx.print(`\nChanged: ${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ` and ${changed.length - 5} more` : ""}`);
+              report = await once(ac.signal);
+            },
+            onWatching: (paths) => { if (events) line({ type: "watching", project: targets[0]!.name, paths }); else if (!json) ctx.print(`Watching ${paths.join(", ")} in ${targets[0]!.name}: the tests run again after each change (Ctrl+C stops)`); },
+          });
+        } else report = await once(ac.signal);
       } finally { process.removeListener("SIGINT", onSignal); process.removeListener("SIGTERM", onSignal); }
-      const retain = Number(process.env["PSO_TEST_HISTORY"] ?? 50);
-      saveRun(root, report, Number.isFinite(retain) && retain > 0 ? retain : 50);
-      const exported = format ? writeExport(root, report, format, str(ctx.flags["out"])) : undefined;
-      if (events) line({ type: "report", id: report.id, status: report.status, exitCode: EXIT_CODES[report.status], ...(exported ? { exported } : {}) });
-      else if (json) ctx.print(JSON.stringify(report, null, 2));
-      else {
-        ctx.print(renderReport(report, { color: useColor(), verbose, cwdCommand: (p) => `pso test --${p.kind === "service" ? "service" : p.kind} ${p.project} --type ${p.category}` }));
-        if (exported) ctx.print(`Report: ${exported}`);
-        ctx.print(`Exit code: ${EXIT_CODES[report.status]}`);
-      }
-      return EXIT_CODES[report.status];
+      return report ? EXIT_CODES[report.status] : EXIT_CODES.cancelled;
     },
   },
   "test:report": {

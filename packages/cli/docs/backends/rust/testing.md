@@ -1,13 +1,12 @@
 ---
 title: Testing Rust services
-description: The tests a new Rust service contains, the pso-testing helpers that run the real PSO pipeline in-process, how categories map to Rust modules, and how pso test runs and reports them.
+description: The tests a new Rust service contains, the pso-testing helpers that run the real PSO pipeline in-process, how categories map to Rust modules, how pso test runs and reports them, line coverage and the watch mode.
 order: 7
-status: partial
-keywords: [rust, testing, cargo test, libtest, pso-testing, TestClient, TestIssuer, TestDatabase, integration, pending, experimental]
+keywords: [rust, testing, cargo test, libtest, pso-testing, TestClient, TestIssuer, TestDatabase, integration, pending, coverage, instrument-coverage, llvm-tools, lcov, watch, experimental]
 related: [testing/overview, testing/running, testing/diagnostics, backends/rust/security, backends/rust/database]
 ---
 > [!STATUS]
-> **Not implemented:** `pso test --coverage` and `pso test --watch` for a Rust service. Both are reported as unsupported options and the run goes on without them; run `cargo llvm-cov` or `cargo watch` yourself if you need them.
+> **Implemented and verified (experimental).** `pso test`, `--coverage` (natively and in the PSO toolchain image) and `--watch` were run on a generated service. Branch coverage is not available: it needs a nightly Rust compiler.
 
 A Rust service is tested with Cargo's own harness (`cargo test`), and `pso test` reads its output into the PSO report: the same categories, statuses and diagnostics as every runtime. The `pso-testing` crate adds what a PSO test needs to exercise the real pipeline without a network: an in-process client, a test identity provider and a throwaway database.
 
@@ -115,6 +114,59 @@ Status:   PASSED
 
 A failed assertion shows the actual and expected values (Rust's `left` and `right`) and the file and line. An unexpected panic shows its message. `--filter <text>` selects tests by name, and `--failed` runs again only the tests that failed last time.
 
+## Coverage
+
+`pso test --coverage` measures line coverage with the Rust project's own tools, without a third-party cargo subcommand:
+
+1. The tests are built with rustc's `-C instrument-coverage` into `target/pso-coverage`, so the instrumented build never replaces the one `cargo build` and `pso dev` use. `RUSTFLAGS` you set yourself are kept.
+2. Each test process writes a raw profile into the run's folder under `.pso/test-results`.
+3. `llvm-profdata` merges the profiles and `llvm-cov` exports them as LCOV, which the PSO report reads. Both come from the `llvm-tools` component of the toolchain the service pins in `rust-toolchain.toml`. The first coverage run installs that component with `rustup` when it is missing; the PSO toolchain image (`--toolchain docker`) already has it.
+
+Only the service's own code is counted: the vendored PSO crates in `.pso/vendor`, `target`, the integration tests in `tests/` and the standard library are left out. Captured on a generated service:
+
+```text evidence="verified"
+Runner:   cargo test (libtest, -C instrument-coverage)
+
+PASS  health             1/1
+PASS  product_request    5/5
+
+Coverage (lcov): lines 25.56% (69/270), branches unavailable
+```
+
+The first run builds everything with instrumentation (about a minute and a half here, with the llvm-tools download); the next ones rebuild only what changed (5 seconds). `--threshold-lines` fails the run when the service is below:
+
+```text evidence="verified"
+PSO_TEST_COVERAGE_BELOW_THRESHOLD  Coverage is below the configured threshold
+
+Details:
+  coverage below the threshold: lines 25.56% (min 50), branches unavailable% (min -)
+```
+
+Branch coverage needs a nightly compiler (`-Z coverage-options=branch`), so it is reported as *unavailable*, and `--threshold-branches` is not compared for a Rust service.
+
+## Watch mode
+
+Cargo's harness has no watch mode, so PSO watches for it: `pso test --service catalog --watch` runs the tests, then runs them again after each change to `src`, `tests`, `migrations`, `dispatch`, `Cargo.toml`, `Cargo.lock` or `rust-toolchain.toml`, until Ctrl+C. Several files saved together start one run, and a change during a run starts one more when it ends. `target`, `.pso` and editor swap files never start a run, and neither does a file a tool only read: a file counts as changed when its size or modification time changed. Every run is recorded like any other (`pso test:history`). Captured with a source file touched, then a test broken, then both restored:
+
+```text evidence="verified"
+Watching src, tests, migrations, dispatch, Cargo.toml, Cargo.lock, rust-toolchain.toml in catalog: the tests run again after each change (Ctrl+C stops)
+
+Changed: src/app/state.rs
+Status:   PASSED
+
+Changed: tests/health.rs
+FAIL  health             0/1
+  assertion `left == right` failed: {"status":"UP"}
+    left: 200
+   right: 201
+Status:   FAILED
+
+Changed: src/app/state.rs, tests/health.rs
+Status:   PASSED
+```
+
+`--watch` runs one service and one test type, as for every runtime. It can be combined with `--filter` and `--coverage`.
+
 ## Integration tests
 
 Integration tests need PostgreSQL. Give `pso test` the `PSO_DB_*` settings: the database named by `PSO_DB_NAME` must exist, because the test databases are created next to it. Without the settings each test fails and says what is missing:
@@ -145,6 +197,8 @@ PASS  products      3/3
 - **`database error 3D000` when an integration test starts.** The database in `PSO_DB_NAME` does not exist. Create it, or point `PSO_DB_NAME` at one that does (such as `postgres`).
 - **A test passes alone and fails with others.** Tests in one file run in parallel threads. Give each its own data, or its own `TestDatabase` as the template does.
 - **A compile error instead of a report.** `pso test` stops and shows the compiler's message; the code does not build.
+- **`PSO_TEST_DEPENDENCY_MISSING` with `--coverage`.** The `llvm-tools` component could not be installed (no network, or a toolchain not managed by rustup). Run `rustup component add llvm-tools` in the service, or use `--toolchain docker`.
+- **The watch mode does not react to a change.** Only the folders and files listed above are watched; a change elsewhere (a `.env` file, a fixture outside `tests`) needs a run of its own.
 
 ## Common mistakes
 

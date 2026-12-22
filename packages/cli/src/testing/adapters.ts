@@ -2,7 +2,9 @@
 // only translates the PSO request (category, filter, failed tests, coverage) into the runner's own options and says where the report is.
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import type { Toolchain } from "../runtimes/toolchain.ts";
 import type { Category, Coverage, ProjectKind } from "./report.ts";
+import { collect, coverageEnv, llvmTools } from "./rust-coverage.ts";
 
 export interface TestTarget { name: string; kind: ProjectKind; dir: string; runtime: string; framework: string }
 
@@ -20,6 +22,8 @@ export interface PlanRequest {
   runnerReportDir: string;
   /** the project has the PSO testing library (else only the runner's own reporting is used) */
   psoTesting: boolean;
+  /** how the runner is started: on the machine or in the PSO toolchain image */
+  toolchainMode?: Toolchain["mode"];
 }
 
 export interface RunnerPlan {
@@ -38,6 +42,11 @@ export interface RunnerPlan {
   outcomes?: () => { path: string; format: "phpunit-events" } | undefined;
   /** runners without a report file (Rust's libtest on stable): the results are read from the runner's own output */
   fromOutput?: { format: "libtest"; keep?: (name: string) => boolean };
+  /** coverage PSO collects itself around the run (Rust: llvm-tools): `before` may refuse with a missing tool, `after` writes the report */
+  collector?: {
+    before: (tc: Toolchain) => { error: string; hint: string } | undefined;
+    after: (tc: Toolchain) => { error: string } | undefined;
+  };
 }
 
 export const CATEGORY_TAGS: Record<Exclude<Category, "unit">, string> = { contract: "contract", integration: "integration", e2e: "e2e" };
@@ -157,18 +166,32 @@ function pytestPlan(t: TestTarget, r: PlanRequest): RunnerPlan {
  * every other test is a unit test. libtest selects by substring of the name (a test matching any filter runs, then every --skip applies),
  * so a category plus a --filter runs the filter's matches outside the other categories and keeps only the category's in the report.
  */
-function rustPlan(_t: TestTarget, r: PlanRequest): RunnerPlan {
+function rustPlan(t: TestTarget, r: PlanRequest): RunnerPlan {
   const inCategory = (name: string): boolean => r.category === "unit" ? !OTHERS.some((c) => name.includes(`${c}::`)) : name.includes(`${CATEGORY_TAGS[r.category]}::`);
   const others = OTHERS.filter((c) => c !== (r.category === "unit" ? "" : CATEGORY_TAGS[r.category])).flatMap((c) => ["--skip", `${c}::`]);
   const harness = r.only?.length ? ["--exact", ...new Set(r.only.map((x) => x.name))]
     : r.filter ? [r.filter, ...others]
       : r.category === "unit" ? others : [`${CATEGORY_TAGS[r.category]}::`];
-  const unsupported: RunnerPlan["unsupported"] = [];
-  if (r.coverage) unsupported.push({ option: "--coverage", reason: "Rust coverage needs cargo-llvm-cov, which the experimental Rust runtime does not set up yet" });
-  if (r.watch) unsupported.push({ option: "--watch", reason: "libtest has no watch mode; run `pso test --service <name>` again" });
-  return {
+  const plan: RunnerPlan = {
     runner: "cargo test (libtest)", argv: ["cargo", "test", "--locked", "--no-fail-fast", "--", ...harness, "--color", "never"],
-    reports: () => [], fromOutput: { format: "libtest", keep: inCategory }, unsupported,
+    reports: () => [], fromOutput: { format: "libtest", keep: inCategory }, unsupported: [],
+  };
+  if (!r.coverage) return plan;
+  // line coverage: an instrumented build in its own target directory, the profiles merged and exported by the toolchain's llvm-tools
+  const env = coverageEnv(r.runnerReportDir, r.toolchainMode ?? "native");
+  const lcov = join(r.reportDir, "lcov.info");
+  let tools: ReturnType<typeof llvmTools> | undefined;
+  return {
+    ...plan, runner: "cargo test (libtest, -C instrument-coverage)", env,
+    coverage: () => (existsSync(lcov) ? { path: lcov, format: "lcov" } : undefined),
+    collector: {
+      before: (tc) => { tools = llvmTools(tc, t.dir); return "error" in tools ? tools : undefined; },
+      after: (tc) => {
+        if (!tools || "error" in tools) return { error: "the llvm-tools of the toolchain are not available" };
+        const out = collect(tc, t.dir, tools, r.reportDir, r.runnerReportDir, env);
+        return "error" in out ? out : undefined;
+      },
+    },
   };
 }
 

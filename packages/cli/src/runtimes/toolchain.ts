@@ -129,7 +129,7 @@ export function ensureToolchainImage(spec: ToolchainSpec): string {
   return tag;
 }
 
-export interface RunOptions { env?: Record<string, string>; inherit?: boolean; timeoutMs?: number; ports?: number[]; /** container name (toolchain image), so a cancelled run can be removed */ name?: string }
+export interface RunOptions { env?: Record<string, string>; inherit?: boolean; timeoutMs?: number; ports?: number[]; /** container name (toolchain image), so a cancelled run can be removed */ name?: string; /** the most output kept from the tool (default 1 MiB) */ maxBuffer?: number }
 
 export function dockerRunArgs(tc: Toolchain, projectDir: string, argv: string[], o: RunOptions): string[] {
   const spec = TOOLCHAINS[tc.runtime as Exclude<BackendRuntime, "spring-boot">];
@@ -144,9 +144,9 @@ export function dockerRunArgs(tc: Toolchain, projectDir: string, argv: string[],
 export function runTool(tc: Toolchain, projectDir: string, argv: string[], o: RunOptions = {}): SpawnSyncReturns<string> {
   if (tc.mode === "native") {
     const inv = programInvocation(argv[0]!, argv.slice(1));
-    return spawnSync(inv.command, inv.args, { cwd: projectDir, encoding: "utf8", windowsHide: true, timeout: o.timeoutMs ?? 1_800_000, env: { ...process.env, ...(o.env ?? {}) }, stdio: o.inherit ? "inherit" : "pipe" });
+    return spawnSync(inv.command, inv.args, { cwd: projectDir, encoding: "utf8", windowsHide: true, timeout: o.timeoutMs ?? 1_800_000, env: { ...process.env, ...(o.env ?? {}) }, stdio: o.inherit ? "inherit" : "pipe", ...(o.maxBuffer ? { maxBuffer: o.maxBuffer } : {}) });
   }
-  return spawnSync("docker", dockerRunArgs(tc, projectDir, argv, o), { encoding: "utf8", windowsHide: true, timeout: o.timeoutMs ?? 1_800_000, stdio: o.inherit ? "inherit" : "pipe" });
+  return spawnSync("docker", dockerRunArgs(tc, projectDir, argv, o), { encoding: "utf8", windowsHide: true, timeout: o.timeoutMs ?? 1_800_000, stdio: o.inherit ? "inherit" : "pipe", ...(o.maxBuffer ? { maxBuffer: o.maxBuffer } : {}) });
 }
 
 /** A long-running tool (a development server): streamed, stopped with the returned function. */

@@ -52,6 +52,6 @@ A test that replaces the database or the broker with a mock is a unit test, what
 ## Limits and what is not provided
 
 - Browser end-to-end tests (Playwright against a deployed stack) are not run by `pso test`; the `e2e` category runs whatever the project tags as e2e with its own runner.
-- `--watch` is supported for Node projects (the orchestrator and the frontends). The JVM, .NET, PHP and Python runners have no watch mode that `pso test` drives; it says so instead of ignoring the option.
+- `--watch` is supported for Node projects (the orchestrator and the frontends, with Node's own watch mode) and for Rust services (PSO watches the sources and runs `cargo test` again). The JVM, .NET, PHP and Python runners have no watch mode that `pso test` drives; it says so instead of ignoring the option.
 - Coverage numbers are the project's own tool's numbers. A metric a tool does not measure (branches with pytest-cov's default, PHPUnit's Clover branches) is reported as *unavailable*, never as 0%.
 - PSO Testing does not replace a CI system. It produces JUnit XML and a JSON report a CI system reads ([Running tests](/testing/running)).

@@ -16,6 +16,7 @@ Every project created by PSO 0.3.0 already contains PSO Testing. A project creat
 | ASP.NET Core | `Pso.Testing`, `Microsoft.Testing.Extensions.CodeCoverage` in `Directory.Packages.props` | API tests on SQLite in memory, a contract test of the problem format | Cobertura |
 | Laravel | `pso/testing` in `require-dev`; a `Unit` suite and a `<source>` in `phpunit.xml` | feature tests of the API, unit tests of the rules | Clover (pcov in the PHP toolchain image) |
 | FastAPI, Django | `pso-testing` and `pytest-cov` in the `dev` dependency group | API tests with a test identity provider, schema or rule tests | Cobertura |
+| Rust (experimental) | the `pso-testing` crate in `[dev-dependencies]`, vendored with the PSO kit | a health test, request rule tests, integration tests of the products API on a throwaway database | LCOV, from the toolchain's llvm-tools (installed on the first `pso test --coverage`) |
 | Orchestrator | `@pso/testing` in `devDependencies` | security test on the real security runtime, CRUD provider test | LCOV |
 | FEI, MEI (React, Angular, Vue) | `@pso/testing`, `jsdom`, Testing Library or Vue Test Utils | the shell redirects a visitor and lets a signed-in user in; the MEI page lists, shows a 403 problem and unmounts | LCOV |
 

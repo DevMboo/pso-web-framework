@@ -1,0 +1,74 @@
+# PSO for Rust (experimental): pso test --coverage and --watch, behind the Verified blocks of docs/backends/rust/testing.md
+# Captured 2026-12-22 on Windows 11, Rust 1.100.1, a generated catalog service. The first coverage run installed llvm-tools with rustup.
+
+=== pso test --service catalog --coverage (native; first run 1 min 39 s)
+PSO Testing 0.3.0
+
+Project:  catalog
+Runtime:  PSO for Rust (cargo test)
+Category: Unit
+Runner:   cargo test (libtest, -C instrument-coverage)
+
+PASS  health             1/1
+PASS  product_request    5/5
+
+Coverage (lcov): lines 25.56% (69/270), branches unavailable
+
+Status:   PASSED
+Duration: 1 min 39 s
+Exit code: 0
+
+# files counted (pso test:report --json): only src/
+src/app/dispatch.rs 0/4
+src/app/mod.rs 0/3
+src/app/routes.rs 5/5
+src/app/state.rs 3/3
+src/consumers/orders_placed.rs 0/14
+src/main.rs 0/3
+src/modules/products/controller.rs 0/28
+src/modules/products/model.rs 0/10
+src/modules/products/repository.rs 0/77
+src/modules/products/request.rs 53/67
+src/modules/products/routes.rs 8/8
+src/modules/products/service.rs 0/48
+
+=== pso test --service catalog --coverage --threshold-lines 50 (second run, 5.05 s)
+PSO_TEST_COVERAGE_BELOW_THRESHOLD  Coverage is below the configured threshold
+
+Details:
+  coverage below the threshold: lines 25.56% (min 50), branches unavailable% (min -)
+
+Coverage (lcov): lines 25.56% (69/270), branches unavailable  BELOW THRESHOLD
+Status:   FAILED  (1 project run(s) with runner or project failures)
+
+=== pso test --service catalog --coverage --toolchain docker
+Runner:   cargo test (libtest, -C instrument-coverage) in pso-toolchain-rust:4a39fef7f90ec253
+PASS  health             1/1
+PASS  product_request    5/5
+Coverage (lcov): lines 25.56% (69/270), branches unavailable
+
+=== pso test --service catalog --watch: src/app/state.rs touched, tests/health.rs broken (200 -> 201), both restored
+# 4 runs in all: the first, then one per change (no run without a change). The test was broken with sed, whose temporary file
+# tests/sedATrq3c (created and deleted by sed) was also listed on that Changed line; it is left out below.
+PASS  health             1/1
+PASS  product_request    5/5
+Status:   PASSED
+Watching src, tests, migrations, dispatch, Cargo.toml, Cargo.lock, rust-toolchain.toml in catalog: the tests run again after each change (Ctrl+C stops)
+Changed: src/app/state.rs
+PASS  health             1/1
+PASS  product_request    5/5
+Status:   PASSED
+Watching src, tests, migrations, dispatch, Cargo.toml, Cargo.lock, rust-toolchain.toml in catalog: the tests run again after each change (Ctrl+C stops)
+Changed: tests/health.rs
+FAIL  health             0/1
+PASS  product_request    5/5
+  assertion `left == right` failed: {"status":"UP"}
+    left: 200
+   right: 201
+Status:   FAILED
+Watching src, tests, migrations, dispatch, Cargo.toml, Cargo.lock, rust-toolchain.toml in catalog: the tests run again after each change (Ctrl+C stops)
+Changed: src/app/state.rs, tests/health.rs
+PASS  health             1/1
+PASS  product_request    5/5
+Status:   PASSED
+Watching src, tests, migrations, dispatch, Cargo.toml, Cargo.lock, rust-toolchain.toml in catalog: the tests run again after each change (Ctrl+C stops)

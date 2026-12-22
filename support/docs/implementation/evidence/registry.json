@@ -750,7 +750,7 @@
       ]
     },
     "backends/rust/testing": {
-      "verified": 3,
+      "verified": 6,
       "evidence": [
         {
           "kind": "transcript",
@@ -759,6 +759,10 @@
         {
           "kind": "test",
           "artifact": "packages/cli/test/runtime-rust.test.ts"
+        },
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/rust-testing-coverage-watch.txt"
         }
       ]
     }
