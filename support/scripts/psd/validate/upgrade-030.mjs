@@ -22,7 +22,7 @@ let ext;
 const env = () => ({ ...process.env, PSO_RECIPIENT_HOME: join(work, "no-recipient"), PSO_NO_BROWSER: "1", PATH: [join(ext, "bin"), ...sysDirs()].join(";") });
 const term = (cwd, ...args) => { const r = spawnSync(process.env.ComSpec, ["/d", "/c", "pso", ...args], { encoding: "utf8", env: env(), cwd, timeout: 600_000 }); return { ...r, out: `${r.stdout ?? ""}${r.stderr ?? ""}` }; };
 const state = () => JSON.parse(readFileSync(join(ext, ".pso-install", "install.json"), "utf8"));
-const treeHash = (dir) => { const h = createHash("sha256"); for (const f of readdirSync(dir, { recursive: true }).map(String).sort()) { const p = join(dir, f); if (statSync(p).isFile()) h.update(f.split(BS).join("/")).update(readFileSync(p)); } return h.digest("hex"); };
+const treeHash = (dir) => { const h = createHash("sha256"); for (const f of readdirSync(dir, { recursive: true }).map(String).sort()) { const p = join(dir, f); if (/^\.infra[\\/]work([\\/]|$)/.test(f)) continue; /* caches and logs, ignored by Git */ if (statSync(p).isFile()) h.update(f.split(BS).join("/")).update(readFileSync(p)); } return h.digest("hex"); };
 
 try {
   const tar = join(process.env.SystemRoot ?? "C:/Windows", "System32", "tar.exe");

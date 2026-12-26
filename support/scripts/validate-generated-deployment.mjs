@@ -387,7 +387,7 @@ services:
   check("authorization", "the composing route is protected like any other: 401 without a token, 403 without its scopes", overviewAnonymous.status === 401 && overviewWrongScope.status === 403, `${overviewAnonymous.status} / ${overviewWrongScope.status}`);
   const pub = await gw("/shipments");
   say(`GET /shipments (public at the gateway, no token) -> ${show(pub)}`);
-  check("authorization", "a route that is public at the gateway is still protected by the service: no token, 401 from Spring", pub.status === 401);
+  check("authorization", "make:resource --public makes a route public in both tiers, as declared (the rule is in the service's pso.security.rules): 200 without a token", pub.status === 200);
 
   // ================= 7. TLS verification =================
   say("\n== 7. TLS verification between the orchestrator and the services ==");

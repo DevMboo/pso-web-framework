@@ -1,6 +1,6 @@
 # SignPath Foundation readiness (maintainer document)
 
-Status on 2026-11-25, re-checked 2026-12-20 against https://signpath.org/terms (conditions unchanged; latest public release v0.3.0-rc.1): the formal conditions that the project controls are **met** (open-source license, public repository, public release, policies, metadata); the application was **submitted on 2026-12-20** (section 6) and awaits SignPath's answer, and the open concerns are reputation, the Inno Setup runtime and the network diagnostic (section 6b). Nothing is signed through SignPath. The terms reviewed are
+Status on 2026-11-25, re-checked 2026-12-20 against https://signpath.org/terms (conditions unchanged; latest public release v0.3.2): the formal conditions that the project controls are **met** (open-source license, public repository, public release, policies, metadata); the application was **submitted on 2026-12-20** (section 6) and awaits SignPath's answer, and the open concerns are reputation, the Inno Setup runtime and the network diagnostic (section 6b). Nothing is signed through SignPath. The terms reviewed are
 https://signpath.org/terms (marked "Draft" by SignPath on that date); re-read them before applying.
 
 ## 1. Eligibility audit
@@ -50,7 +50,7 @@ https://signpath.org/terms (marked "Draft" by SignPath on that date); re-read th
 | Project name | PSO Web Framework (short name PSO Web; CLI command `pso`) |
 | Description | a framework and CLI for building structured web applications: a TypeScript orchestrator, backend services in Spring Boot, ASP.NET Core, Laravel, FastAPI or Django, React/Angular/Vue frontends, a local infrastructure engine, Studio and a deployment agent; Windows x64 distribution as installer and portable ZIP |
 | Homepage / documentation | https://devmboo.github.io/pso-web-docs/ |
-| Download page | https://devmboo.github.io/pso-web-docs/downloads/index.html (points at the public release https://github.com/DevMboo/pso-web-framework/releases/tag/v0.3.0-rc.1) |
+| Download page | https://devmboo.github.io/pso-web-docs/downloads/index.html (points at the public release https://github.com/DevMboo/pso-web-framework/releases/tag/v0.3.2) |
 | Code signing policy | https://devmboo.github.io/pso-web-docs/downloads/code-signing-policy.html |
 | Privacy policy | https://devmboo.github.io/pso-web-docs/downloads/privacy-policy.html |
 | Source repository | https://github.com/DevMboo/pso-web-framework (public) |
@@ -118,7 +118,7 @@ The form at https://signpath.org/apply is filled from section 3 with these value
 | Project / repository | PSO Web Framework, https://github.com/DevMboo/pso-web-framework |
 | License | Apache-2.0 (OSI-approved) for every component; no dual licensing, no paid edition, no telemetry |
 | What is signed | per release, two files built by the workflow on GitHub-hosted runners from the tagged commit: the Inno Setup uninstaller/self-copy and the installer `PSO-Web-<version>-win-x64.exe`; `node.exe` is never submitted |
-| Latest public release | https://github.com/DevMboo/pso-web-framework/releases/tag/v0.3.0-rc.1 (unsigned prerelease, the form a signed release will take) |
+| Latest public release | https://github.com/DevMboo/pso-web-framework/releases/tag/v0.3.2 (unsigned prerelease, the form a signed release will take) |
 | Download page | https://devmboo.github.io/pso-web-docs/downloads/index.html |
 | Code signing policy / privacy policy | https://devmboo.github.io/pso-web-docs/downloads/code-signing-policy.html, https://devmboo.github.io/pso-web-docs/downloads/privacy-policy.html |
 | Team and roles | DevMboo: author, reviewer and approver (single maintainer) |
