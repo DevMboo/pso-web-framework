@@ -180,10 +180,10 @@ test("channels:enable for the native runtimes: refused without a Dispatch provid
   const base = tmp("pso-ch-native-"); dirs.push(base);
   await pso(base, "create", "workspace", "w");
   const root = join(base, "w");
-  const expected: Record<string, string> = { dotnet: "src/Billing/dispatch/channels.events.json", laravel: "dispatch/channels.events.json", fastapi: "dispatch/channels.events.json", django: "dispatch/channels.events.json" };
+  const expected: Record<string, string> = { dotnet: "src/Billing/dispatch/channels.events.json", laravel: "dispatch/channels.events.json", fastapi: "dispatch/channels.events.json", django: "dispatch/channels.events.json", rust: "dispatch/channels.events.json" };
   for (const [runtime, rel] of Object.entries(expected)) {
     const name = runtime === "dotnet" ? "billing" : `svc-${runtime}`;
-    const c = await pso(root, "create", "service", name, "--runtime", runtime);
+    const c = await pso(root, "create", "service", name, "--runtime", runtime, ...(runtime === "rust" ? ["--experimental", "--no-lock"] : []));
     assert.equal(c.code, 0, c.out + c.err);
     const dir = join(root, "services", name);
     const refused = await pso(root, "channels:enable", "--service", name);

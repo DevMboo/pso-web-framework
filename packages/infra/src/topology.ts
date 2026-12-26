@@ -1,4 +1,4 @@
-import { servicePrefix, type ServiceDecl, type WorkspaceConfig } from "@pso/core";
+import { orchestratorIsolation, orchestratorsOf, servicePrefix, type ServiceDecl, type WorkspaceConfig } from "@pso/core";
 import { DEFAULT_IMAGES, InfraError, runtimeOf, secretProviderOf, tlsSourceOf, type AuthenticationSource, type EnvironmentDecl, type InfraContract, type RedisProvider, type ResourceLimits, type RuntimeMode } from "./contract.ts";
 
 /** What the infrastructure needs to know about one FEI (read statically from its FEI.pso.ts by the caller). */
@@ -10,6 +10,8 @@ export interface FrontendInfo {
   microfrontends: string[];
   /** scopes the shell's own navigation gates on (for the identity provider's role list) */
   scopes: string[];
+  /** the orchestrator the shell talks to (FEI.pso.ts orchestrator.service) */
+  orchestrator?: string;
   orchestratorBasePath: string;
   /** declared client routes whose last segment may look like a file (nginx) */
   routes: string[];
@@ -29,6 +31,8 @@ export interface ResolvedFrontend {
   postLogoutRedirectUris: string[];
   webOrigins: string[];
   devServer: string;
+  /** the orchestrator that answers this shell's API path */
+  orchestrator?: string;
   info: FrontendInfo;
 }
 
@@ -58,6 +62,10 @@ export interface ResolvedService {
   startPeriod?: string;
   /** the variables that receive the Redis address (empty: this service is not a Redis client) */
   redisVariables: string[];
+  /** an orchestrator: the public host of its API */
+  api?: { host: string; origin: string };
+  /** an orchestrator other than the primary: defaults that keep it apart from the others on a shared Redis */
+  isolation: Record<string, string>;
 }
 
 export interface ResolvedRedis {
@@ -100,9 +108,13 @@ export interface Topology {
   tlsSource: ReturnType<typeof tlsSourceOf>;
   secretProvider: ReturnType<typeof secretProviderOf>;
   project: string;
+  /** the public API of the primary orchestrator */
   api: { host: string; origin: string };
   frontends: ResolvedFrontend[];
   services: ResolvedService[];
+  /** every orchestrator, in declaration order; each one has its own public API host (`api`) */
+  orchestrators: ResolvedService[];
+  /** the primary orchestrator: the first one declared */
   orchestrator?: ResolvedService;
   identity?: ResolvedIdentity;
   /** every public host name the edge gateway answers for */
@@ -125,7 +137,9 @@ export function resolveTopology(ws: WorkspaceConfig, c: InfraContract, envName: 
   const api = { host: fqdn("api", c.api?.host ?? "api"), origin: "" };
   api.origin = origin(api.host);
 
-  const orch = ws.services.find((s) => s.role === "orchestrator");
+  const orchs = orchestratorsOf(ws), orch = orchs[0];
+  // each orchestrator has its own public host: the primary the API host, every other one its own label (default: its name)
+  const apiOf = (s: ServiceDecl): { host: string; origin: string } => { if (s.name === orch?.name) return { ...api }; const host = fqdn(s.name, c.services?.[s.name]?.host ?? s.name); return { host, origin: origin(host) }; };
   // Redis is provisioned where it is declared and the environment does not switch it off; an environment can point at its own Redis
   const redisProvider = c.redis ? decl.redis?.provider ?? "container" : "none";
   const redisClients: Record<string, string[]> = !c.redis ? {} : Array.isArray(c.redis.clients) ? Object.fromEntries(c.redis.clients.map((n) => [n, ["REDIS_URL"]])) : { ...c.redis.clients };
@@ -146,6 +160,7 @@ export function resolveTopology(ws: WorkspaceConfig, c: InfraContract, envName: 
       replicas: here.replicas ?? own.replicas ?? 1,
       ...(own.healthcheck?.startPeriod ? { startPeriod: own.healthcheck.startPeriod } : {}),
       redisVariables: redisProvider === "none" ? [] : [...new Set(redisClients[s.name] ?? [])],
+      ...(role === "orchestrator" ? { api: apiOf(s) } : {}), isolation: orchestratorIsolation(ws, s.name),
     };
   });
 
@@ -199,12 +214,15 @@ export function resolveTopology(ws: WorkspaceConfig, c: InfraContract, envName: 
     // precedence: the shell itself (FEI.pso.ts security.authentication "none"), then this environment, then the workspace, then the default
     const auth = f.authentication === "none" ? "none" : decl.frontends?.[f.name]?.auth ?? fc.auth ?? (identity && identity.provider !== "pso-dev" ? "oidc" : "dev-token");
     if (auth === "dev-token" && decl.kind === "production") throw new InfraError(`${f.name}: dev-token sign-in is not accepted in the production environment "${envName}"`, "PSO_INFRA_DEV_TOKEN_PRODUCTION", "Declare an identity provider (keycloak or external) or set frontends.<fei>.auth to oidc");
+    // the shell names its orchestrator; with a single one there is nothing to choose (a wrong name is reported by pso frontend:validate)
+    const orchestrator = orchs.length <= 1 ? orch?.name : orchs.find((s) => s.name === f.orchestrator)?.name;
+    if (orchs.length > 1 && !orchestrator) throw new InfraError(`${f.name} names the orchestrator "${f.orchestrator ?? ""}", which this workspace does not declare`, "PSO_INFRA_UNKNOWN_SERVICE", `Set orchestrator.service in its FEI.pso.ts to one of: ${orchs.map((s) => s.name).join(", ")}`);
     const devServer = `http://localhost:${f.port}`;
     const redirectUris = [`${o}${basePath}auth/callback`, ...(decl.kind === "development" ? [`${devServer}/auth/callback`] : [])];
     return {
       name: f.name, host, basePath, origin: o, url: `${o}${basePath}`, auth, clientId: fc.clientId ?? f.name,
       redirectUris, postLogoutRedirectUris: [`${o}${basePath}`, ...(decl.kind === "development" ? [`${devServer}/`] : [])],
-      webOrigins: [o, ...(decl.kind === "development" ? [devServer] : [])], devServer, info: f,
+      webOrigins: [o, ...(decl.kind === "development" ? [devServer] : [])], devServer, ...(orchestrator ? { orchestrator } : {}), info: f,
     };
   });
 
@@ -213,9 +231,17 @@ export function resolveTopology(ws: WorkspaceConfig, c: InfraContract, envName: 
     const a = resolved[i]!, b = resolved[j]!;
     if (a.host === b.host && (a.basePath.startsWith(b.basePath) || b.basePath.startsWith(a.basePath))) throw new InfraError(`${a.name} and ${b.name} are both served on ${a.host} with overlapping base paths (${a.basePath}, ${b.basePath})`, "PSO_INFRA_HOST_CONFLICT", `Give one of them its own host (frontends.${b.name}.host) or a separate base path`);
   }
-  const reserved = new Map<string, string>([[api.host, "the API"], ...(identity && identity.provider !== "external" ? [[identity.host, "the identity provider"] as [string, string]] : [])]);
+  // one host has one API path and one /channels: two shells that share a host must share the orchestrator behind them
+  for (let i = 0; i < resolved.length; i++) for (let j = i + 1; j < resolved.length; j++) {
+    const a = resolved[i]!, b = resolved[j]!;
+    if (a.host === b.host && a.orchestrator !== b.orchestrator) throw new InfraError(`${a.name} and ${b.name} are both served on ${a.host} but talk to different orchestrators (${a.orchestrator}, ${b.orchestrator})`, "PSO_INFRA_HOST_CONFLICT", `Give one of them its own host (frontends.${b.name}.host)`);
+  }
+  const apis = services.filter((s) => s.api);
+  for (const s of services) if (c.services?.[s.name]?.host !== undefined && (!s.api || s.name === orch?.name)) throw new InfraError(`services.${s.name}.host: ${s.api ? "the primary orchestrator takes its host from api.host" : "only an orchestrator has a public host"}`, "PSO_INFRA_HOST", s.api ? `Move it to "api": { "host": ... }` : "Remove it: services are reached through an orchestrator");
+  for (let i = 0; i < apis.length; i++) for (let j = i + 1; j < apis.length; j++) if (apis[i]!.api!.host === apis[j]!.api!.host) throw new InfraError(`the orchestrators ${apis[i]!.name} and ${apis[j]!.name} are both served on ${apis[i]!.api!.host}`, "PSO_INFRA_HOST_CONFLICT", `Give one of them its own host label (services.${apis[j]!.name}.host)`);
+  const reserved = new Map<string, string>([[api.host, "the API"], ...apis.filter((s) => s.api!.host !== api.host).map((s): [string, string] => [s.api!.host, `the API of ${s.name}`]), ...(identity && identity.provider !== "external" ? [[identity.host, "the identity provider"] as [string, string]] : [])]);
   for (const f of resolved) { const r = reserved.get(f.host); if (r) throw new InfraError(`${f.name} is served on ${f.host}, which is the host of ${r}`, "PSO_INFRA_HOST_CONFLICT", `Choose another host label in frontends.${f.name}.host`); }
-  if (identity && identity.provider !== "external" && identity.host === api.host) throw new InfraError(`the API and the identity provider cannot share the host ${api.host}`, "PSO_INFRA_HOST_CONFLICT");
+  if (identity && identity.provider !== "external" && [api.host, ...apis.map((s) => s.api!.host)].includes(identity.host)) throw new InfraError(`the API and the identity provider cannot share the host ${identity.host}`, "PSO_INFRA_HOST_CONFLICT");
 
   for (const s of services) for (const d of s.dependsOn) if (!services.some((x) => x.name === d)) throw new InfraError(`service "${s.name}" depends on unknown service "${d}"`, "PSO_INFRA_DEPENDENCY");
   for (const n of Object.keys(c.services ?? {})) if (!services.some((s) => s.name === n)) throw new InfraError(`${"pso.infra.json"} configures service "${n}", which pso.workspace.json does not declare`, "PSO_INFRA_UNKNOWN_SERVICE");
@@ -236,11 +262,11 @@ export function resolveTopology(ws: WorkspaceConfig, c: InfraContract, envName: 
     if (s.replicas > 1 && runtimeOf(decl) === "docker" && decl.kind === "development" && decl.publishServices === true) throw new InfraError(`service "${s.name}" has ${s.replicas} replicas and environment "${envName}" publishes every service on a host port: one port cannot reach several containers`, "PSO_INFRA_REPLICAS", `Set environments.${envName}.publishServices to false, or keep one replica`);
   }
 
-  const publicHosts = [...new Set([...resolved.map((f) => f.host), api.host, ...(identity && identity.provider !== "external" ? [identity.host] : [])])].sort();
+  const publicHosts = [...new Set([...resolved.map((f) => f.host), api.host, ...apis.map((s) => s.api!.host), ...(identity && identity.provider !== "external" ? [identity.host] : [])])].sort();
   return {
     env: envName, decl, kind: decl.kind, runtime: runtimeOf(decl), domain: decl.domain, httpsPort, tlsSource: tlsSourceOf(decl), secretProvider: secretProviderOf(decl),
     project: c.docker?.project ?? `${ws.name}-${envName}`.replace(/[^a-z0-9_-]/g, "-"),
-    api, frontends: resolved, services, ...(orch ? { orchestrator: services.find((s) => s.name === orch.name)! } : {}), ...(identity ? { identity } : {}), publicHosts,
+    api, frontends: resolved, services, orchestrators: services.filter((s) => s.role === "orchestrator"), ...(orch ? { orchestrator: services.find((s) => s.name === orch.name)! } : {}), ...(identity ? { identity } : {}), publicHosts,
     images: { ...DEFAULT_IMAGES, ...(c.docker?.images ?? {}) }, logs: { maxSize: c.docker?.logs?.maxSize ?? "10m", maxFile: c.docker?.logs?.maxFile ?? 3 },
     ...(c.redis && redisProvider !== "none" ? { redis: { provider: redisProvider, persistence: c.redis.persistence !== false, port: decl.redis?.port ?? 6379, clients: Object.keys(redisClients).sort(), ...(c.redis.resources ? { resources: c.redis.resources } : {}) } } : {}),
   };

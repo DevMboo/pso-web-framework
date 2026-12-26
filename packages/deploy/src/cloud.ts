@@ -468,7 +468,7 @@ export const safe = (v: unknown): unknown => redactValue(v);
 export const declFor = (decls: DeclarationFile[], env: string): { deployment: DeclarationFile; pipeline: DeclarationFile | undefined } => {
   const dep = decls.filter((d) => d.kind === "deployment" && (d.environment === env || d.name === env));
   if (dep.length === 0) throw new CloudError(`no deployment declaration for "${env}" (looked for DEPLOYMENT.pso.ts and deploy/*.deployment.pso.ts)`, "NO_DECLARATION", "Create one with `pso environment:add`");
-  if (dep.length > 1) throw new CloudError(`more than one declaration targets "${env}": ${dep.map((d) => d.relative).join(", ")}`, "AMBIGUOUS");
+  if (dep.length > 1) throw new CloudError(`more than one declaration targets "${env}": ${dep.map((d) => d.relative).join(", ")}`, "AMBIGUOUS", `Name the deployment instead of the environment: ${dep.map((d) => d.name).join(", ")}`);
   const d = dep[0]!; const errs = d.diagnostics.filter((x) => x.level === "error");
   if (errs.length) throw new CloudError(`${d.relative} is invalid:\n${errs.map((e) => `  ${e.path}: ${e.message}`).join("\n")}`, "INVALID_DECLARATION");
   const pname = (d.value as DeploymentDecl).pipeline;

@@ -1,0 +1,49 @@
+# PSO for Rust (experimental): PSO Channels events from a Rust service, behind the Verified blocks of docs/backends/rust/dispatch.md (section 8)
+# Captured 2026-12-22 on Windows 11, Rust 1.100.1, Node 24.18.0: a generated workspace with an orchestrator (gateway) and a Rust
+# service (catalog), Dispatch on a real Redis (test container), the outbox on a real PostgreSQL (test container), a local test IdP (ES256 JWKS).
+# The service code adds dispatch.store_channel (POST /products, in the insert's transaction) and dispatch.publish_channel (PUT /products/{id}).
+
+=== workspace commands
+pso create workspace chshop
+pso create orchestrator gateway
+pso create service catalog --runtime rust --experimental
+pso dispatch:install redis --service catalog
+pso dispatch:outbox --service catalog
+pso channels:enable --service catalog
+  dispatch/channels.events.json: the channels.publish event (the contract between this service and the orchestrator)
+  publish: durable: dispatch.store_channel(&mut tx, "products", "product.updated", payload, &PublishOptions::default()).await before tx.commit(); best effort: dispatch.publish_channel("products", "product.updated", payload, pso::publish_options(&req)).await
+  note: the orchestrator delivers only to channels that list "catalog" as a publisher (pso make:channel ... --publisher catalog)
+pso dispatch:install redis --service gateway
+pso channels:enable --service gateway
+pso make:channel products products --pattern products --visibility public --publisher catalog --event product.changed --fields id:string,name:string --service gateway
+  channel "products" is registered in products/MODULE.pso.ts (visibility public, publishers catalog)
+
+=== 1. Dispatch trust off (development): a WebSocket client on ws://127.0.0.1:18098/channels (pso.channels.v1), auth frame, subscribe products
+subscribed to products
+POST /products -> 201
+event {"eventId":"f20adb5c-ccf6-482d-8bbd-516250747418","type":"product.changed","channel":"products","correlationId":"corr-e2e-channels-1","payload":{"id":"6387aa66-afdd-472b-b627-76f289c02030","name":"Keyboard"}}
+PUT /products/6387aa66-afdd-472b-b627-76f289c02030 -> 200
+event {"eventId":"c4f683c3-fe47-4c13-85ba-b5051b0a5d0f","type":"product.changed","channel":"products","correlationId":"corr-e2e-channels-1","payload":{"id":"6387aa66-afdd-472b-b627-76f289c02030","name":"Keyboard Pro"}}
+{"ok":true,"events":["Keyboard","Keyboard Pro"]}
+
+=== 2. Signatures required: catalog has PSO_DISPATCH_SIGNING_KEY, gateway PSO_DISPATCH_TRUST_KEY_CATALOG and PSO_DISPATCH_TRUST_MODE=required
+{"level":"info","msg":"dispatch publisher trust","component":"dispatch","mode":"required","signing":false,"verifiedSources":["catalog"]}
+subscribed to products
+POST /products -> 201
+event {"eventId":"f6918dc6-d2a6-438f-a779-569c4326861e","type":"product.changed","channel":"products","correlationId":"corr-e2e-channels-1","payload":{"id":"2521a871-ef7e-491a-ade7-01030e1c6e10","name":"Keyboard"}}
+PUT /products/2521a871-ef7e-491a-ade7-01030e1c6e10 -> 200
+event {"eventId":"ec2846ea-da35-4e12-8f4b-b1cc2fc1877b","type":"product.changed","channel":"products","correlationId":"corr-e2e-channels-1","payload":{"id":"2521a871-ef7e-491a-ade7-01030e1c6e10","name":"Keyboard Pro"}}
+{"ok":true,"events":["Keyboard","Keyboard Pro"]}
+# gateway log: no 'unauthenticated source' warning, no refusal
+
+=== 3. The channel lists another publisher (publishers: ["billing"]): the event is refused, the client receives nothing
+subscribed to products
+POST /products -> 201
+{"error":"timeout","seen":[]}
+{"level":"warn","msg":"channel event refused: the source may not publish to this channel","source":"catalog","channel":"products"}
+{"level":"warn","msg":"channel event from dispatch dropped","source":"catalog","reason":"source is not allowed to publish to this channel"}
+
+=== crate tests (dependency/rust/crates/pso-dispatch)
+tests/channels.rs: the_message_is_the_shared_contract, every_refusal_has_its_code_and_no_content,
+  publish_channel_sends_the_message_as_the_channels_publish_event, an_undeclared_channels_event_is_a_transport_refusal_that_says_what_to_do
+tests/outbox_live.rs (real PostgreSQL): a_durable_channel_event_commits_with_the_data_and_is_relayed_with_its_id

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { memoFile, type WorkspaceConfig } from "@pso/core";
+import { memoFile, orchestratorsOf, type ServiceDecl, type WorkspaceConfig } from "@pso/core";
 import { analyzeOrchestrator, routeRows } from "./http-static.ts";
 import { extractContracts } from "./integrations/contracts.ts";
 
@@ -68,8 +68,8 @@ function contractFacts(file: string, text: string): ContractFact[] {
   return out;
 }
 
-export function buildContract(root: string, config: WorkspaceConfig): OrchestratorContract {
-  const orch = config.services.find((s) => s.role === "orchestrator");
+/** The contract of one orchestrator (default: the primary, the first one declared). */
+export function buildContract(root: string, config: WorkspaceConfig, orch: ServiceDecl | undefined = orchestratorsOf(config)[0]): OrchestratorContract {
   if (!orch) throw new Error("this workspace has no orchestrator");
   const dir = join(root, ...orch.path.split("/"));
   const analysis = analyzeOrchestrator(dir);

@@ -18,7 +18,7 @@ keywords: [ai, architecture]
 
 ## Shape of a system
 
-- One **Node.js + TypeScript orchestrator** (single public entry point, no domain logic) and any number of **Spring Boot microservices** (Java 21, own database, independent build).
+- A **Node.js + TypeScript orchestrator** (public entry point, no domain logic; usually one, several are allowed) and any number of **Spring Boot microservices** (Java 21, own database, independent build).
 - `pso.workspace.json` declares each service: `name`, `path`, `runtime` (`node` | `spring-boot`), `role` (`orchestrator` | `service`), `port`, `dependsOn`, `health`, optional `db`, optional `dev.command`.
 - The orchestrator forwards guarded requests to services with a verified bearer token; services validate it again.
 

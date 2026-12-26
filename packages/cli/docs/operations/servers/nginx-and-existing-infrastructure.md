@@ -14,7 +14,7 @@ A file is *PSO-managed* when its name is `pso-<application>.conf` **and** its fi
 
 - an existing vhost is listed by `environment:inspect` but never edited;
 - a planned file whose name exists without the marker, or with another application's marker, is a **conflict** and blocks the plan;
-- a planned `server_name` plus port that an external vhost already serves is a conflict as well.
+- a planned `server_name` plus port that another vhost already serves is a conflict as well, whether it is external or belongs to another PSO application: nginx would only warn and serve the file it reads first. Two PSO applications without a domain on one port conflict for the same reason.
 
 ```bash
 pso environment:inspect production

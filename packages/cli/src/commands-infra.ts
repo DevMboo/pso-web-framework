@@ -1,8 +1,9 @@
+import { publicApis } from "./orchestrators.ts";
 import { nativeDispatchEnv } from "./runtimes/dispatch-native.ts";
 import { isNativeRuntime } from "./runtimes/integrations.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type WorkspaceConfig } from "@pso/core";
+import { orchestratorsOf, type WorkspaceConfig } from "@pso/core";
 import {
   INFRA_FILE, InfraError, apply, applyHostsBlock, defaultContract, developmentUserToken, hostsBlockPresent, hostsMarker, loadContract, mintDevToken, plan, readFrontends,
   readState, renderHosts, systemHostsFile, validate, applyIdentity, planIdentity, environmentCa, localResolution, planConsolidation, applyConsolidation,
@@ -22,9 +23,8 @@ export const INFRA_HOOKS: EngineHooks = {
   serviceDefaults: (root: string, ws: WorkspaceConfig) => Object.fromEntries(ws.services.filter((s) => isNativeRuntime(s.runtime)).map((s) => [s.name, nativeDispatchEnv(join(root, ...s.path.split("/")))])),
   frontends: (root: string, ws: WorkspaceConfig) => {
     const fe = readFrontends(root, ws);
-    const orch = ws.services.find((s) => s.role === "orchestrator");
-    let routeScopes: string[] = [];
-    if (orch) { try { routeScopes = routeRows(join(root, ...orch.path.split("/"))).flatMap((r) => r.scopes); } catch { /* an unreadable registry is reported by pso validate, not here */ } }
+    const routeScopes: string[] = [];
+    for (const orch of orchestratorsOf(ws)) { try { routeScopes.push(...routeRows(join(root, ...orch.path.split("/"))).flatMap((r) => r.scopes)); } catch { /* an unreadable registry is reported by pso validate, not here */ } }
     return { frontends: fe.frontends, scopes: [...new Set([...fe.scopes, ...routeScopes])].sort() };
   },
 };
@@ -228,10 +228,10 @@ export const INFRA_COMMANDS: Record<string, Command> = {
         emit(ctx, { ...r, state: rec ?? null }, [`${r.id}  (${r.kind}, module ${r.module}, owner ${r.owner})`, `  ${r.description}`, `  status: ${r.status}${r.reasons.length ? ` (${r.reasons.join("; ")})` : ""}`, ...r.files.map((f) => `  file:   ${f.path}${f.sensitive ? "  [sensitive: never printed]" : ""}`), ...Object.entries(r.facts).map(([k, v]) => `  ${k}: ${v}`), ...(r.affects.length ? [`  restarts: ${r.affects.join(", ")}`] : []), ...(rec ? [`  provisioned: ${rec.createdAt}${rec.updatedAt !== rec.createdAt ? `, updated ${rec.updatedAt}` : ""}${rec.origin ? ` (${rec.origin})` : ""}`] : [])].join("\n"));
         return 0;
       }
-      const topo = { environment: p.environment, kind: t.kind, runtime: t.runtime, domain: t.domain, httpsPort: t.httpsPort, tls: t.tlsSource, secrets: t.secretProvider, project: t.project, publicHosts: t.publicHosts, api: t.api, identity: t.identity ? { provider: t.identity.provider, issuer: t.identity.issuer, audience: t.identity.audience, jwks: { container: t.identity.jwksContainer, host: t.identity.jwksHost }, users: t.identity.users.map((u) => u.username), scopes: t.identity.scopes } : null, frontends: t.frontends.map((f) => ({ name: f.name, url: f.url, auth: f.auth, clientId: f.clientId, redirectUris: f.redirectUris, webOrigins: f.webOrigins, microfrontends: f.info.microfrontends })), services: t.services.map((s) => ({ name: s.name, role: s.role, port: s.port, mtls: s.mtls, db: s.db, container: s.containerUrl, host: s.hostUrl })) };
+      const topo = { environment: p.environment, kind: t.kind, runtime: t.runtime, domain: t.domain, httpsPort: t.httpsPort, tls: t.tlsSource, secrets: t.secretProvider, project: t.project, publicHosts: t.publicHosts, api: t.api, apis: publicApis(t), identity: t.identity ? { provider: t.identity.provider, issuer: t.identity.issuer, audience: t.identity.audience, jwks: { container: t.identity.jwksContainer, host: t.identity.jwksHost }, users: t.identity.users.map((u) => u.username), scopes: t.identity.scopes } : null, frontends: t.frontends.map((f) => ({ name: f.name, url: f.url, auth: f.auth, clientId: f.clientId, redirectUris: f.redirectUris, webOrigins: f.webOrigins, microfrontends: f.info.microfrontends })), services: t.services.map((s) => ({ name: s.name, role: s.role, port: s.port, mtls: s.mtls, db: s.db, container: s.containerUrl, host: s.hostUrl })) };
       emit(ctx, { topology: topo, resources: p.resources }, [
         `environment ${p.environment} (${t.kind})  domain ${t.domain}  https port ${t.httpsPort}  runtime ${t.runtime}  compose project ${t.project}`,
-        `api        ${t.api.origin}`,
+        ...publicApis(t).map((a, _i, all) => `api        ${all.length > 1 ? `${a.orchestrator!.padEnd(18)} ` : ""}${a.origin}`),
         ...(t.identity ? [`identity   ${t.identity.provider}  issuer ${t.identity.issuer}  audience ${t.identity.audience}`, `           jwks (containers) ${t.identity.jwksContainer}`, `           jwks (processes)  ${t.identity.jwksHost}`] : ["identity   none"]),
         ...t.frontends.flatMap((f) => [`frontend   ${f.name.padEnd(18)} ${f.url}  (${f.auth}${f.auth === "oidc" ? `, client ${f.clientId}` : ""}, ${f.info.microfrontends.length} MEI)`, ...(f.auth === "oidc" ? [`           redirect URIs: ${f.redirectUris.join(", ")}`] : [])]),
         ...t.services.map((s) => `service    ${s.name.padEnd(18)} container ${s.containerUrl.padEnd(28)} process ${s.hostUrl}${s.mtls ? "  (mutual TLS)" : ""}${s.db ? "  (database)" : ""}`),

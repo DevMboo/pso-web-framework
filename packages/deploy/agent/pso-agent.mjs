@@ -812,6 +812,16 @@ function validateDeployment(raw) {
     }
     for (const dep of sv.dependsOn ?? []) if (!services.some((x) => x?.name === dep)) out2.push(err("PSO-DEC-DEPENDS", `${p}.dependsOn`, `unknown service "${dep}"`));
   });
+  const conn = d.connection;
+  if (isObj(conn) && conn["provider"] === "ssh") {
+    const seen = /* @__PURE__ */ new Map();
+    services.forEach((s2, i) => {
+      if (!isObj(s2) || !isObj(s2.route)) return;
+      const path = String(s2.route.path ?? "/"), first = seen.get(path);
+      if (first === void 0) seen.set(path, String(s2.name));
+      else out2.push(err("PSO-DEC-ROUTE", `$.services[${i}].route.path`, `"${first}" and "${String(s2.name)}" have the same route ${path}: publish each one as its own deployment with its own domain, or give them different paths`));
+    });
+  }
   const st = d.strategy;
   if (!isObj(st) || !["blue-green", "rolling", "recreate", "static"].includes(String(st["type"]))) out2.push(err("PSO-DEC-STRATEGY", "$.strategy.type", 'strategy.type is "blue-green", "rolling", "recreate" or "static"'));
   else if (st["type"] === "static") {
@@ -2192,7 +2202,7 @@ var MARKER = "# Managed by PSO Web";
 var marker = (app) => `${MARKER} (app=${app}). Do not edit: changes are overwritten by the next deployment.`;
 var isManagedBy = (content, app) => content.split("\n", 1)[0] === marker(app);
 var isManaged = (content) => content.startsWith(MARKER);
-function webServerCannotRead(dir, workerUser = "www-data") {
+function webServerCannotRead(dir, o = {}) {
   let p = dir;
   const chain = [];
   while (true) {
@@ -2208,7 +2218,7 @@ function webServerCannotRead(dir, workerUser = "www-data") {
     } catch {
       continue;
     }
-    if ((st.mode & 1) === 0) return `${d} is mode ${(st.mode & 511).toString(8)} and is not traversable by other users: the web server (${workerUser}) would answer 403 for every file below it`;
+    if ((st.mode & (o.groupMayRead ? 9 : 1)) === 0) return `${d} is mode ${(st.mode & 511).toString(8)} and is not traversable by other users: the web server (${o.workerUser ?? "www-data"}) would answer 403 for every file below it`;
   }
   return void 0;
 }
@@ -2442,7 +2452,8 @@ function discoverVhosts(dirs) {
           managed: !!app,
           ...app ? { app } : {},
           serverNames: [...text.matchAll(/^\s*server_name\s+([^;]+);/gm)].flatMap((m) => m[1].trim().split(/\s+/)),
-          listens: [...text.matchAll(/^\s*listen\s+([^;]+);/gm)].map((m) => m[1].trim())
+          listens: [...text.matchAll(/^\s*listen\s+([^;]+);/gm)].map((m) => m[1].trim()),
+          anyNamePorts: text.split(/^server \{/m).slice(1).filter((b) => /^\s*server_name\s+_;/m.test(b)).flatMap((b) => [...b.matchAll(/^\s*listen\s+(\d+)[^;]*;/gm)].map((m) => m[1]))
         });
       } catch {
       }
@@ -2457,6 +2468,8 @@ function findConflicts(planned, existing, app) {
     if (v.managed && v.app === app) continue;
     const portOverlap = v.listens.some((l) => planned.listenPorts.includes(l.replace(/^.*:/, "").replace(/\s.*$/, "")));
     const nameOverlap = v.serverNames.some((n) => n !== "_" && planned.serverNames.includes(n));
+    const any = planned.serverNames.length === 0 && v.managed ? (v.anyNamePorts ?? []).filter((p) => planned.listenPorts.includes(p)) : [];
+    if (any.length) out2.push(`${v.file} already answers for every name on port ${any.join(", ")} (managed by PSO for app "${v.app}"): give each application its own domain or port`);
     if (portOverlap && nameOverlap) out2.push(`${v.file} already serves ${v.serverNames.filter((n) => planned.serverNames.includes(n)).join(", ")} on the same port${v.managed ? ` (managed by PSO for app "${v.app}")` : " (not managed by PSO)"}`);
   }
   return out2;
@@ -3482,13 +3495,11 @@ ${errs.map((e) => `  ${e.path}: ${e.message}`).join("\n")}`);
       }
       const sample = decl.strategy.type === "static" ? (nginx?.attachTo ? renderStaticFragment : renderStaticConfig)(staticVhost(app, "plan", decl, this.siteRoot("plan"))) : renderConfig({ app, release: "plan", services: servicesOf(decl).map((s) => ({ service: s.name, ports: [1], stablePort: 1, ...s.route ? { route: { path: s.route.path ?? "/" } } : {} })), nginx });
       action = planProxyChange(target, app, sample).action;
-      if (decl.strategy.type === "static") {
-        const sd0 = servicesOf(decl)[0]?.static;
-        const bad = sd0 && decl.strategy.proxy === "nginx" ? webServerCannotRead(this.siteRoot(sd0.site)) : void 0;
-        if (bad) conflicts.push(`${bad}. The administrator can create a directory the web server reads and set it with: pso environment:policy <application> --set staticRoot=/srv/pso-sites`);
-      }
       const http = nginx?.listen?.http ?? 80;
-      conflicts = findConflicts({ serverNames: nginx?.domains ?? [], listenPorts: nginx?.attachTo ? [] : [String(http), ...nginx?.listen?.https ? [String(nginx.listen.https)] : []] }, discoverVhosts(defaultDiscoveryDirs(this.policy)), app).filter((c) => !c.includes("(managed by PSO for app"));
+      conflicts = findConflicts({ serverNames: nginx?.domains ?? [], listenPorts: nginx?.attachTo ? [] : [String(http), ...nginx?.listen?.https ? [String(nginx.listen.https)] : []] }, discoverVhosts(defaultDiscoveryDirs(this.policy)), app);
+      const site = decl.strategy.type === "static" ? servicesOf(decl)[0]?.static?.site : void 0;
+      const unreadable = site ? webServerCannotRead(this.siteRoot(site), { groupMayRead: !!this.policy.staticRoot }) : void 0;
+      if (unreadable) conflicts.push(`${unreadable}. The administrator can create a directory the web server reads and set it with: pso environment:policy ${decl.environment} --set staticRoot=/srv/pso-sites`);
       if (action === "conflict") conflicts.push(`${target.file} exists and is not managed by PSO`);
     }
     const plan = buildPlan({

@@ -16,7 +16,8 @@ export async function frontendView(ctx) {
   }
   const errors = d.diagnostics.filter((x) => x.severity === "error").length, warnings = d.diagnostics.filter((x) => x.severity === "warning").length;
   const feis = d.projects.filter((p) => p.kind === "fei"), fei = feis[0], meis = d.projects.filter((p) => p.kind === "mei");
-  const orch = d.graph.nodes.find((n) => n.kind === "orchestrator");
+  // each shell talks to the orchestrator it declares
+  const orchOf = (fe) => d.graph.nodes.find((n) => n.kind === "orchestrator" && d.graph.edges.some((e) => e.from === fe.name && e.to === n.id));
   const FW = { react: "React", angular: "Angular", vue: "Vue" };
   const fw = (p) => el("span", { class: "chip", title: `written with ${FW[p.framework] ?? p.framework}` }, FW[p.framework] ?? p.framework ?? "React");
   const dev = (p) => (p.devServerUp ? Badge("dev server up", "ok", `Something answers on port ${p.port}`) : Badge("not running", "neutral", `Nothing answers on port ${p.port}`));
@@ -26,7 +27,7 @@ export async function frontendView(ctx) {
       el("ul", { class: "plain" },
         ...meis.filter((m) => m.host === fe.name).map((m) => el("li", {}, el("div", { class: "row wrap" }, icon("box"), el("strong", {}, m.name), fw(m), m.framework !== fe.framework ? Badge("cross-framework", "neutral", `${FW[m.framework]} microfrontend in a ${FW[fe.framework]} shell, mounted through the framework-neutral lifecycle`) : null, el("span", { class: "mono muted" }, `:${m.port}`), m.mount ? el("span", { class: "chip mono" }, m.mount) : Badge("not registered", "warn"), m.public ? Badge(Array.isArray(m.public) ? `public: ${m.public.join(", ")}` : "public", "neutral") : null, dev(m),
           m.scopes.length ? el("span", { class: "muted small" }, `scopes: ${m.scopes.join(", ")}`) : null))),
-        orch ? el("li", {}, el("div", { class: "row wrap" }, icon("server"), el("strong", {}, orch.label), el("span", { class: "muted" }, "orchestrator: the only backend the browser reaches"))) : null));
+        orchOf(fe) ? el("li", {}, el("div", { class: "row wrap" }, icon("server"), el("strong", {}, orchOf(fe).label), el("span", { class: "muted" }, "orchestrator: the only backend the browser reaches"))) : null));
   const orphans = meis.filter((m) => !feis.some((fe) => fe.name === m.host));
   const tree = el("ul", { class: "plain", "aria-label": "Frontend dependency graph" }, ...(feis.length ? feis.map(shellTree) : [el("li", {}, "(no FEI)")]), ...orphans.map((m) => el("li", {}, Badge(`${m.name}: host ${m.host} is not a FEI`, "bad"))));
 
@@ -43,7 +44,7 @@ export async function frontendView(ctx) {
       ["Shells (FEI)", String(feis.length)], ["Microfrontends", String(meis.length)], ["Effective routes", String(d.routes.length)],
       ["Middleware order", fei && fei.middlewares ? el("span", { class: "mono" }, fei.middlewares.join(" > ")) : "-"],
       ["Authentication", fei ? fei.auth : "-"],
-      ["Orchestrator contract", d.contract ? el("span", {}, code(d.contract.current), " ", d.contract.projects.every((p) => p.version === null || p.version === d.contract.current) ? Badge("projects current", "ok") : Badge("a project is stale", "warn")) : "orchestrator not analyzable"],
+      ["Orchestrator contract", d.contract ? el("span", { class: "row wrap" }, ...((d.contract.versions ?? []).length > 1 ? d.contract.versions.map((v) => el("span", {}, `${v.orchestrator} `, code(v.version))) : [code(d.contract.current)]), " ", d.contract.projects.every((p) => p.version === null || p.version === (p.current ?? d.contract.current)) ? Badge("projects current", "ok") : Badge("a project is stale", "warn")) : "orchestrator not analyzable"],
     ])),
     Panel({ title: "Route ownership", iconName: "route" }, DataTable({ caption: "Effective browser routes and the project that owns each", columns: [
       ...(feis.length > 1 ? [{ key: "app", label: "Shell" }] : []), { key: "path", label: "Route", render: (r) => code(r.path) }, { key: "owner", label: "Owner" },

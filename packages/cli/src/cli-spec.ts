@@ -10,7 +10,8 @@
  * usage errors (exit code 2) that name the command, the offending argument and, when one is close, the flag that was probably meant.
  */
 
-export type OptionKind = "boolean" | "value";
+/** "optional": a switch that may carry a value, written `--flag[=<value>]` in the usage line; only `=` gives it one, so it never takes the next word. */
+export type OptionKind = "boolean" | "value" | "optional";
 
 export interface CommandSpec {
   /** every flag the command accepts, without the leading dashes */
@@ -40,7 +41,7 @@ const FLAG = /--([a-z][a-z0-9-]*)(?:(?:=|[ \t]+)(<[^>]*>|"[^"]*"|[^\s[\]()|<"-][
 export function optionsFromUsage(usage: string): Map<string, OptionKind> {
   const out = new Map<string, OptionKind>();
   for (const m of usage.matchAll(FLAG)) {
-    const kind: OptionKind = m[2] !== undefined ? "value" : "boolean";
+    const kind: OptionKind = m[2] !== undefined ? "value" : usage.startsWith("[=<", m.index + m[0].length) ? "optional" : "boolean";
     if (kind === "value" || !out.has(m[1]!)) out.set(m[1]!, kind);
   }
   return out;
@@ -115,6 +116,7 @@ export function parseForCommand(command: string, argv: readonly string[], spec: 
       if (inline === undefined && argv[i + 1] !== undefined && !argv[i + 1]!.startsWith("-")) i++;
       continue;
     }
+    if (kind === "optional" && inline === undefined) { flags[key] = true; continue; }
     if (kind === "boolean") {
       if (inline !== undefined) { problems.push(`Option "--${key}" of \`pso ${command}\` is a switch and takes no value (got "--${key}=${inline}")`); continue; }
       flags[key] = true;

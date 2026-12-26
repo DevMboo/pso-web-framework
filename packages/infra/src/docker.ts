@@ -132,7 +132,7 @@ export function containerGraph(t: Topology): Record<string, string[]> {
   if (managedIdentity(t)) nodes["idp"] = [];
   if (redis) nodes["redis"] = [];
   for (const f of t.frontends) nodes[f.name] = [];
-  nodes["edge"] = [...t.frontends.map((f) => f.name), ...(t.orchestrator ? [t.orchestrator.name] : []), ...(managedIdentity(t) ? ["idp"] : [])];
+  nodes["edge"] = [...t.frontends.map((f) => f.name), ...t.orchestrators.map((o) => o.name), ...(managedIdentity(t) ? ["idp"] : [])];
   return nodes;
 }
 

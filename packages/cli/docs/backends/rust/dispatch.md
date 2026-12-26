@@ -1,12 +1,12 @@
 ---
 title: Rust Dispatch
-description: PSO Dispatch in a Rust service - installing Redis Streams, RabbitMQ or Kafka, declaring events, publishing directly or through the transactional outbox, generated consumers, retries, idempotency, dead letters and configuration.
+description: PSO Dispatch in a Rust service - installing Redis Streams, RabbitMQ or Kafka, declaring events, publishing directly or through the transactional outbox, generated consumers, retries, idempotency, dead letters, configuration and PSO Channels events for browsers.
 order: 6
-keywords: [rust, dispatch, events, publish, consumer, handler, outbox, redis, rabbitmq, amqp, kafka, make:dispatch-event, make:dispatch-handler, ConsumeContext, idempotency, spans, tracing, experimental]
-related: [dispatch/overview, dispatch/native-runtimes, dispatch/operate/outbox, dispatch/operate/reliability, backends/rust/database, backends/rust/testing, backends/rust/configuration, operations/observability/observability]
+keywords: [rust, dispatch, events, publish, consumer, handler, outbox, redis, rabbitmq, amqp, kafka, make:dispatch-event, make:dispatch-handler, ConsumeContext, idempotency, spans, tracing, channels, publish_channel, store_channel, channels:enable, experimental]
+related: [dispatch/overview, dispatch/native-runtimes, dispatch/operate/outbox, dispatch/operate/reliability, orchestrator/connections/channels, backends/rust/database, backends/rust/testing, backends/rust/configuration, operations/observability/observability]
 ---
 > [!STATUS]
-> **Implemented and verified (experimental).** Redis Streams, RabbitMQ and Kafka were tested against real brokers, with the transactional outbox and `pso make:dispatch-handler`. The producer and consumer spans were read back from a real collector (Jaeger) for a generated service.
+> **Implemented and verified (experimental).** Redis Streams, RabbitMQ and Kafka were tested against real brokers, with the transactional outbox and `pso make:dispatch-handler`. The producer and consumer spans were read back from a real collector (Jaeger) for a generated service. Channel events reached a WebSocket client through a generated orchestrator.
 
 PSO Dispatch carries events between services: a Rust service publishes the same canonical envelope, signed the same way, as a Spring Boot, Node, ASP.NET Core, Laravel, FastAPI or Django service, and consumes theirs. The runtime is the `pso-dispatch` crate, which the `pso` crate re-exports. It speaks to Redis, RabbitMQ and Kafka with PSO's own clients (`pso-redis`, `pso-amqp` for AMQP 0-9-1 and `pso-kafka`, TLS through rustls), so a service adds no dependency. Consumers and the outbox relay start with the service and stop with it: there is no separate worker process. The cross-runtime picture is on [Dispatch in the native runtimes](/dispatch/native-runtimes).
 
@@ -170,9 +170,67 @@ The envelope carries the producer span's `traceparent` and `tracestate`, so a co
 
 The outbox stores the envelope with the trace of the request that stored it, and the relay sends the stored bytes unchanged, so there is no relay span: the consumer's span is a child of the request's. `event.traceparent` is the attempt's span; a call to another service from a handler passes it on with `Caller::traced(&event.envelope.correlation_id, &event.traceparent, event.trace_state.as_deref())`.
 
+## 8. PSO Channels (events for browsers)
+
+A Rust service sends real-time events to browsers through the orchestrator's [Channels](/orchestrator/connections/channels), the same way as every other runtime: the event travels as the Dispatch event `channels.publish`, the orchestrator consumes it, checks that the channel lists this service as a publisher, and delivers it to the subscribed WebSocket clients. The service never knows an orchestrator address or a connection.
+
+```bash
+pso channels:enable --service catalog                 # needs a Dispatch provider first
+pso make:channel products products --publisher catalog --event product.changed --fields "id:string,name:string" --service gateway
+```
+
+`channels:enable` writes `dispatch/channels.events.json`, the contract between the service and the orchestrator. `make:channel` runs in the orchestrator: the channel's `publishers` list is what allows `catalog` to publish to it (the orchestrator side also needs `pso dispatch:install` and `pso channels:enable --service gateway`, see [Channels](/orchestrator/connections/channels)).
+
+**Durable**, when the event describes a database change: `store_channel` stores it in the outbox in the same transaction, and the relay sends it once the transaction committed, at least once and always with the same channel event id (the orchestrator suppresses the duplicates it already delivered). It needs `pso dispatch:outbox`. A rollback discards it:
+
+```rust title="src/modules/products/service.rs (your code)"
+let mut db = db.get().await?;
+let mut tx = db.transaction().await?;
+let product = repository::insert(&mut tx, id, input, active, Timestamp::now()).await?;
+if let Some(dispatch) = dispatch {
+    let payload = pso::json::object! { "id" => product.id.to_string(), "name" => product.name.as_str() };
+    dispatch.store_channel(&mut tx, "products", "product.changed", payload, options).await.map_err(|_| Problem::internal())?;
+}
+tx.commit().await?;
+```
+
+**Best effort**, sent now and lost if the broker is down:
+
+```rust
+dispatch.publish_channel("products", "product.changed", payload, pso::publish_options(&req)).await.map_err(|_| Problem::internal())?;
+```
+
+Both return the channel event's id. `options.id` sets it (8-100 characters of `[A-Za-z0-9_.:-]`, a random UUID otherwise); the correlation id of the options goes on the event the browsers receive, so `pso::publish_options(&req)` lets a page match an event to its own request. The message and its refusals are those of every runtime, checked before anything is sent or stored:
+
+| Code | When |
+|---|---|
+| `PSO_CHANNEL_INVALID_CHANNEL` | not a concrete channel name (`candidate.c1` is one, `candidate.{candidateId}` is a pattern) |
+| `PSO_CHANNEL_INVALID_EVENT` | the event type is not dotted lower-case, or the id is invalid |
+| `PSO_CHANNEL_INVALID_PAYLOAD` | the payload is not a JSON object |
+| `PSO_CHANNEL_PAYLOAD_TOO_LARGE` | the payload is over 32 KiB of compact JSON |
+| `PSO_CHANNEL_TRANSPORT` | `publish_channel` only: Dispatch refused or could not send it (`channels.publish` not declared, broker unreachable) |
+
+The orchestrator trusts the service's name only when Dispatch publisher trust is on: give the service `PSO_DISPATCH_SIGNING_KEY`, give the orchestrator the same key as `PSO_DISPATCH_TRUST_KEY_<SERVICE>` (here the service `catalog`) with `dispatch.trust.mode=required`. Production refuses channel events whose publisher is not verified. Captured with a generated orchestrator and a generated Rust service on Redis, a WebSocket client subscribed to `products`, a product created (`store_channel`) and then updated (`publish_channel`) through the orchestrator:
+
+```text evidence="verified"
+subscribed to products
+POST /products -> 201
+event {"type":"product.changed","channel":"products","correlationId":"corr-e2e-channels-1","payload":{"id":"2521a871-...","name":"Keyboard"}}
+PUT /products/2521a871-... -> 200
+event {"type":"product.changed","channel":"products","correlationId":"corr-e2e-channels-1","payload":{"id":"2521a871-...","name":"Keyboard Pro"}}
+```
+
+With the orchestrator requiring signatures, its log lists `catalog` as a verified source. With a channel that lists another publisher, the event is refused and the client receives nothing:
+
+```text evidence="verified"
+{"level":"warn","msg":"channel event refused: the source may not publish to this channel","source":"catalog","channel":"products"}
+```
+
 ## Common mistakes
 
 - **Publishing from a route with `PublishOptions::default()`.** The event works, but it starts a new trace and carries a new correlation id, so the consumers' spans and logs no longer meet the request's. Pass `pso::publish_options(&req)` (or `event.publish_options()` in a consumer).
 - **Deciding on `event.envelope.source`.** It is what the publisher claims; only `event.verified_source` was checked against a signature.
 - **A handler that is not idempotent.** Delivery is at least once: a crash after the handler and before the acknowledgement delivers the event again, and the claim on its id expires with its retention window.
 - **Compressing Kafka producers on a channel a Rust service consumes.** The compressed batch is refused and its partition waits; producers of the channel must not compress.
+- **Publishing a channel event the orchestrator drops.** The channel must list the service in `publishers` (`pso make:channel ... --publisher <service>`); the orchestrator logs `channel event refused` otherwise. In production the service must also sign its Dispatch messages.
+- **`publish_channel` inside a transaction.** It is sent at once, even if the transaction rolls back afterwards. Use `store_channel` with the transaction.

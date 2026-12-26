@@ -1,6 +1,6 @@
 ---
 title: Channels (real-time)
-description: Declare WebSocket channels with decorators, register them in MODULE.pso.ts, authorize every subscription against the resource, publish typed events from any backend service (Spring Boot, ASP.NET Core, Laravel, FastAPI, Django) through Dispatch, and connect browsers with the client SDK.
+description: Declare WebSocket channels with decorators, register them in MODULE.pso.ts, authorize every subscription against the resource, publish typed events from any backend service (Spring Boot, ASP.NET Core, Laravel, FastAPI, Django, Rust) through Dispatch, and connect browsers with the client SDK.
 order: 20
 status: implemented
 keywords: [channels, websocket, realtime, "@Channel", OnSubscribe, OnEvent, ChannelParam, Payload, presence, ChannelPublish, PsoChannelPublisher, createPsoChannels, usePsoChannel, make:channel, channels:enable, PSO_CHANNELS_BUS]
@@ -265,7 +265,7 @@ The event travels as the Dispatch event `channels.publish`; the service never kn
 
 For consuming durable events between services keep using `@PsoEventHandler` and `@DispatchConsumer`: Channels has no listener annotation of its own.
 
-### Publish from ASP.NET Core, Laravel, FastAPI and Django (0.3.0)
+### Publish from ASP.NET Core, Laravel, FastAPI, Django and Rust
 
 The native SDKs publish the same message, as the same `channels.publish` Dispatch event, with the same refusals (`PSO_CHANNEL_INVALID_CHANNEL`, `PSO_CHANNEL_INVALID_EVENT`, `PSO_CHANNEL_INVALID_PAYLOAD`, `PSO_CHANNEL_PAYLOAD_TOO_LARGE`, `PSO_CHANNEL_TRANSPORT`). `pso channels:enable --service <name>` writes the `channels.events.json` contract next to the service's events and prints the call for its runtime. It refuses to run until the service has a Dispatch provider. The channel must list the service as a publisher: `pso make:channel <module> <name> --publisher <service>`.
 
@@ -275,6 +275,7 @@ The native SDKs publish the same message, as the same `channels.publish` Dispatc
 | Laravel | `$outbox->publishChannel('products', 'product.updated', $payload)` inside `DB::transaction()` | `app(Dispatcher::class)->publishChannel(...)` |
 | FastAPI | `await Outbox(session, dispatch).publish_channel("products", "product.updated", payload)` | `await dispatch.publish_channel(...)` |
 | Django | `outbox.publish_channel("products", "product.updated", payload)` inside `transaction.atomic()` | `pso_django.dispatch.publish_channel(...)` |
+| Rust (experimental) | `dispatch.store_channel(&mut tx, "products", "product.updated", payload, &options)` before `tx.commit()` | `dispatch.publish_channel("products", "product.updated", payload, pso::publish_options(&req))` |
 
 A durable event is stored in the transactional outbox and relayed at least once. It is never downgraded to best effort. A best-effort event outside a transaction is sent at once, and lost if the broker is down. The native SDKs have no after-commit scheduling: inside a transaction, use the durable form.
 
@@ -487,6 +488,8 @@ Spring: `pso.channels.enabled`, `dispatch-event` (`channels.publish`), `max-payl
 
 ## 6. Several instances
 
+This is about instances of one orchestrator. Different orchestrators that share a Redis need different topics: PSO gives each additional one `PSO_CHANNELS_REDIS_PREFIX=pso:channels:<name>` ([several orchestrators](/orchestrator/architecture)).
+
 `bus: local` delivers only to the connections of the instance that receives the event: right for development and a single orchestrator, **not distributed**. With several instances use `bus: redis`: every instance fans events out to the connections it owns (duplicates are suppressed by event id; there is no global connection table and no authorization state outside the instance). **Production refuses the local bus** unless `PSO_CHANNELS_ACK_SINGLE_INSTANCE=true` states that exactly one instance runs. The Redis bus is fire-and-forget. An event received from Redis gets the same checks as a local publication before any fan-out (envelope structure and size, registered channel, source allowed for that channel, declared event type and payload contract); a refused event is counted (`busRejected`), logged without its content and dropped, and a received event is never published again. Those checks prove an event is well-formed and permitted, not who sent it. Set `PSO_CHANNELS_BUS_SECRET` (at least 32 characters, the same value on every instance, environment only) to sign bus messages: an instance then delivers only messages with a valid signature (`PSO_CHANNELS_BUS_SECRET_PREVIOUS` keeps the old secret valid while rotating). Without the secret, anyone able to publish to the Redis topic can make instances deliver contract-valid events, so restrict the Redis user with ACLs; production logs a warning. Upgrade every instance before setting the secret: an instance with the secret drops unsigned messages. The bus, its validation and the signed mode are tested against a live Redis (`packages/channels/test/bus.test.ts`).
 
 ### Production policy for the two distributed boundaries
@@ -502,7 +505,7 @@ To move a running fleet to a signed bus without losing events: (1) give every in
 
 ## What was verified
 
-The hub, registry, protocol, limits and configuration are unit tested with hostile inputs; heartbeats (a silent peer is terminated), the idle timeout, backpressure (a non-reading client is closed and released), presence and graceful shutdown are tested over real sockets; a real orchestrator process with real WebSockets and the client SDK is tested end to end (subscription, resource authorization, delivery, denial, cleanup, reconnection); the Spring publisher is tested with real transactions, the real outbox class and the real Dispatch runtime on its **in-memory adapter** (it proves what is handed to Dispatch and when, not broker behaviour). Not verified: a browser-based UI, the Redis bus, and the chain Spring service to a real broker to the orchestrator.
+The hub, registry, protocol, limits and configuration are unit tested with hostile inputs; heartbeats (a silent peer is terminated), the idle timeout, backpressure (a non-reading client is closed and released), presence and graceful shutdown are tested over real sockets; a real orchestrator process with real WebSockets and the client SDK is tested end to end (subscription, resource authorization, delivery, denial, cleanup, reconnection); the Spring publisher is tested with real transactions, the real outbox class and the real Dispatch runtime on its **in-memory adapter** (it proves what is handed to Dispatch and when, not broker behaviour). Not verified: a browser-based UI, the Redis bus, and the chain Spring service to a real broker to the orchestrator. A Rust service was verified through that whole chain: a generated orchestrator and Rust service on a real Redis, a WebSocket client receiving the durable and the best-effort event, with Dispatch signatures required, and a channel that does not list the service refusing its events ([Rust Dispatch](/backends/rust/dispatch#8-pso-channels-events-for-browsers)).
 
 ## Troubleshooting
 

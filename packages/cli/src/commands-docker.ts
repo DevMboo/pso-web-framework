@@ -1,3 +1,4 @@
+import { publicApis } from "./orchestrators.ts";
 import { spawnSync } from "node:child_process";
 import { integrationOf, isNativeRuntime } from "./runtimes/integrations.ts";
 import { ensurePrepared } from "./runtimes/lifecycle.ts";
@@ -199,7 +200,7 @@ async function up(ctx: Ctx, root: string, p: Plan, services: string[], o: { buil
     code = await compose(c, ["up", "-d", "--no-deps", "--force-recreate", "--wait", "--wait-timeout", String(timeout), ...stale.map((x) => x.service)], { onLine: (l) => ctx.print(`  ${redact(l)}`) });
   }
   const rows = ps(c);
-  emit(ctx, { environment: t.env, started: code === 0, containers: rows, urls: t.frontends.map((f) => f.url), api: t.api.origin }, [...psLines(rows), "", ...(code === 0 ? [`ready: ${t.frontends.map((f) => f.url).join("  ")}  api ${t.api.origin}`] : [`not every container became healthy (exit ${code}): pso docker:logs <name> --env ${t.env}`])].join("\n"));
+  emit(ctx, { environment: t.env, started: code === 0, containers: rows, urls: t.frontends.map((f) => f.url), api: t.api.origin, apis: publicApis(t) }, [...psLines(rows), "", ...(code === 0 ? [`ready: ${t.frontends.map((f) => f.url).join("  ")}  api ${publicApis(t).map((a) => a.origin).join("  ")}`] : [`not every container became healthy (exit ${code}): pso docker:logs <name> --env ${t.env}`])].join("\n"));
   return code === 0 ? 0 : 1;
 }
 

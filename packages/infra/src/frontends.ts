@@ -16,7 +16,7 @@ export function readFrontends(root: string, ws: WorkspaceConfig): { frontends: F
     if (f.routes) walk(f.routes.routes as never, "");
     return {
       name: f.definition.name, port: f.definition.server?.port ?? f.project.port ?? 4200, authentication: f.definition.security?.authentication ?? "jwt",
-      microfrontends: f.definition.microfrontends.map((m) => m.name), scopes: own, orchestratorBasePath: f.definition.orchestrator.basePath ?? "/api", routes: routes.filter((r) => r !== "/"),
+      microfrontends: f.definition.microfrontends.map((m) => m.name), scopes: own, orchestrator: f.definition.orchestrator.service, orchestratorBasePath: f.definition.orchestrator.basePath ?? "/api", routes: routes.filter((r) => r !== "/"),
     };
   });
   return { frontends, scopes: [...scopes].sort() };

@@ -3,7 +3,7 @@ import { createPublicKey, generateKeyPairSync, randomBytes } from "node:crypto";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { readAuthenticationMode } from "@pso/security";
-import { walkFiles, discover, resolveConfig, envLayer, cmp, type Diagnostic, type WorkspaceConfig } from "@pso/core";
+import { orchestratorsOf, walkFiles, discover, resolveConfig, envLayer, cmp, type Diagnostic, type WorkspaceConfig } from "@pso/core";
 import { generatedEnvironment } from "@pso/infra";
 import { CliError } from "./fsx.ts";
 import { analyzeOrchestrator, routeRows, serviceReferenceDiagnostics } from "./http-static.ts";
@@ -202,9 +202,8 @@ export function securityCheck(root: string, ws: WorkspaceConfig, environment: st
     }
   }
 
-  // Orchestrator routes
-  const orch = ws.services.find((s) => s.role === "orchestrator");
-  if (orch) {
+  // Orchestrator routes: every orchestrator is a public entry point
+  for (const orch of orchestratorsOf(ws)) {
     const dir = join(root, ...orch.path.split("/"));
     const analysis = analyzeOrchestrator(dir);
     const routes = routeRows(dir, analysis);
@@ -401,11 +400,11 @@ export const SECURITY_COMMANDS: Record<string, Command> = {
     summary: "Show the effective authorization policy of every route and service",
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
-      const orch = config.services.find((s) => s.role === "orchestrator");
-      const routes = orch ? routeRows(join(root, ...orch.path.split("/"))).map((r) => ({ method: r.method, path: r.path, module: r.module, service: r.service || r.services.join(","), access: r.public ? "public" : r.guards.length ? "guarded" : "DENIED (misconfigured)", guard: r.guard, guards: r.guards, scopes: r.scopes })) : [];
+      const orchs = orchestratorsOf(config);
+      const routes = orchs.flatMap((orch) => routeRows(join(root, ...orch.path.split("/"))).map((r) => ({ orchestrator: orch.name, method: r.method, path: r.path, module: r.module, service: r.service || r.services.join(","), access: r.public ? "public" : r.guards.length ? "guarded" : "DENIED (misconfigured)", guard: r.guard, guards: r.guards, scopes: r.scopes })));
       const f = securityCheck(root, config).filter((x) => x.id === "SEC006");
       const services = config.services.filter((s) => s.role !== "orchestrator" && ["spring-boot", "dotnet", "laravel", "fastapi", "django", "rust"].includes(s.runtime)).map((s) => ({ service: s.name, default: f.some((x) => x.resource.startsWith(s.path) && RANK[x.severity] >= 3) ? "NOT deny-by-default" : "deny by default" }));
-      emit(ctx, { defaultPolicy: "deny", routes, services }, ["default: deny", ...routes.map((r) => `${r.method.padEnd(7)} ${r.path.padEnd(24)} ${r.access}${r.guard ? `:${r.guard}` : ""}${r.scopes.length ? ` scopes=[${r.scopes.join(",")}]` : ""}  -> ${r.service || "(orchestrator)"}`), ...services.map((s) => `service ${s.service}: ${s.default}`)].join("\n"));
+      emit(ctx, { defaultPolicy: "deny", routes, services }, ["default: deny", ...routes.map((r) => `${orchs.length > 1 ? `${r.orchestrator.padEnd(16)} ` : ""}${r.method.padEnd(7)} ${r.path.padEnd(24)} ${r.access}${r.guard ? `:${r.guard}` : ""}${r.scopes.length ? ` scopes=[${r.scopes.join(",")}]` : ""}  -> ${r.service || "(orchestrator)"}`), ...services.map((s) => `service ${s.service}: ${s.default}`)].join("\n"));
       return 0;
     },
   },

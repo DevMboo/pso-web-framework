@@ -1,4 +1,4 @@
-import type { ServiceDecl, WorkspaceConfig } from "@pso/core";
+import { orchestratorIsolation, type ServiceDecl, type WorkspaceConfig } from "@pso/core";
 
 /**
  * Deployment descriptors for Kubernetes, AWS ECS (Fargate), Azure Container Apps and Google Cloud Run. They are GENERATED AND STATICALLY VALIDATED
@@ -18,7 +18,7 @@ const image = (s: ServiceDecl, o: DeployOpts): string => `${o.registry}/${s.name
 export const uidOf = (s: ServiceDecl): number => (s.runtime === "node" ? 1000 : 10001);
 export const healthPath = (s: ServiceDecl): string => s.health ?? (s.runtime === "node" ? "/health/ready" : "/actuator/health");
 const upper = (n: string): string => n.toUpperCase().replace(/-/g, "_");
-const upstreams = (ws: WorkspaceConfig, s: ServiceDecl): Array<[string, string]> => (isOrch(s) ? ws.services.filter((x) => !isOrch(x)).map((x): [string, string] => [`PSO_UPSTREAM_${upper(x.name)}`, `${x.name}:${x.port}`]) : []);
+const upstreams = (ws: WorkspaceConfig, s: ServiceDecl): Array<[string, string]> => (isOrch(s) ? ws.services.filter((x) => !isOrch(x)).map((x): [string, string] => [`PSO_UPSTREAM_${upper(x.name)}`, `${x.name}:${x.port}`]).concat(Object.entries(orchestratorIsolation(ws, s.name))) : []);
 const JWT = ["PSO_JWT_ISSUER", "PSO_JWT_AUDIENCE", "PSO_JWT_JWKS_URI"];
 
 // ------------------------------------------------------------------ Kubernetes
@@ -38,13 +38,13 @@ export function kubernetes(ws: WorkspaceConfig, o: DeployOpts): Record<string, s
     files[`${s.name}.yaml`] = lines(
       "apiVersion: apps/v1", "kind: Deployment", "metadata:", `  name: ${s.name}`, "  namespace: pso", "  labels:", ...labels,
       "spec:", "  replicas: 2", "  revisionHistoryLimit: 3", "  selector:", "    matchLabels:", `      app.kubernetes.io/name: ${s.name}`,
-      "  template:", "    metadata:", "      labels:", ...labels.map((l) => "  " + l),
+      "  template:", "    metadata:", "      labels:", ...labels.map((l) => "    " + l),
       "    spec:", "      automountServiceAccountToken: false", "      securityContext:", "        runAsNonRoot: true", `        runAsUser: ${uidOf(s)}`, `        runAsGroup: ${uidOf(s)}`, "        seccompProfile:", "          type: RuntimeDefault",
       "      containers:", `        - name: ${s.name}`, `          image: ${image(s, o)}`, "          imagePullPolicy: IfNotPresent",
       "          ports:", `            - containerPort: ${s.port}`, "              name: http",
       "          env:", `            - { name: PORT, value: "${s.port}" }`, '            - { name: HOST, value: "0.0.0.0" }',
       ...upstreams(ws, s).map(([k, v]) => `            - { name: ${k}, value: "${v}" }`),
-      ...JWT.map((k) => `            - { name: ${k}, valueFrom: { configMapKeyRef: { name: pso-jwt, key: ${k} } } }`),
+      ...[...JWT, "PSO_JWT_ALGORITHMS"].map((k) => `            - { name: ${k}, valueFrom: { configMapKeyRef: { name: pso-jwt, key: ${k} } } }`),
       "          readinessProbe:", `            httpGet: { path: ${healthPath(s)}, port: http }`, "            periodSeconds: 10", "            failureThreshold: 6",
       "          livenessProbe:", `            httpGet: { path: ${healthPath(s)}, port: http }`, "            initialDelaySeconds: 30", "            periodSeconds: 20",
       "          resources:", "            requests: { cpu: 100m, memory: 256Mi }", "            limits: { cpu: \"1\", memory: 512Mi }",
@@ -55,7 +55,7 @@ export function kubernetes(ws: WorkspaceConfig, o: DeployOpts): Record<string, s
       "  ports:", `    - { name: http, port: ${s.port}, targetPort: http }`,
       "---", "apiVersion: networking.k8s.io/v1", "kind: NetworkPolicy", "metadata:", `  name: allow-${isOrch(s) ? "ingress-to" : "orchestrator-to"}-${s.name}`, "  namespace: pso", "spec:",
       "  podSelector:", "    matchLabels:", `      app.kubernetes.io/name: ${s.name}`, "  policyTypes: [Ingress]", "  ingress:",
-      isOrch(s) ? `    - ports: [{ port: ${s.port} }]  # put an Ingress/Gateway with TLS in front; this is the only entry point` : "    - from:\n        - podSelector:\n            matchLabels:\n              app.kubernetes.io/name: " + (ws.services.find(isOrch)?.name ?? "orchestrator") + `\n      ports: [{ port: ${s.port} }]`,
+      isOrch(s) ? `    - ports: [{ port: ${s.port} }]  # put an Ingress/Gateway with TLS in front; ${ws.services.filter(isOrch).length > 1 ? "every orchestrator is a public entry point" : "this is the only entry point"}` : "    - from:\n" + (ws.services.some(isOrch) ? ws.services.filter(isOrch).map((x) => x.name) : ["orchestrator"]).map((n) => `        - podSelector:\n            matchLabels:\n              app.kubernetes.io/name: ${n}`).join("\n") + `\n      ports: [{ port: ${s.port} }]`,
     );
   }
   return files;
@@ -146,6 +146,9 @@ export function checkDescriptor(target: DeployTarget, file: string, text: string
   const placeholders = (text.match(/CHANGE_ME/g) ?? []).length;
   if (placeholders) warn("placeholder", `${placeholders} CHANGE_ME value(s) must be filled in before this can be deployed`);
   if (target === "kubernetes" && /kind:\s*Deployment/.test(text)) {
+    // labels written beside `labels:` instead of under it: the API server refuses the whole Deployment
+    const pod = /^( *)template:[ \t]*\n(?:\1 +.*\n)*?( +)labels:[ \t]*\n( *)/m.exec(text.replace(/\r\n/g, "\n"));
+    if (pod && pod[3]!.length <= pod[2]!.length) err("pod-labels", "the labels of the pod template must be indented under `labels:`; Kubernetes refuses this Deployment");
     if (!/runAsNonRoot:\s*true/.test(text)) err("run-as-non-root", "pod must set runAsNonRoot: true");
     if (!/readOnlyRootFilesystem:\s*true/.test(text)) err("read-only-rootfs", "container must set readOnlyRootFilesystem: true");
     if (!/allowPrivilegeEscalation:\s*false/.test(text)) err("no-privilege-escalation", "container must set allowPrivilegeEscalation: false");

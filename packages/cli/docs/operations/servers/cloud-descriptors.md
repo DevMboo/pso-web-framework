@@ -11,7 +11,9 @@ related: [operations/containers/docker, operations/releases/distribution-and-ins
 >
 > **By design:** PSO never applies them to a cluster or cloud account; your platform tooling does.
 >
-> **Not validated:** they have not been applied to any cluster or cloud account.
+> The Kubernetes files were applied to a real cluster (kind v0.33.0, Kubernetes 1.36.4) with two orchestrators of two replicas each, HTTPS to the service, a private identity provider and a shared Redis. The service was a stand-in.
+>
+> **Not validated:** on a managed cluster, and the ECS, Container Apps and Cloud Run files have not been applied to any cloud account.
 
 ```bash
 pso deploy:init --target kubernetes     --registry registry.example.com/pso --tag 1.2.3
@@ -40,6 +42,20 @@ These files are for your own platform tooling: PSO does not apply them. To have 
 
 Images must be pushed by you; tags are fixed versions (`latest` is refused). Services listen on `0.0.0.0` inside the container through `HOST`.
 
+## What you supply on Kubernetes
+
+The files are complete Kubernetes objects, but an orchestrator in production refuses to start until its connections are safe. Add these settings to your copy or in a Kustomize overlay, so that `deploy:init --force` can still regenerate the base:
+
+| Connection | Settings |
+|---|---|
+| each service (HTTPS is required) | `PSO_UPSTREAM_<NAME>_TLS=true`, and `PSO_UPSTREAM_<NAME>_TLS_CA_FILE` for a private CA; the service's own certificate and an `HTTPS` probe scheme. `PSO_UPSTREAM_<NAME>_ALLOW_PLAINTEXT=true` accepts plain HTTP for that service explicitly |
+| an identity provider inside the cluster | `PSO_JWT_JWKS_TRUSTED_HOSTS`, `PSO_JWT_JWKS_PRIVATE_HOSTS=<host>:<port>` and `PSO_JWT_JWKS_CA_FILE` |
+| one rate limit for all replicas | `RATE_LIMIT_PROVIDER=redis`, `RATE_LIMIT_REDIS_URL=rediss://...` and the `ioredis` package in the orchestrator |
+
+With [several orchestrators](/orchestrator/architecture), each one gets its own Deployment, Service and public NetworkPolicy, every one may reach the services, and the additional ones receive their own Redis names. Route each public host to its orchestrator in your Ingress or Gateway.
+
+Files generated before 0.3.2 put the pod labels at the wrong indentation and the API server refused them: `deploy:validate` now reports `pod-labels`, and `deploy:init --force` writes them again.
+
 ## What `deploy:validate` checks
 
 Run from the files **as they are on disk** (including your edits): root user, writable root file system, privilege escalation, capabilities, seccomp, host namespaces and `hostPath`, missing probes or limits, `latest` tags, secrets written inline, insecure ingress, and unfilled `CHANGE_ME` placeholders (warnings). It is a text-based policy check, not a schema validator for each platform: `kubectl`, `aws` and `az` were not used because they need an API server or an account.
@@ -61,7 +77,7 @@ OK  11 descriptor file(s) in kubernetes, ecs, container-apps, cloud-run
 Static validation only: no cloud account was contacted and nothing was deployed.
 ```
 
-(The file list is abridged and the example used two services; `deploy:validate` reports `OK` while only placeholder warnings remain, and `--strict` turns those warnings into a failure.) A policy violation is an error and exit code 1: for example an edit that changes `readOnlyRootFilesystem` to `false`, or an image tagged `latest`, is reported by rule name (the test suite exercises ten violation classes).
+(The file list is abridged and the example used two services; `deploy:validate` reports `OK` while only placeholder warnings remain, and `--strict` turns those warnings into a failure.) A policy violation is an error and exit code 1: for example an edit that changes `readOnlyRootFilesystem` to `false`, or an image tagged `latest`, is reported by rule name (the test suite exercises eleven violation classes).
 
 ## Troubleshooting
 
@@ -75,7 +91,7 @@ Static validation only: no cloud account was contacted and nothing was deployed.
 ## Common mistakes
 
 - Applying a descriptor with `CHANGE_ME` values still in it.
-- Assuming validation means a cluster accepted it: no cluster was contacted.
+- Assuming validation means a cluster accepted it: `deploy:validate` contacts none. `kubectl apply --dry-run=server -f deploy/kubernetes` asks yours.
 - Publishing the generated services without a network policy or ingress with TLS.
 
 ## Next steps

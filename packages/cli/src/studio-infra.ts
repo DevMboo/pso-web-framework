@@ -1,3 +1,4 @@
+import { publicApis } from "./orchestrators.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -46,7 +47,7 @@ export class StudioInfra {
       const t = p.topology;
       return ok({
         environment: p.environment, kind: p.kind, declared: p.declared, summary: p.summary, interrupted: p.interrupted,
-        topology: { domain: t.domain, httpsPort: t.httpsPort, runtime: t.runtime, tls: t.tlsSource, secrets: t.secretProvider, project: t.project, api: t.api, publicHosts: t.publicHosts,
+        topology: { domain: t.domain, httpsPort: t.httpsPort, runtime: t.runtime, tls: t.tlsSource, secrets: t.secretProvider, project: t.project, api: t.api, apis: publicApis(t), publicHosts: t.publicHosts,
           identity: !p.declared && !t.identity ? this.levelZeroIdentity() : t.identity ? { provider: t.identity.provider, issuer: t.identity.issuer, audience: t.identity.audience, jwksContainer: t.identity.jwksContainer, jwksHost: t.identity.jwksHost, users: t.identity.users.map((u) => ({ username: u.username, scopes: u.scopes })), scopes: t.identity.scopes } : null,
           frontends: t.frontends.map((f) => ({ name: f.name, url: f.url, host: f.host, basePath: f.basePath, auth: f.auth, clientId: f.clientId, redirectUris: f.redirectUris, webOrigins: f.webOrigins, microfrontends: f.info.microfrontends })),
           services: t.services.map((s) => ({ name: s.name, role: s.role, runtime: s.runtime, port: s.port, prefix: s.prefix, mtls: s.mtls, db: s.db, containerUrl: s.containerUrl, hostUrl: s.hostUrl, dependsOn: s.dependsOn })) },
@@ -77,7 +78,7 @@ export class StudioInfra {
       const { config } = { config: { name: p.workspace } };
       const file = systemHostsFile();
       return ok({ environment: p.environment, kind: p.kind, domain: t.domain, httpsPort: t.httpsPort, dns: t.decl.dns?.provider ?? "none",
-        hosts: [...t.frontends.map((f) => ({ host: f.host, role: `frontend ${f.name}`, url: f.url })), { host: t.api.host, role: "API (orchestrator through the edge)", url: t.api.origin }, ...(t.identity && t.identity.provider !== "external" ? [{ host: t.identity.host, role: `identity provider (${t.identity.provider})`, url: t.identity.issuer }] : [])],
+        hosts: [...t.frontends.map((f) => ({ host: f.host, role: `frontend ${f.name}`, url: f.url })), ...publicApis(t).map((a, _i, all) => ({ host: a.host, role: all.length > 1 ? `API of ${a.orchestrator} (through the edge)` : "API (orchestrator through the edge)", url: a.origin })), ...(t.identity && t.identity.provider !== "external" ? [{ host: t.identity.host, role: `identity provider (${t.identity.provider})`, url: t.identity.issuer }] : [])],
         internal: t.services.map((s) => ({ name: s.name, container: s.containerUrl, process: s.hostUrl })),
         hostsFile: p.kind === "development" ? { file, present: hostsBlockPresent(file, hostsMarker(config.name, p.environment)), block: renderHosts(t, config.name) } : null,
         note: p.kind === "development" ? `Browsers resolve *.localhost to this machine; other clients need the hosts block (pso infra:hosts --apply --yes, administrator rights).` : `PSO never creates DNS records: create ${t.publicHosts.join(", ")} at your DNS provider.` });

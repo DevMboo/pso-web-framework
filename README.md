@@ -7,7 +7,7 @@
 <p align="center"><strong>Path Structure Working</strong></p>
 
 <p align="center">
-  A framework and CLI for structured web applications: a TypeScript orchestrator as the single public entry point,
+  A framework and CLI for structured web applications: TypeScript orchestrators as the public entry points,
   backend services in five runtimes, frontends in three frameworks, one testing experience, Studio and a deployment agent.
 </p>
 
@@ -34,7 +34,7 @@
 
 **PSO Web** is a framework and command-line tool (`pso`) for building structured web applications:
 
-- a TypeScript orchestrator that is the single public entry point (structure declared in `MODULE.pso.ts` and `ROUTES.pso.ts`, deny by
+- a TypeScript orchestrator that is the public entry point, or several of them (structure declared in `MODULE.pso.ts` and `ROUTES.pso.ts`, deny by
   default, validated before it runs);
 - backend services that own their data, in five runtimes: **Spring Boot** (the default), **ASP.NET Core**, **Laravel**, **FastAPI** and
   **Django**, each with its PSO development kit (JWT and scopes, RFC 9457 problems, mutual TLS, rate limits, health, structured logs,
@@ -46,8 +46,8 @@
 - Documentation: https://devmboo.github.io/pso-web-docs/
 - License: [Apache License 2.0](LICENSE) (see also [NOTICE](NOTICE))
 - Maintainer: [DevMboo](https://github.com/DevMboo)
-- Current release: [`0.3.0-rc.1`](https://github.com/DevMboo/pso-web-framework/releases/tag/v0.3.0-rc.1) (release candidate; Windows x64
-  distribution; the CLI reports version `0.3.0`; see [CHANGELOG.md](CHANGELOG.md))
+- Current release: [`0.3.2`](https://github.com/DevMboo/pso-web-framework/releases/tag/v0.3.2) (GitHub prerelease; Windows x64
+  distribution; see [CHANGELOG.md](CHANGELOG.md))
 
 PSO Web Framework is free and open-source software. It contains no telemetry and transfers nothing unless you ask for it
 ([privacy policy](https://devmboo.github.io/pso-web-docs/downloads/privacy-policy.html)). Release executables are not Authenticode-signed

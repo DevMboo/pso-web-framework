@@ -1,3 +1,5 @@
+import { selectOrchestrators } from "./orchestrators.ts";
+import { isOrchestratorDir } from "./project-structure.ts";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { join, relative, resolve, sep } from "node:path";
@@ -27,12 +29,9 @@ function untilSignal(stop: () => Promise<void>, ctx: Ctx): Promise<void> {
   });
 }
 
-const rowsOf = (root: string, ws: WorkspaceConfig) => {
-  const orch = ws.services.find((s) => s.role === "orchestrator");
-  if (!orch) throw new CliError("No orchestrator in this workspace");
+const rowsOf = (root: string, ws: WorkspaceConfig, name?: string) => selectOrchestrators(ws, name).flatMap((orch) =>
   // a route forwards to `service`, or (an action route) calls the services its metadata declares: the first is its target
-  return routeRows(join(root, ...orch.path.split("/"))).map((r) => ({ ...r, service: r.service || r.services[0] || "", file: `${orch.path}/${r.file}`, guard: r.guard }));
-};
+  routeRows(join(root, ...orch.path.split("/"))).map((r) => ({ ...r, orchestrator: orch.name, service: r.service || r.services[0] || "", file: `${orch.path}/${r.file}`, guard: r.guard })));
 
 export const STUDIO_COMMANDS: Record<string, Command> = {
   "studio": {
@@ -82,7 +81,7 @@ Press Ctrl+C to stop.`);
       const { root, config } = requireWorkspace(ctx);
       const deps = config.services.flatMap((s) => (s.dependsOn ?? []).map((d) => ({ from: s.name, to: d, kind: "depends-on" })));
       const orch = config.services.find((s) => s.role === "orchestrator");
-      const routes = orch ? rowsOf(root, config).map((r) => ({ from: orch.name, to: r.service, kind: "route", label: `${r.method} ${r.path}` })) : [];
+      const routes = orch ? rowsOf(root, config).map((r) => ({ from: r.orchestrator, to: r.service, kind: "route", label: `${r.method} ${r.path}` })) : [];
       const order = topoOrder(new Map(config.services.map((s) => [s.name, s.dependsOn ?? []] as [string, string[]])));
       if (ctx.flags["mermaid"] === true) {
         const id = (n: string) => n.replace(/-/g, "_");
@@ -93,17 +92,20 @@ Press Ctrl+C to stop.`);
   },
 
   "routes:inspect": {
-    usage: "pso routes:inspect <id-or-path> [--json]",
+    usage: "pso routes:inspect <id-or-path> [--orchestrator <name>] [--json]",
     summary: "Show one orchestrator route in full: target, access policy, contract and the service-side handler",
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
       const q = ctx.positionals[0];
-      const all = rowsOf(root, config);
-      const r = all.find((x) => x.id === q) ?? all.find((x) => x.path === q && x.method === "GET") ?? all.find((x) => x.path === q || x.module === q);
+      const all = rowsOf(root, config, str(ctx.flags["orchestrator"]));
+      const find = (rows: typeof all) => rows.find((x) => x.id === q) ?? rows.find((x) => x.path === q && x.method === "GET") ?? rows.find((x) => x.path === q || x.module === q);
+      const owners = [...new Set(all.map((x) => x.orchestrator))].filter((o) => find(all.filter((x) => x.orchestrator === o)));
+      if (owners.length > 1) throw new CliError(`Several orchestrators have a route "${q}": ${owners.join(", ")}`, "Say which one with --orchestrator <name>");
+      const r = find(all);
       if (!r) throw new CliError(`No route "${q ?? ""}"`, "Use a route id or exact path; see `pso routes:list`");
       const svc = config.services.find((s) => s.name === r.service);
-      const contractFile = join(orchestratorComponentDir(join(root, ...(config.services.find((s) => s.role === "orchestrator")!.path.split("/"))), "contracts"), `${r.module}.contract.json`);
-      const orchRoot = join(root, ...(config.services.find((s) => s.role === "orchestrator")!.path.split("/")));
+      const orchRoot = join(root, ...(config.services.find((s) => s.name === r.orchestrator)!.path.split("/")));
+      const contractFile = join(orchestratorComponentDir(orchRoot, "contracts"), `${r.module}.contract.json`);
       const moduleContracts = join(orchestratorModulesDir(orchRoot), r.module, "contracts"); // a module's typed contract (modular structure)
       const typed = existsSync(moduleContracts) ? readdirSync(moduleContracts).filter((f) => f.endsWith(".contract.ts")) : [];
       const contract = existsSync(contractFile) ? (JSON.parse(readFileSync(contractFile, "utf8")) as unknown) : typed.length ? { typed: typed.map((f) => `${relative(root, join(moduleContracts, f)).split(sep).join("/")}`) } : null;
@@ -135,7 +137,9 @@ Press Ctrl+C to stop.`);
         else if (existsSync(join(root, d.name, "package.json")) && existsSync(join(root, d.name, "src", "main.ts"))) found.push({ name: n, path: d.name, runtime: "node", role: "orchestrator", port: 3000, health: "/health/ready" });
       }
       const orchs = found.filter((s) => s.role === "orchestrator");
-      if (orchs.length > 1) for (const o of orchs.slice(1)) { o.role = "service"; o.port = nextSvc++; }
+      // another Node project is an orchestrator only when it has the structure of one; anything else is a service
+      let nextOrch = 3001;
+      for (const o of orchs.slice(1)) if (isOrchestratorDir(join(root, o.path))) o.port = nextOrch++; else { o.role = "service"; o.port = nextSvc++; }
       const name = root.split(/[\\/]/).pop()!.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "workspace";
       const cfg: WorkspaceConfig = { schemaVersion: 1, name: /^[a-z]/.test(name) ? name : `w-${name}`, services: found };
       const ds = validateWorkspaceShape(cfg);

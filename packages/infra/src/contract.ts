@@ -81,6 +81,11 @@ export interface FrontendInfraDecl {
 }
 
 export interface ServiceInfraDecl {
+  /**
+   * An orchestrator other than the primary: the host label of its public API (default: its name). The primary orchestrator, the first one
+   * in pso.workspace.json, uses `api.host`.
+   */
+  host?: string;
   /** the orchestrator must present a client certificate to this service (mutual TLS) */
   mtls?: boolean;
   /**
@@ -149,7 +154,7 @@ export interface InfraContract {
   defaultEnvironment?: string;
   environments: Record<string, EnvironmentDecl>;
   identity?: IdentityDecl;
-  /** host label of the public API (the orchestrator through the edge gateway), default `api` */
+  /** host label of the public API of the primary orchestrator (through the edge gateway), default `api`; the others: services.<name>.host */
   api?: { host?: string };
   frontends?: Record<string, FrontendInfraDecl>;
   services?: Record<string, ServiceInfraDecl>;
@@ -298,6 +303,7 @@ export function validateContract(raw: unknown): ContractIssue[] {
   const lim = (p: string, r: unknown) => { if (r === undefined) return; if (!isObj(r)) { err(p, "PSO_INFRA_RESOURCES", "must be an object"); return; } if (r["memory"] !== undefined && (typeof r["memory"] !== "string" || !MEM.test(r["memory"]))) err(`${p}.memory`, "PSO_INFRA_RESOURCES", `"memory" must look like 512m or 1g`); if (r["cpus"] !== undefined && (typeof r["cpus"] !== "string" || !CPUS.test(r["cpus"]))) err(`${p}.cpus`, "PSO_INFRA_RESOURCES", `"cpus" must be a number as a string, such as "0.5"`); };
   if (isObj(raw["services"])) for (const [n, s] of Object.entries(raw["services"])) {
     if (!isObj(s)) { err(`$.services.${n}`, "PSO_INFRA_SERVICE", "must be an object"); continue; }
+    if (s["host"] !== undefined && (typeof s["host"] !== "string" || !LABEL.test(s["host"]))) err(`$.services.${n}.host`, "PSO_INFRA_HOST", `"host" must be a DNS label`);
     if (s["mtls"] !== undefined && typeof s["mtls"] !== "boolean") err(`$.services.${n}.mtls`, "PSO_INFRA_SERVICE", `"mtls" must be true or false`);
     if (s["calls"] !== undefined && (!Array.isArray(s["calls"]) || !(s["calls"] as unknown[]).every((x) => typeof x === "string" && KEBAB.test(x)))) err(`$.services.${n}.calls`, "PSO_INFRA_CALLS", `"calls" must be a list of service names`);
     lim(`$.services.${n}.resources`, s["resources"]);

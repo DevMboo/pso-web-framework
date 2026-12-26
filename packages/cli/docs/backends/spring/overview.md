@@ -41,7 +41,7 @@ Generated services include Lombok with explicit annotation processing. See [Lomb
 
 ## Development workflow
 
-The artifacts are not published to Maven Central. Install them once into your local Maven repository with `pso java:install`: an installed release copies its bundled `com.pso` repository (`com.pso:*:0.3.0-rc.1` for the current release), a framework checkout builds its own `SNAPSHOT` (see [Maven BOM and Java versions](/backends/spring/maven-bom)).
+The artifacts are not published to Maven Central. Install them once into your local Maven repository with `pso java:install`: an installed release copies its bundled `com.pso` repository (`com.pso:*:0.3.2` for the current release), a framework checkout builds its own `SNAPSHOT` (see [Maven BOM and Java versions](/backends/spring/maven-bom)).
 
 ## Not implemented
 

@@ -51,7 +51,8 @@ This is the contract of the reference workspace (`support/fixtures/pso-reference
 | `identity.provider` | `keycloak` (a container PSO configures), `pso-dev` (offline development tokens), `external`, `none` | `none` |
 | `identity.realm`, `.host`, `.audience` | realm name, host label, the audience every token carries | workspace name, `auth`, `pso-api` |
 | `identity.users` | development users (`username`, `scopes`): their passwords are generated secrets, never written here | - |
-| `api.host` | host label of the API (the orchestrator through the edge) | `api` |
+| `api.host` | host label of the API (the primary orchestrator through the edge) | `api` |
+| `services.<orchestrator>.host` | host label of the API of every other orchestrator ([several orchestrators](/orchestrator/architecture)) | its name |
 | `frontends.<fei>` | `host` label, `basePath` (`/admin/`), runtime sign-in `auth` (`oidc`, `dev-token`, `none`), OIDC `clientId` | `<fei without fei->`, `/`, `oidc` when an identity provider exists, the FEI name |
 | `services.<name>` | `mtls: true` (callers must present a client certificate), `calls` (the services this one calls directly, see below), `resources` (`memory`, `cpus`), `secrets` (declared secret names mounted as files) | - |
 | `services.<name>.environment` | the application's own variables for that service: a plain value, or `secret://<declared secret>` (mounted as a file in a container, resolved by `pso dev` for a process; never written in a generated file) | - |

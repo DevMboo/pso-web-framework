@@ -70,9 +70,14 @@ export function projectPath(config: Pick<WorkspaceConfig, "services" | "frontend
   return base ? `${base}/${name}` : name;
 }
 
-/** The workspace copy of the orchestrator contract the frontends are generated from (used to diff contract versions). */
-export function frontendContractPath(config: Pick<WorkspaceConfig, "services" | "frontends">, root?: string): string {
-  return workspaceLayout(config, root) === "standard" ? `${WORKSPACE_DIRS.shared}/contracts/orchestrator.contract.json` : "frontend/contracts/orchestrator.contract.json";
+/**
+ * The workspace copy of an orchestrator's contract the frontends are generated from (used to diff contract versions). The primary
+ * orchestrator (or none named) keeps `orchestrator.contract.json`; every other one has `orchestrator.<name>.contract.json`.
+ */
+export function frontendContractPath(config: Pick<WorkspaceConfig, "services" | "frontends">, root?: string, orchestrator?: string): string {
+  const primary = config.services.find((s) => s.role === "orchestrator")?.name;
+  const file = orchestrator === undefined || orchestrator === primary ? "orchestrator.contract.json" : `orchestrator.${orchestrator}.contract.json`;
+  return workspaceLayout(config, root) === "standard" ? `${WORKSPACE_DIRS.shared}/contracts/${file}` : `frontend/contracts/${file}`;
 }
 
 /** The projects that are not where the standard layout would put them: input of the (never automatic) layout migration plan. */

@@ -1,3 +1,4 @@
+import { pickOrchestrator } from "./orchestrators.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { NAME_PATTERNS, normalizePath, formatDiagnostic, servicePrefix } from "@pso/core";
@@ -98,7 +99,7 @@ function test(pkg: string, cls: string, route: string, method: Method, scopes: s
 
 export const RESOURCE_COMMANDS: Record<string, Command> = {
   "make:resource": {
-    usage: "pso make:resource <name> --service <spring-service> [--route /customers] [--method GET|POST] [--guard jwt] [--scopes a,b] [--public] [--dry-run] [--force] [--json]",
+    usage: "pso make:resource <name> --service <spring-service> [--orchestrator <name>] [--route /customers] [--method GET|POST] [--guard jwt] [--scopes a,b] [--public] [--dry-run] [--force] [--json]",
     summary: "Generate a connected route + contract in the orchestrator and controller + DTO + test in a Spring service",
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
@@ -107,8 +108,7 @@ export const RESOURCE_COMMANDS: Record<string, Command> = {
       const svc = config.services.find((s) => s.name === svcName);
       if (!svc || svc.role === "orchestrator") throw new CliError(`--service must name a service of this workspace`, `Known: ${config.services.filter((s) => s.role !== "orchestrator").map((s) => s.name).join(", ") || "(none)"}`);
       if (svc.runtime !== "spring-boot") throw new CliError(`Service "${svc.name}" is ${svc.runtime}; make:resource generates Spring Boot services`);
-      const orch = config.services.find((s) => s.role === "orchestrator");
-      if (!orch) throw new CliError("The workspace has no orchestrator", "Run `pso create orchestrator <name>` first");
+      const orch = pickOrchestrator(config, str(ctx.flags["orchestrator"]));
 
       const method = (str(ctx.flags["method"]) ?? "GET").toUpperCase() as Method;
       if (!METHODS.includes(method)) throw new CliError(`Method "${method}" is not supported by make:resource`, "Supported: GET (collection) and POST. The orchestrator matches exact paths, so item routes (/x/{id}) are not generated.");

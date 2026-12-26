@@ -1,8 +1,8 @@
-// Update 0.2.0-rc.8 -> 0.3.0 on the EXACT distributions, in an isolated temp folder with no Node.js on PATH (no registry, no PATH, no global
+// Update between two 0.x releases (written for 0.2.0-rc.8 -> 0.3.0, used for every later one) on the EXACT distributions, in an isolated temp folder with no Node.js on PATH (no registry, no PATH, no global
 // state changed; the user's own installation is never touched): the rc.8 portable ZIP creates a workspace; the signed 0.3.0 package is
 // installed with `pso update install`; the workspace is untouched and the 0.3.0 commands work on it; the framework-owned resources (SDK kit,
 // toolchain definitions) are installed with the CLI; integrity and repair; explicit rollback to a selected installed version and forward.
-//   node support/scripts/psd/validate/upgrade-030.mjs --from-zip <0.2.0-rc.8 portable.zip> --package <0.3.0 .psopkg> --to <label> [--evidence <dir>]
+//   node support/scripts/psd/validate/upgrade-030.mjs --from-zip <previous portable.zip> --package <new .psopkg> --to <label> [--evidence <dir>]
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -27,25 +27,26 @@ const treeHash = (dir) => { const h = createHash("sha256"); for (const f of read
 try {
   const tar = join(process.env.SystemRoot ?? "C:/Windows", "System32", "tar.exe");
   const base = join(work, "Program Files Like"); mkdirSync(base, { recursive: true });
-  check("extract the 0.2.0-rc.8 portable ZIP (a copy, in a temp folder)", spawnSync(tar, ["-xf", fromZip, "-C", base]).status === 0);
+  check("extract the starting portable ZIP (a copy, in a temp folder)", spawnSync(tar, ["-xf", fromZip, "-C", base]).status === 0);
   ext = join(base, readdirSync(base)[0]);
   check("no Node.js on the test PATH", spawnSync(process.env.ComSpec, ["/d", "/c", "where", "node"], { env: { ...process.env, PATH: sysDirs().join(";") } }).status !== 0);
   const fromLabel = /^PSO-Web-(.+)-win-x64-portable\.zip$/.exec(basename(fromZip))?.[1];
+  const fromNum = fromLabel.replace(/-.*$/, ""), toNum = to.replace(/-.*$/, ""); // what `pso --version` prints for a label
   let r = term(work, "--version");
-  check(`the starting release ${fromLabel} is installed and runs`, r.status === 0 && state().current === fromLabel && r.stdout.trim() === "0.2.0", `${r.out} | installed ${state().current}`);
+  check(`the starting release ${fromLabel} is installed and runs`, r.status === 0 && state().current === fromLabel && r.stdout.trim() === fromNum, `${r.out} | installed ${state().current}`);
 
   // a user workspace created by rc.8, outside the installation
   const projects = join(work, "My Projects"); mkdirSync(projects, { recursive: true });
   r = term(projects, "create", "workspace", "shop"); const ws = join(projects, "shop");
-  check("rc.8 creates a workspace", r.status === 0 && existsSync(join(ws, "pso.workspace.json")), r.out);
-  r = term(ws, "create", "service", "catalog", "--runtime", "spring-boot", "--db", "postgres"); check("rc.8 adds a Spring Boot service", r.status === 0, r.out.slice(-300));
-  r = term(ws, "create", "orchestrator", "gateway", "--crud-service", "catalog"); check("rc.8 adds an orchestrator", r.status === 0, r.out.slice(-300));
+  check("the starting release creates a workspace", r.status === 0 && existsSync(join(ws, "pso.workspace.json")), r.out);
+  r = term(ws, "create", "service", "catalog", "--runtime", "spring-boot", "--db", "postgres"); check("the starting release adds a Spring Boot service", r.status === 0, r.out.slice(-300));
+  r = term(ws, "create", "orchestrator", "gateway", "--crud-service", "catalog"); check("the starting release adds an orchestrator", r.status === 0, r.out.slice(-300));
   const wsBefore = treeHash(ws);
 
   // update with the signed 0.3.0 package, verified by the installed rc.8
   r = term(work, "update", "install", "--package", pkg, "--root", ext);
   check(`pso update install --package (${fromLabel} -> ${to})`, r.status === 0 && state().current === to, r.out.slice(-400));
-  r = term(work, "--version"); check("the CLI reports 0.3.0 after the update", r.status === 0 && r.stdout.trim() === "0.3.0", r.out);
+  r = term(work, "--version"); check(`the CLI reports ${toNum} after the update`, r.status === 0 && r.stdout.trim() === toNum, r.out);
   check("the previous version is kept side by side", existsSync(join(ext, "versions", fromLabel)) && existsSync(join(ext, "versions", to)));
   r = term(work, "update", "list", "--root", ext);
   check("pso update list shows both versions, the new one active", r.status === 0 && new RegExp(`^\\* ${to.replace(/\./g, "\\.")}$`, "m").test(r.stdout) && r.stdout.includes(fromLabel), r.out);
@@ -59,20 +60,21 @@ try {
   check("the native SDK kit is installed with the CLI (NuGet, Composer, Python wheels)", [/\.nupkg$/, /pso-laravel-0\.3\.0\.zip$/, /pso_sdk-0\.3\.0-py3-none-any\.whl$/].every((re) => kitFiles.some((f) => re.test(f))), kitFiles.slice(0, 12).join(", "));
   check("the toolchain definitions are installed with the CLI", existsSync(join(cli, "toolchains")));
   const pkgJson = JSON.parse(readFileSync(join(cli, "package.json"), "utf8"));
-  const stale = Object.entries(pkgJson.dependencies ?? {}).filter(([n, v]) => n.startsWith("@pso/") && v !== "0.3.0");
-  check("the installed CLI is 0.3.0 and depends on no other @pso version", pkgJson.version === "0.3.0" && stale.length === 0, JSON.stringify(stale));
+  const stale = Object.entries(pkgJson.dependencies ?? {}).filter(([n, v]) => n.startsWith("@pso/") && v !== toNum);
+  check(`the installed CLI is ${toNum} and depends on no other @pso version`, pkgJson.version === toNum && stale.length === 0, JSON.stringify(stale));
 
   // the 0.3.0 commands work on the rc.8 workspace
-  r = term(ws, "validate"); check("pso validate on the rc.8 workspace", r.status === 0, r.out.slice(-400));
-  r = term(ws, "create", "service", "billing", "--runtime", "dotnet", "--dry-run"); check("0.3.0: create service --runtime dotnet (dry run)", r.status === 0, r.out.slice(-300));
-  r = term(ws, "create", "fei", "backoffice", "--framework", "angular", "--dry-run"); check("0.3.0: create fei --framework angular (dry run)", r.status === 0, r.out.slice(-300));
-  r = term(ws, "doctor"); check("0.3.0: pso doctor lists the native toolchains", r.status === 0 && /dotnet|django|laravel/.test(r.out), r.out.slice(-400));
+  r = term(ws, "validate"); check("pso validate on the existing workspace", r.status === 0, r.out.slice(-400));
+  r = term(ws, "create", "service", "billing", "--runtime", "dotnet", "--dry-run"); check("after the update: create service --runtime dotnet (dry run)", r.status === 0, r.out.slice(-300));
+  r = term(ws, "create", "fei", "backoffice", "--framework", "angular", "--dry-run"); check("after the update: create fei --framework angular (dry run)", r.status === 0, r.out.slice(-300));
+  r = term(ws, "doctor"); check("after the update: pso doctor lists the native toolchains", r.status === 0 && /dotnet|django|laravel/.test(r.out), r.out.slice(-400));
+  if (toNum !== "0.3.0") { r = term(ws, "create", "orchestrator", "backoffice", "--dry-run"); check("after the update: a second orchestrator (dry run)", r.status === 0, r.out.slice(-300)); }
   check("the dry runs changed nothing in the workspace", treeHash(ws) === wsBefore);
 
   // integrity and repair of a 0.3.0 file
   const victim = join(cli, "package.json"); const original = readFileSync(victim);
-  writeFileSync(victim, original.toString().replace('"0.3.0"', '"0.3.1"'));
-  check("damage to a 0.3.0 file is detected", term(work, "integrity", "check", "--full", "--root", ext).status !== 0);
+  writeFileSync(victim, original.toString().replace(`"${toNum}"`, '"9.9.8"'));
+  check("damage to a file of the new release is detected", term(work, "integrity", "check", "--full", "--root", ext).status !== 0);
   r = term(work, "repair", "--full", "--root", ext); check("repair --full restores it", r.status === 0 && readFileSync(victim).equals(original), r.out.slice(-400));
 
   // explicit rollback to a selected installed version, and forward
@@ -80,11 +82,11 @@ try {
   r = term(work, "update", "rollback", "--to", "9.9.9", "--root", ext); check("rollback to a version that is not installed is refused (NOT_INSTALLED)", r.status !== 0 && /NOT_INSTALLED|not installed/i.test(r.out), r.out.slice(-300));
   r = term(work, "update", "rollback", "--to", fromLabel, "--root", ext);
   check(`pso update rollback --to ${fromLabel}`, r.status === 0 && state().current === fromLabel, r.out.slice(-300));
-  r = term(work, "--version"); check("the CLI reports 0.2.0 after the rollback", r.status === 0 && r.stdout.trim() === "0.2.0", r.out);
+  r = term(work, "--version"); check(`the CLI reports ${fromNum} after the rollback`, r.status === 0 && r.stdout.trim() === fromNum, r.out);
   r = term(work, "integrity", "check", "--root", ext); check("integrity check after the rollback", r.status === 0, r.out.slice(-300));
   // rc.8 has no --to: its plain rollback returns to the previous version, which is 0.3.0
-  r = term(work, "update", "rollback", "--root", ext); check(`rc.8's update rollback returns forward to ${to}`, r.status === 0 && state().current === to, r.out.slice(-300));
-  r = term(work, "--version"); check("the CLI reports 0.3.0 again", r.status === 0 && r.stdout.trim() === "0.3.0", r.out);
+  r = term(work, "update", "rollback", "--root", ext); check(`the starting release's update rollback returns forward to ${to}`, r.status === 0 && state().current === to, r.out.slice(-300));
+  r = term(work, "--version"); check(`the CLI reports ${toNum} again`, r.status === 0 && r.stdout.trim() === toNum, r.out);
   check("the user workspace survived every step unchanged", treeHash(ws) === wsBefore);
   check("validation ran to completion", true);
 } catch (e) { check("validation ran to completion", false, e.stack ?? e.message); }

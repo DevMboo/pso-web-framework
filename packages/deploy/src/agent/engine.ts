@@ -129,9 +129,11 @@ export class Engine {
       try { target = targetFor(this.policy, app, nginx?.attachTo ? attachDirFor(this.policy, nginx.attachTo) : nginx?.layout); } catch (e) { throw new ProtocolError("BAD_REQUEST", (e as Error).message); }
       const sample = decl.strategy.type === "static" ? (nginx?.attachTo ? renderStaticFragment : renderStaticConfig)(staticVhost(app, "plan", decl, this.siteRoot("plan"))) : renderConfig({ app, release: "plan", services: servicesOf(decl).map((s) => ({ service: s.name, ports: [1], stablePort: 1, ...(s.route ? { route: { path: s.route.path ?? "/" } } : {}) })), nginx });
       action = planProxyChange(target, app, sample).action;
-      if (decl.strategy.type === "static") { const sd0 = servicesOf(decl)[0]?.static; const bad = sd0 && decl.strategy.proxy === "nginx" ? webServerCannotRead(this.siteRoot(sd0.site)) : undefined; if (bad) conflicts.push(`${bad}. The administrator can create a directory the web server reads and set it with: pso environment:policy <application> --set staticRoot=/srv/pso-sites`); }
       const http = nginx?.listen?.http ?? 80;
-      conflicts = findConflicts({ serverNames: nginx?.domains ?? [], listenPorts: nginx?.attachTo ? [] : [String(http), ...(nginx?.listen?.https ? [String(nginx.listen.https)] : [])] }, discoverVhosts(defaultDiscoveryDirs(this.policy)), app).filter((c) => !c.includes("(managed by PSO for app"));
+      conflicts = findConflicts({ serverNames: nginx?.domains ?? [], listenPorts: nginx?.attachTo ? [] : [String(http), ...(nginx?.listen?.https ? [String(nginx.listen.https)] : [])] }, discoverVhosts(defaultDiscoveryDirs(this.policy)), app);
+      const site = decl.strategy.type === "static" ? servicesOf(decl)[0]?.static?.site : undefined;
+      const unreadable = site ? webServerCannotRead(this.siteRoot(site), { groupMayRead: !!this.policy.staticRoot }) : undefined;
+      if (unreadable) conflicts.push(`${unreadable}. The administrator can create a directory the web server reads and set it with: pso environment:policy ${decl.environment} --set staticRoot=/srv/pso-sites`);
       if (action === "conflict") conflicts.push(`${target.file} exists and is not managed by PSO`);
     }
     const plan = buildPlan({

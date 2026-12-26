@@ -79,7 +79,7 @@
   },
   {
    "code": "PSO_FEI_ORCHESTRATOR_UNKNOWN",
-   "message": "…: … names orchestrator \"…\" but the workspace's orchestrator is \"…\""
+   "message": "…: … names orchestrator \"…\" but the workspace's … ${orchs.map((s) => "
   },
   {
    "code": "PSO_FRONTEND_CONTRACT_STALE",
@@ -264,6 +264,10 @@
   {
    "code": "PSO_SERVICE_MISSING",
    "message": "Service \"…\" path \"…\" does not exist"
+  },
+  {
+   "code": "PSO_SERVICE_NAME",
+   "message": "PSO_SERVICE_PREFIX"
   },
   {
    "code": "PSO_SERVICE_PATH",

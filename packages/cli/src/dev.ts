@@ -8,7 +8,7 @@ import { createServer } from "node:net";
 import { createServer as createHttpServer, type Server } from "node:http";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { LifecycleManager, WORKSPACE_FILE, type ServiceDecl, type WorkspaceConfig, type State } from "@pso/core";
+import { LifecycleManager, WORKSPACE_FILE, orchestratorIsolation, type ServiceDecl, type WorkspaceConfig, type State } from "@pso/core";
 import { formatLine, type LogConfig } from "@pso/http";
 import { CliError } from "./fsx.ts";
 import { DEV_DB_PROFILE_ID, planDevDatabase, stopDevDatabase } from "./spring-dev-db.ts";
@@ -298,6 +298,8 @@ export async function startDev(opts: DevOptions): Promise<DevSession> {
             if (pe.missing.length) throw new Error(`secret(s) ${pe.missing.join(", ")} are not provisioned for "${pe.env}": run pso infra:apply --env ${pe.env}`);
           }
         }
+        // several orchestrators: each additional one has its own names on a Redis they share, unless the application chose them
+        for (const [k, v] of Object.entries(orchestratorIsolation(opts.config, s.name))) started.env[k] ??= v;
         // level 0 (0.3.2): a database-backed Spring service that receives no DB_URL runs on its embedded development PostgreSQL
         const plan = identity !== undefined && s.runtime === "spring-boot" && !!s.db && !s.dev?.command ? planDevDatabase(dir, started.env) : undefined;
         if (plan?.use) {

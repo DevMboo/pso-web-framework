@@ -4,7 +4,7 @@ import { ensurePrepared, runSteps } from "./runtimes/lifecycle.ts";
 import { createHash } from "node:crypto";
 import { join, isAbsolute, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { hasErrors, formatDiagnostic, type ServiceDecl } from "@pso/core";
+import { hasErrors, formatDiagnostic, orchestratorsOf, type ServiceDecl } from "@pso/core";
 import { CliError, writeFiles } from "./fsx.ts";
 import { str } from "./args.ts";
 import { emit, requireWorkspace, validateAll, type Command, type Ctx } from "./commands.ts";
@@ -133,12 +133,18 @@ export const DEVOPS_COMMANDS: Record<string, Command> = {
       const requested = str(ctx.flags["transport"]) ?? "tls";
       if (requested !== "tls" && requested !== "plaintext") throw new CliError(`Unknown --transport "${requested}"`, "Supported: tls (default) and plaintext (explicit: unencrypted, the caller's token is not forwarded)");
       const mode: UpstreamTransport = requested;
-      const orch = config.services.find((s) => s.role === "orchestrator");
       const transports: Record<string, UpstreamTransport> = {};
-      if (orch) {
+      const orchs = orchestratorsOf(config), from = orchs.map((s) => s.name).join(", ");
+      for (const orch of orchs) {
         let declared: Record<string, { tls?: Record<string, unknown> }> = {};
         try { declared = (JSON.parse(readFileSync(join(dir(root, orch), "pso.config.json"), "utf8").replace(/^\uFEFF/, "")) as { http?: { upstreams?: typeof declared } }).http?.upstreams ?? {}; } catch { /* no configuration file: every upstream is plain HTTP on the private network, stated explicitly */ }
-        for (const s of config.services) if (s.role !== "orchestrator") { const t = declared[s.name]?.tls; transports[s.name] = t && (t["enabled"] === true || Object.keys(t).some((k) => k !== "enabled")) ? "configured" : mode; }
+        for (const s of config.services) if (s.role !== "orchestrator") {
+          const t = declared[s.name]?.tls;
+          const own: UpstreamTransport = t && (t["enabled"] === true || Object.keys(t).some((k) => k !== "enabled")) ? "configured" : mode;
+          // a service has one transport: the generated file cannot give it generated certificates for one orchestrator and the project's own for another
+          if (transports[s.name] !== undefined && transports[s.name] !== own) throw new CliError(`The orchestrators configure TLS for "${s.name}" differently: only some of them declare http.upstreams.${s.name}.tls in pso.config.json`, "Declare it in every orchestrator, or in none");
+          transports[s.name] = own;
+        }
       }
       const files: Record<string, string> = { "docker-compose.yml": compose(config, transports, containerUserDefault()), ".env.example": envExample(config, transports), ".github/workflows/ci.yml": ciWorkflow(config) };
       // --vendor: the framework packages travel with the project (relative tarballs), so nothing points at this machine any more
@@ -166,13 +172,13 @@ export const DEVOPS_COMMANDS: Record<string, Command> = {
       // TLS mode: say now whether the certificates the compose file mounts are there and usable, not when a container fails to start
       const tlsHosts = Object.entries(transports).filter(([, t]) => t === "tls").map(([n]) => n);
       const tlsNotes: string[] = [];
-      if (orch && tlsHosts.length) {
+      if (orchs.length && tlsHosts.length) {
         const tlsDir = join(root, TLS_DIR);
-        if (!existsSync(tlsDir)) tlsNotes.push(`NOTE       TLS: ${orch.name} -> ${tlsHosts.join(", ")} uses HTTPS with certificates from ./${TLS_DIR} (PSO_TLS_DIR), which does not exist yet. Development: \`pso tls:init --dev\`. Production: put your own certificates there, then \`pso tls:check\`. For plain HTTP instead (explicit, unencrypted): \`pso docker:init --transport plaintext --force\``);
+        if (!existsSync(tlsDir)) tlsNotes.push(`NOTE       TLS: ${from} -> ${tlsHosts.join(", ")} uses HTTPS with certificates from ./${TLS_DIR} (PSO_TLS_DIR), which does not exist yet. Development: \`pso tls:init --dev\`. Production: put your own certificates there, then \`pso tls:check\`. For plain HTTP instead (explicit, unencrypted): \`pso docker:init --transport plaintext --force\``);
         else {
           const problems = checkTlsDir(tlsDir, tlsHosts).findings;
           tlsNotes.push(...problems.map((f) => `${f.severity === "error" ? "WARNING   " : "NOTE      "} TLS: ${f.subject}: ${f.message}`));
-          if (!problems.some((f) => f.severity === "error")) tlsNotes.push(`NOTE       TLS: ${orch.name} -> ${tlsHosts.join(", ")} over HTTPS, certificates from ./${TLS_DIR} verified (authority, validity, host names)`);
+          if (!problems.some((f) => f.severity === "error")) tlsNotes.push(`NOTE       TLS: ${from} -> ${tlsHosts.join(", ")} over HTTPS, certificates from ./${TLS_DIR} verified (authority, validity, host names)`);
         }
       }
       // F-12: docker-compose.yml is the name of the generated deployment. A file with that name that docker:init did not write is the
@@ -187,8 +193,8 @@ export const DEVOPS_COMMANDS: Record<string, Command> = {
         ...vendoredMaven.flatMap((v) => [`${dry(ctx) ? "[dry-run] " : ""}vendored   ${v.service}: com.pso ${v.version} (${v.artifacts.length} artifacts, ${v.files} files) -> ${MAVEN_VENDOR_DIR}`,
           ...(v.snapshot ? [`           NOTE: ${v.version} is a SNAPSHOT: right for development images. For a release, build fixed-version artifacts (node support/scripts/release-maven.mjs) and set <pso.version> to that version`] : [])]),
         ...tlsNotes,
-        ...(orch ? Object.entries(transports).filter(([, t]) => t === "plaintext").map(([n]) => `NOTE       ${orch.name} -> ${n}: plain HTTP on the private compose network, authorized for this upstream only (PSO_UPSTREAM_${n.toUpperCase().replace(/-/g, "_")}_ALLOW_PLAINTEXT). Not encrypted; the caller's bearer token is not forwarded over it. See the header of docker-compose.yml for TLS`) : []),
-        ...(orch && existsSync(join(dir(root, orch), "src", "main.ts")) && /process\.exit\(1\),\s*10_000/.test(readFileSync(join(dir(root, orch), "src", "main.ts"), "utf8")) ? [`WARNING    ${orch.name}: src/main.ts ends the process 10 s after a signal, whatever http.shutdown.graceMs says. Run \`pso migrate\` to see the change and \`pso migrate --apply\` to make it (or replace its .then block with ".then((app) => { shutdownOnSignals(app); })", exported by @pso/http)`] : []),
+        ...(orchs.length ? Object.entries(transports).filter(([, t]) => t === "plaintext").map(([n]) => `NOTE       ${from} -> ${n}: plain HTTP on the private compose network, authorized for this upstream only (PSO_UPSTREAM_${n.toUpperCase().replace(/-/g, "_")}_ALLOW_PLAINTEXT). Not encrypted; the caller's bearer token is not forwarded over it. See the header of docker-compose.yml for TLS`) : []),
+        ...orchs.flatMap((orch) => existsSync(join(dir(root, orch), "src", "main.ts")) && /process\.exit\(1\),\s*10_000/.test(readFileSync(join(dir(root, orch), "src", "main.ts"), "utf8")) ? [`WARNING    ${orch.name}: src/main.ts ends the process 10 s after a signal, whatever http.shutdown.graceMs says. Run \`pso migrate\` to see the change and \`pso migrate --apply\` to make it (or replace its .then block with ".then((app) => { shutdownOnSignals(app); })", exported by @pso/http)`] : []),
         ...mavenNotPortable.map((n) => `WARNING    ${n.service}: the com.pso:*:${n.version} artifacts exist only in the local Maven repository of THIS machine; the image build (and any other checkout or CI runner) cannot resolve them. Run \`pso docker:init --vendor --force\`, or publish them to a Maven repository your builds can reach`),
       ];
       emit(ctx, { dryRun: dry(ctx), files: res, vendored: vendored.map((v) => ({ service: v.service, packages: v.packages, changed: v.changed })), notPortable, vendoredMaven: vendoredMaven.map((v) => ({ service: v.service, version: v.version, snapshot: v.snapshot, artifacts: v.artifacts })), mavenNotPortable }, [...res.map((r) => `${dry(ctx) ? "[dry-run] " : ""}${r.action.padEnd(10)} ${r.path}`), ...notes].join("\n"));

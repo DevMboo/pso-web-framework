@@ -6,6 +6,7 @@ import { createServer, type AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Cloud, LocalStore, MemoryCredentialProvider, rbacManifests, renderRelease, validateDeployment, type DeploymentDecl } from "@pso/deploy";
+import { orchestratorIsolation, type WorkspaceConfig } from "@pso/core";
 import { checkDescriptor } from "../src/deploy-templates.ts";
 import { setCloudFactory, setInput, defaultInput } from "../src/commands-cloud.ts";
 import { pso } from "./helpers.ts";
@@ -159,7 +160,7 @@ test("Kubernetes provider against a real kind cluster: RBAC-limited deployer, si
     // an object PSO did not create, which it must never touch, and one that collides with a service name
     k.kubectl(["-n", ns, "create", "deployment", "legacy", `--image=${images.v1}`]);
     k.kubectl(["-n", ns, "create", "service", "clusterip", "catalog", "--tcp=8081:8081"]);
-    const legacySpec = (): string => { const d = JSON.parse(k.kubectl(["-n", ns, "get", "deployment", "legacy", "--show-managed-fields", "-o", "json"])); return JSON.stringify({ generation: d.metadata.generation, labels: d.metadata.labels, spec: d.spec, managers: d.metadata.managedFields.map((m: any) => m.manager).sort() }); };
+    const legacySpec = (): string => { const d = JSON.parse(k.kubectl(["-n", ns, "get", "deployment", "legacy", "--show-managed-fields", "-o", "json"])); return JSON.stringify({ generation: d.metadata.generation, labels: d.metadata.labels, spec: d.spec, managers: d.metadata.managedFields.filter((m: any) => m.subresource !== "status").map((m: any) => m.manager).sort() }); };
     const legacyBefore = legacySpec();
     const raw = JSON.parse(k.kubectl(["config", "view", "--raw", "--minify", "-o", "json"]));
     const kubeconfigFor = (sa: string): string => {
@@ -284,5 +285,56 @@ test("Kubernetes provider against a real kind cluster: RBAC-limited deployer, si
     if (process.env["PSO_K8S_E2E_TRANSCRIPT"]) writeFileSync(process.env["PSO_K8S_E2E_TRANSCRIPT"], outputs.join("\n"));
     if (reuse) k.try(["delete", "namespace", ns, "--wait=false"]);
     k.stop(); rmSync(project, { recursive: true, force: true });
+  }
+});
+
+test("two orchestrators on a real cluster: the generated descriptors are accepted, and a signed release publishes both and keeps the service private", { skip, timeout: 45 * 60_000 }, async () => {
+  const k = new KindCluster(); const ns = `pso-multi-${k.id}`, base = mkdtempSync(join(tmpdir(), "pso-k8s-multi-")), root = join(base, "shop");
+  const ok = async (cwd: string, ...argv: string[]) => { const r = await pso(cwd, ...argv); assert.equal(r.code, 0, `${argv.join(" ")}\n${r.out}${r.err}`); return r.out; };
+  try {
+    await k.start();
+    const img = buildImages(k.registryHost, mkdtempSync(join(tmpdir(), "pso-k8s-img-"))).v1;
+    k.kubectl(["create", "namespace", ns]);
+    await ok(base, "create", "workspace", "shop"); await ok(root, "create", "orchestrator", "gateway"); await ok(root, "create", "orchestrator", "backoffice"); await ok(root, "create", "service", "catalog");
+
+    // 1. pso deploy:init: the API server itself (strict decoding, admission) accepts every file; nothing is created
+    await ok(root, "deploy:init", "--target", "kubernetes", "--registry", "registry.example.com/shop", "--tag", "1.0.0");
+    for (const f of ["gateway", "backoffice", "catalog", "config.example"]) {
+      const text = readFileSync(join(root, "deploy", "kubernetes", `${f}.yaml`), "utf8").replaceAll("namespace: pso", `namespace: ${ns}`);
+      k.kubectl(["apply", "--dry-run=server", "-f", "-"], text);
+    }
+
+    // 2. pso release:deploy: both orchestrators have a route, the service has none
+    const ws = JSON.parse(readFileSync(join(root, "pso.workspace.json"), "utf8")) as WorkspaceConfig;
+    const service = (name: string, port: number, extra: object) => ({ name, runtime: "node", port, instances: 1, health: { readyPath: "/health/ready", timeoutSeconds: 90 }, shutdownGraceSeconds: 5, ...extra });
+    const d = decl("prod", { services: [
+      ...["gateway", "backoffice"].map((n, i) => service(n, 8080 + i, { route: { path: "/" }, dependsOn: ["catalog"], env: { SERVICE_NAME: n, PSO_UPSTREAM_CATALOG: "catalog:8090", ...orchestratorIsolation(ws, n) } })),
+      service("catalog", 8090, { env: { SERVICE_NAME: "catalog" } }),
+    ] as unknown as DeploymentDecl["services"] });
+    assert.deepEqual(validateDeployment(d).filter((x) => x.level === "error"), []);
+    writeFileSync(join(root, "deploy", "production.deployment.pso.ts"), declFile(d));
+    writeFileSync(join(root, "deploy", "production.images.json"), JSON.stringify({ images: { gateway: img, backoffice: img, catalog: img } }));
+    const cloud = new Cloud({ store: new LocalStore(mkdtempSync(join(tmpdir(), "pso-k8s-adm-"))), creds: new MemoryCredentialProvider() });
+    setInput({ ...defaultInput, interactive: false, confirm: async () => false }); setCloudFactory(() => cloud);
+    await ok(root, "connection:add", "prod", "--provider", "kubernetes", "--context", k.context, "--namespace", ns, "--kubeconfig", k.kubeconfig);
+    await ok(root, "signer:generate", "bot"); await ok(root, "trust:add", "production", "--signer", "bot", "--yes");
+    const signed = join(base, "signed.json");
+    await ok(root, "release:sign", "production", "--signer", "bot", "--sequence", "1", "--out", signed);
+    await ok(root, "release:deploy", "production", "--signed", signed, "--yes");
+    const env = (n: string) => Object.fromEntries((JSON.parse(k.kubectl(["-n", ns, "get", "deployment", n, "-o", "json"])).spec.template.spec.containers[0].env as Array<{ name: string; value?: string }>).map((e) => [e.name, e.value]));
+    assert.equal(env("gateway")["RATE_LIMIT_PREFIX"], undefined); assert.equal(env("backoffice")["RATE_LIMIT_PREFIX"], "pso:rl:backoffice:"); assert.equal(env("backoffice")["PSO_CHANNELS_REDIS_PREFIX"], "pso:channels:backoffice");
+
+    // from a pod: every orchestrator answers anyone and reaches the service; a stranger does not reach the service
+    const get = (from: string[], url: string) => k.try(["-n", ns, "exec", ...from, "--", "node", "-e", `fetch(${JSON.stringify(url)},{signal:AbortSignal.timeout(5000)}).then(r=>r.json()).then(j=>console.log(j.service),()=>console.log("blocked"))`]).stdout.trim();
+    k.kubectl(["-n", ns, "run", "stranger", `--image=${img}`, "--restart=Never"]); k.kubectl(["-n", ns, "wait", "--for=condition=Ready", "pod/stranger", "--timeout=60s"]);
+    for (const [n, port] of [["gateway", 8080], ["backoffice", 8081]] as const) {
+      assert.equal(get(["stranger"], `http://${n}:${port}/`), n);
+      assert.equal(get([`deploy/${n}`], "http://catalog:8090/"), "catalog", `${n} reaches the service`);
+    }
+    assert.equal(get(["stranger"], "http://catalog:8090/"), "blocked", "kind enforces NetworkPolicy: only the orchestrators reach the service");
+  } finally {
+    setCloudFactory(() => new Cloud()); setInput(defaultInput);
+    if (reuse) k.try(["delete", "namespace", ns, "--wait=false"]);
+    k.stop(); rmSync(base, { recursive: true, force: true });
   }
 });

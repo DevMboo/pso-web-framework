@@ -1,9 +1,10 @@
 import { api } from "../api.js";
 import { ModuleGraph } from "../graph.js";
-import { el, icon, Badge, CopyButton, EmptyState, KeyValues, openDrawer, Panel, DataTable } from "../ui.js";
+import { el, icon, Badge, CopyButton, EmptyState, KeyValues, openDrawer, Panel, DataTable, SelectFilter } from "../ui.js";
 import { Page, DOCS, CommandHint, code } from "./common.js";
 
 let selected = null;
+let chosen = "";
 
 function ModuleDetail(m) {
   const list = (a) => (a.length ? el("ul", { class: "plain mono small" }, a.map((x) => el("li", {}, x))) : el("p", { class: "muted" }, "none"));
@@ -24,10 +25,16 @@ function ModuleDetail(m) {
 }
 
 export async function modulesView(ctx) {
-  const d = await api.modules();
+  const all = await api.modules();
+  // module names are unique inside one orchestrator only, so the page shows one orchestrator at a time
+  const names = all.orchestrators ?? [];
+  if (!names.includes(chosen)) { chosen = names[0] ?? ""; selected = null; }
+  const mine = (x) => names.length < 2 || x.orchestrator === chosen;
+  const d = { ...all, modules: all.modules.filter(mine), imports: all.imports.filter(mine), diagnostics: all.diagnostics.filter(mine) };
   if (!d.orchestrator) return Page({ title: "Modules", question: "How are the orchestrator's modules composed?" }, EmptyState({ title: "No orchestrator in this workspace", text: "Modules belong to an orchestrator.", iconName: "boxes", action: CommandHint("pso create orchestrator <name>") }));
   const open = (key) => { const m = d.modules.find((x) => (x.name ?? x.dir) === key || x.dir === key); selected = key; if (m) openDrawer({ title: m.name ?? m.dir, subtitle: `routes/${m.dir}`, body: ModuleDetail(m), actions: CopyButton(() => `${m.name ?? m.dir}: ${m.controllers.length} controllers, ${m.routeCount} routes, ${m.diagnostics.length} diagnostics`, "Copy") }); };
   return Page({ title: "Modules", question: "How are modules composed, and is any declaration broken?", docs: { path: DOCS.modules } },
+    names.length > 1 ? el("div", { class: "toolbar" }, SelectFilter({ label: "Orchestrator", value: chosen, options: names.map((n) => [n, n]), onchange: (v) => { chosen = v; selected = null; ctx.rerender(); } })) : null,
     d.diagnostics.length ? el("p", { class: "callout bad" }, icon("circle-x"), `${d.diagnostics.length} workspace-level diagnostic(s): ${d.diagnostics.map((x) => x.code).join(", ")}. See Diagnostics.`) : null,
     d.modules.length === 0 ? EmptyState({ title: "No modules yet", text: "Generate a module and its routes registry.", iconName: "boxes", action: CommandHint("pso make:module <name> --service <orchestrator>") }) : el("div", { class: "stack" },
       Panel({ title: "Module imports", iconName: "network", help: "Only MODULE.pso.ts imports are drawn here. Runtime calls between services are shown in the service topology, not in this graph." },

@@ -1,9 +1,10 @@
+import { orchestratorDir, pickOrchestrator, selectOrchestrators } from "./orchestrators.ts";
 import { TOOLCHAINS, probeTool } from "./runtimes/toolchain.ts";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
   derivePrefix, normalizePrefix, servicePrefix, discover, validateProject, buildManifest, serializeManifest, hasErrors, formatDiagnostic, findWorkspaceRoot, loadWorkspace,
-  WORKSPACE_FILE, WORKSPACE_DIRS, projectPath, topoOrder, NAME_PATTERNS, type Diagnostic, type Runtime, type ServiceDecl, type WorkspaceConfig,
+  WORKSPACE_FILE, WORKSPACE_DIRS, orchestratorsOf, projectPath, topoOrder, NAME_PATTERNS, type Diagnostic, type Runtime, type ServiceDecl, type WorkspaceConfig,
   BACKEND_RUNTIMES, DEFAULT_BACKEND_RUNTIME, RUNTIMES, isBackendRuntime, isExperimentalRuntime,
 } from "@pso/core";
 import { integrationOf, isNativeRuntime } from "./runtimes/integrations.ts";
@@ -144,7 +145,6 @@ async function createProjectIn(ctx: Ctx, role: "orchestrator" | "service"): Prom
   const { root, config } = requireWorkspace(ctx);
   const name = kebabName(ctx.positionals[1], role);
   if (config.services.some((s) => s.name === name)) throw new CliError(`A project named "${name}" already exists in this workspace`);
-  if (role === "orchestrator" && config.services.some((s) => s.role === "orchestrator")) throw new CliError("This workspace already has an orchestrator", "A workspace has exactly one public entry point");
   // the backend runtime: optional, Spring Boot by default; an unknown one is refused before anything is written
   const runtime = (str(ctx.flags["runtime"]) ?? (role === "orchestrator" ? "node" : DEFAULT_BACKEND_RUNTIME)) as Runtime;
   if (role === "orchestrator" && runtime !== "node") throw new CliError("The orchestrator runtime is node");
@@ -254,12 +254,12 @@ async function createProjectIn(ctx: Ctx, role: "orchestrator" | "service"): Prom
     ctx.print(`registered "${name}" in ${WORKSPACE_FILE} (port ${port})`);
     if (binding) ctx.print(`reference CRUD: module "${PRODUCT.plural}" bound to service "${binding.service}" (${binding.source})`);
     // a CRUD service adopts the orchestrator's reference module that is still waiting for its service
-    const orch = config.services.find((s) => s.role === "orchestrator");
-    if (role === "service" && template === "crud" && orch) {
-      for (const m of unboundModules(join(root, ...orch.path.split("/")), config).filter((x) => x.resource === PRODUCT.name)) {
+    if (role === "orchestrator" && orchestratorsOf(config).length > 1) ctx.print(`"${name}" is an additional public entry point (${orchestratorsOf(config).map((s) => s.name).join(", ")}): commands that write in one orchestrator take --orchestrator=<name>, and each one has its own API host in pso.infra.json environments`);
+    for (const orch of role === "service" && template === "crud" ? orchestratorsOf(config) : []) {
+      for (const m of unboundModules(orchestratorDir(root, orch), config).filter((x) => x.resource === PRODUCT.name)) {
         const fromPrefix = derivePrefix(m.service), toPrefix = prefix === "/" ? "" : prefix;
         const changed = bindModule(m, name, { from: fromPrefix === "/" ? "" : fromPrefix, to: toPrefix });
-        if (changed.length) ctx.print(`reference CRUD: orchestrator module "${m.module}" was waiting for "${m.service}"; now bound to "${name}" (${changed.length} file(s) updated)`);
+        if (changed.length) ctx.print(`reference CRUD: orchestrator module "${m.module}"${orchestratorsOf(config).length > 1 ? ` of ${orch.name}` : ""} was waiting for "${m.service}"; now bound to "${name}" (${changed.length} file(s) updated)`);
       }
     }
     if (native) for (const line of prepareNativeService(ctx, join(root, ...projectDir.split("/")), runtime as Parameters<typeof integrationOf>[0])) ctx.print(line);
@@ -404,9 +404,16 @@ export function validateAll(ctx: Ctx): { diagnostics: Diagnostic[]; manifests: A
   return { diagnostics, manifests };
 }
 
+/** The lines `pso routes:list` prints for one orchestrator. */
+const routeLines = (rows: ReturnType<typeof routeRows>, a: ReturnType<typeof analyzeOrchestrator>): string[] => [
+    ...rows.map((r) => `${r.method.padEnd(7)} ${r.path.padEnd(24)} ${r.module}.${r.action.padEnd(14)} ${r.service || r.services.length ? `-> ${[...new Set([...(r.service ? [r.service] : []), ...r.services])].join(",").padEnd(14)}` : "".padEnd(17)} ${r.access}${a.ok ? "" : "  [NOT ACTIVE]"}`),
+    ...(rows.length ? [] : ["(no routes declared)"]),
+    ...a.diagnostics.map(formatDiagnostic),
+];
+
 export const COMMANDS: Record<string, Command> = {
   "create": {
-    usage: "pso create workspace <name> [--layout standard|flat] | orchestrator <name> [--crud-service <service>] | service <name> [--runtime spring-boot|dotnet|laravel|fastapi|django|rust] [--experimental] [--package com.example.name] [--db postgres|none] [--toolchain auto|native|docker] [--no-lock] | fei <name> [--framework react|angular|vue] | mei <name> [--framework react|angular|vue] [--host <fei>] [--register [--public | --scopes a,b]] [--install]  [--template crud|empty] [--structure legacy] [--port <1024-65535>] [--prefix /path] [--dry-run] [--force] [--json]",
+    usage: "pso create workspace <name> [--layout standard|flat] | orchestrator <name> [--crud-service <service>] | service <name> [--runtime spring-boot|dotnet|laravel|fastapi|django|rust] [--experimental] [--package com.example.name] [--db postgres|none] [--toolchain auto|native|docker] [--no-lock] | fei <name> [--orchestrator <name>] [--framework react|angular|vue] | mei <name> [--framework react|angular|vue] [--host <fei>] [--register [--public | --scopes a,b]] [--install]  [--template crud|empty] [--structure legacy] [--port <1024-65535>] [--prefix /path] [--dry-run] [--force] [--json]",
     summary: "Create a workspace, an orchestrator, a backend service (Spring Boot by default; ASP.NET Core, Laravel, FastAPI or Django with --runtime), or a frontend project (React by default; Angular or Vue with --framework): the application shell (fei) or a microfrontend (mei)",
     run(ctx) {
       const what = ctx.positionals[0];
@@ -460,22 +467,27 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
   "routes:list": {
-    usage: "pso routes:list [--json] [--out <file>]",
+    usage: "pso routes:list [--orchestrator <name>] [--json] [--out <file>]",
     summary: "List the routes declared in ROUTES.pso.ts files with their effective policy; fails when the registry is invalid",
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
-      const orch = config.services.find((s) => s.role === "orchestrator");
-      if (!orch) throw new CliError("No orchestrator in this workspace");
+      const outFile = typeof ctx.flags["out"] === "string" ? (ctx.flags["out"] as string) : undefined;
+      const named = str(ctx.flags["orchestrator"]);
+      // the published route metadata belongs to one release, so --out is about one orchestrator; the listing covers all of them
+      const chosen = outFile ? [pickOrchestrator(config, named)] : selectOrchestrators(config, named);
+      if (chosen.length > 1) {
+        const each = chosen.map((o) => { const analysis = analyzeOrchestrator(orchestratorDir(root, o)); return { o, a: analysis, rows: routeRows(orchestratorDir(root, o), analysis) }; });
+        const ok = each.every((x) => x.a.ok);
+        emit(ctx, { ok, routes: each.flatMap((x) => x.rows.map((r) => ({ orchestrator: x.o.name, ...r, active: x.a.ok }))), diagnostics: each.flatMap((x) => x.a.diagnostics.map((d) => ({ ...d, ...(d.file ? { file: `${x.o.path}/${d.file}` } : {}) }))) },
+          each.map((x) => [`${x.o.name} (:${x.o.port})`, ...routeLines(x.rows, x.a)].join("\n")).join("\n\n"));
+        return ok ? 0 : 1;
+      }
+      const orch = chosen[0]!;
       const a = analyzeOrchestrator(join(root, orch.path));
       const rows = routeRows(join(root, orch.path), a);
-      const outFile = typeof ctx.flags["out"] === "string" ? (ctx.flags["out"] as string) : undefined;
       // route metadata published WITH a release: package this file in the orchestrator's artifact (pso-release.json) and the deployed release can be explored without the source tree
       if (outFile && a.ok) writeFileSync(outFile, JSON.stringify({ schema: 1, kind: "pso-orchestrator-routes", generatedAt: new Date().toISOString(), service: orch.name, routes: rows }, null, 2));
-      emit(ctx, { ok: a.ok, ...(outFile && a.ok ? { wrote: outFile } : {}), routes: rows.map((r) => ({ ...r, active: a.ok })), diagnostics: a.diagnostics }, [
-        ...rows.map((r) => `${r.method.padEnd(7)} ${r.path.padEnd(24)} ${r.module}.${r.action.padEnd(14)} ${r.service || r.services.length ? `-> ${[...new Set([...(r.service ? [r.service] : []), ...r.services])].join(",").padEnd(14)}` : "".padEnd(17)} ${r.access}${a.ok ? "" : "  [NOT ACTIVE]"}`),
-        ...(rows.length ? [] : ["(no routes declared)"]),
-        ...a.diagnostics.map(formatDiagnostic),
-      ].join("\n"));
+      emit(ctx, { ok: a.ok, ...(outFile && a.ok ? { wrote: outFile } : {}), routes: rows.map((r) => ({ orchestrator: orch.name, ...r, active: a.ok })), diagnostics: a.diagnostics }, routeLines(rows, a).join("\n"));
       return a.ok ? 0 : 1;
     },
   },
@@ -533,8 +545,12 @@ export { pascal };
 /** Cross-project checks: contracts must name a declared service and match their mirror inside that service. */
 function crossValidate(root: string, config: WorkspaceConfig): Diagnostic[] {
   const out: Diagnostic[] = [];
-  const orch = config.services.find((s) => s.role === "orchestrator");
-  if (!orch) return out;
+  for (const orch of orchestratorsOf(config)) out.push(...crossValidateOrchestrator(root, config, orch));
+  return out;
+}
+
+function crossValidateOrchestrator(root: string, config: WorkspaceConfig, orch: ServiceDecl): Diagnostic[] {
+  const out: Diagnostic[] = [];
   const orchDir = join(root, ...orch.path.split("/"));
   if (!existsSync(orchDir)) return out;
   const d = discover(orchDir, "node");

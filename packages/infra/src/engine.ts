@@ -85,7 +85,7 @@ export function buildResources(m: InfraModel, t: Topology): Resource[] {
   };
   cert("edge", ["edge", "localhost", ...t.publicHosts], `edge gateway: ${t.publicHosts.join(", ")}`, ["edge"]);
   for (const s of t.services) cert(s.name, [s.name, "localhost"], s.role === "orchestrator" ? `${s.name}: inbound TLS from the edge` : `${s.name}: TLS${s.mtls ? " (mutual: clients must present a certificate)" : ""}`, [s.name], s.mtls);
-  if (t.orchestrator && t.services.some((s) => s.mtls)) cert(`${t.orchestrator.name}-client`, [t.orchestrator.name], `${t.orchestrator.name}: client identity for mutual TLS to ${t.services.filter((s) => s.mtls).map((s) => s.name).join(", ")}`, [t.orchestrator.name], true);
+  if (t.services.some((s) => s.mtls)) for (const o of t.orchestrators) cert(`${o.name}-client`, [o.name], `${o.name}: client identity for mutual TLS to ${t.services.filter((s) => s.mtls).map((s) => s.name).join(", ")}`, [o.name], true);
   // a service that calls a mutual-TLS service directly presents its own client identity (never the orchestrator's)
   for (const s of t.services) { const m = s.calls.filter((n) => t.services.find((x) => x.name === n)?.mtls); if (s.role !== "orchestrator" && m.length) cert(`${s.name}-client`, [s.name], `${s.name}: client identity for mutual TLS to ${m.join(", ")}`, [s.name], true); }
   if (managedIdentity(t)) cert("idp", ["idp", "localhost", "127.0.0.1", t.identity!.host], t.identity!.provider === "keycloak" ? `identity provider (${t.identity!.host})` : `key server of the pso-dev identity (${t.identity!.host})`, ["idp"]);

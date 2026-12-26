@@ -1,3 +1,4 @@
+import { pickOrchestrator } from "./orchestrators.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { CliError } from "./fsx.ts";
@@ -38,8 +39,8 @@ export const INTEGRATION_COMMANDS: Record<string, Command> = {
       else {
         const { root, config } = requireWorkspace(ctx);
         const name = str(ctx.flags["service"]);
-        const orch = config.services.find((s) => s.runtime === "node" && s.role === "orchestrator" && (!name || s.name === name));
-        if (!orch) throw new CliError("No orchestrator found", "Pass --from <path to the orchestrator> or --service <name>");
+        if (!name && config.services.filter((s) => s.role === "orchestrator").length > 1) throw new CliError("This workspace has several orchestrators", "Say whose channels: --service <orchestrator>");
+        const orch = pickOrchestrator(config, name);
         from = join(root, ...orch.path.split("/"));
       }
       if (!isOrchestratorDir(from)) throw new CliError(`${from} is not a PSO orchestrator (no src/modules, src/.app or src/routes)`);

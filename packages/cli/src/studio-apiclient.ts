@@ -1,7 +1,8 @@
+import { orchestratorsOf } from "@pso/core";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { loadWorkspace } from "@pso/core";
+import { loadWorkspace, type ServiceDecl } from "@pso/core";
 import { INFRA_FILE, mintLocalDevToken, ensureWorkDir, workPath, atomicWrite, developmentUserToken, environmentCa, localResolution, mintDevToken, netRequest, NetError, plan, protectFile, redact, redactKnown, rememberSecret, type Topology } from "@pso/infra";
 import { INFRA_HOOKS, hasInfraContract } from "./commands-infra.ts";
 import { analyzeOrchestrator, orchestratorScopes, routeRows } from "./http-static.ts";
@@ -19,7 +20,7 @@ import { analyzeOrchestrator, orchestratorScopes, routeRows } from "./http-stati
  */
 export interface ReferenceCollection { name: string; description?: string; file: string; variables: Array<[string, string]>; requests: Array<{ name: string; method: string; path: string; target?: string; note?: string; query?: Array<[string, string]>; headers?: Array<[string, string]>; body?: { kind: string; text?: string }; auth?: { kind: string; user?: string } }> }
 export interface ClientTarget { id: string; label: string; origin: string; kind: "edge" | "service" | "process"; note?: string; refused?: string }
-export interface Endpoint { method: string; path: string; access: string; scopes: string[]; module: string; source: string; service?: string }
+export interface Endpoint { method: string; path: string; access: string; scopes: string[]; module: string; source: string; service?: string; /** the orchestrator that declares the route */ orchestrator?: string }
 export interface SendBody {
   env?: string; target: string; method: string; path: string; query?: Array<[string, string]>; headers?: Array<[string, string]>;
   body?: { kind: "none" } | { kind: "json"; text: string } | { kind: "raw"; text: string; contentType?: string } | { kind: "form"; fields: Array<[string, string]> } | { kind: "multipart"; fields: Array<[string, string]>; files: Array<{ field: string; filename: string; contentType?: string; base64: string }> };
@@ -55,7 +56,8 @@ export class ApiClient {
     const out: ClientTarget[] = [];
     const t = this.topology(env);
     if (t) {
-      if (t.orchestrator) out.push({ id: "edge:api", label: `API through the edge (${t.api.origin})`, origin: t.api.origin, kind: "edge" });
+      // the primary orchestrator keeps the id saved requests already use
+      for (const o of t.orchestrators) out.push({ id: o.name === t.orchestrator?.name ? "edge:api" : `edge:api:${o.name}`, label: `API${t.orchestrators.length > 1 ? ` of ${o.name}` : ""} through the edge (${o.api!.origin})`, origin: o.api!.origin, kind: "edge" });
       for (const f of t.frontends) out.push({ id: `edge:${f.name}`, label: `${f.name} origin (${f.origin}, same-origin API path ${f.info.orchestratorBasePath})`, origin: f.origin, kind: "edge" });
       if (t.kind === "development" && t.decl.publishServices === true) for (const s of t.services) out.push({ id: `service:${s.name}`, label: `${s.name} directly (container, https://127.0.0.1:${s.port})`, origin: `https://127.0.0.1:${s.port}`, kind: "service", ...(s.mtls ? { refused: `${s.name} requires a client certificate (mutual TLS): call it through the orchestrator` } : {}) });
     }
@@ -68,10 +70,10 @@ export class ApiClient {
     const { config } = loadWorkspace(this.root);
     if (!config) return [];
     const out: Endpoint[] = [];
-    const orch = config.services.find((s) => s.role === "orchestrator");
-    if (orch) {
+    const orchs = orchestratorsOf(config);
+    for (const orch of orchs) {
       const dir = join(this.root, ...orch.path.split("/"));
-      try { for (const r of routeRows(dir, analyzeOrchestrator(dir))) out.push({ method: r.method, path: r.path, access: r.access, scopes: r.scopes ?? [], module: `${r.module}.${r.action}`, source: "orchestrator", ...(r.service ? { service: r.service } : {}) }); } catch { /* reported by pso validate */ }
+      try { for (const r of routeRows(dir, analyzeOrchestrator(dir))) out.push({ method: r.method, path: r.path, access: r.access, scopes: r.scopes ?? [], module: `${orchs.length > 1 ? `${orch.name}: ` : ""}${r.module}.${r.action}`, source: "orchestrator", orchestrator: orch.name, ...(r.service ? { service: r.service } : {}) }); } catch { /* reported by pso validate */ }
     }
     for (const s of config.services.filter((x) => x.runtime === "spring-boot")) {
       const cdir = join(this.root, ...s.path.split("/"), "src", "main", "resources", "contracts");
@@ -183,8 +185,12 @@ export class ApiClient {
    */
   referenceCollections(): ReferenceCollection[] {
     const { config } = loadWorkspace(this.root);
-    const orch = config?.services.find((s) => s.role === "orchestrator");
-    if (!orch) return [];
+    return config ? orchestratorsOf(config).flatMap((orch, i) => this.collectionsOf(orch).map((c) => ({
+      // a generated collection says "the API" (edge:api): for an additional orchestrator that is its own API
+      ...c, requests: i === 0 ? c.requests : c.requests.map((r) => (r.target === "edge:api" ? { ...r, target: `edge:api:${orch.name}` } : r)),
+    }))) : [];
+  }
+  private collectionsOf(orch: ServiceDecl): ReferenceCollection[] {
     const dir = join(this.root, ...orch.path.split("/"), "docs", "api");
     if (!existsSync(dir)) return [];
     const out: ReferenceCollection[] = [];

@@ -9,7 +9,7 @@ related: [concepts/structure/typescript-orchestrator, backends/spring/java-micro
 > [!STATUS]
 > **Implemented and verified.** New projects are generated in these structures by `pso create orchestrator` and `pso create service`, compile, pass their generated tests, and serve the reference CRUD end to end (orchestrator -> microservice -> PostgreSQL). 0.1 projects keep working in their own structure.
 
-A PSO workspace has one **orchestrator** (TypeScript, the single public entry point) and any number of **microservices** (Spring Boot, each owning its data). Each technology follows the practices of its own ecosystem, so the two are structured differently on purpose; what they share is the PSO identity: declared routes, deny-by-default security, RFC 9457 errors, service discovery, generated infrastructure.
+A PSO workspace has an **orchestrator** (TypeScript, the public entry point; [several](/orchestrator/architecture) are possible) and any number of **microservices** (Spring Boot, each owning its data). Each technology follows the practices of its own ecosystem, so the two are structured differently on purpose; what they share is the PSO identity: declared routes, deny-by-default security, RFC 9457 errors, service discovery, generated infrastructure.
 
 > [!IMPORTANT]
 > The structures on this page are **mandatory for every new PSO application**, not suggestions: `pso create` generates them, every

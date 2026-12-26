@@ -35,6 +35,8 @@ test("deploy:init + deploy:validate: four targets, hardened defaults, and every 
 
   // generated content: hardened, secrets only referenced, orchestrator is the single public entry
   const k8s = readFileSync(join(base, "deploy", "kubernetes", "orders.yaml"), "utf8");
+  assert.match(k8s, /^      labels:\n        app\.kubernetes\.io\/name: orders\n        app\.kubernetes\.io\/part-of: pso$/m, "the pod labels are under `labels:` (the API server refuses them anywhere else)");
+  assert.match(k8s, /name: PSO_JWT_ALGORITHMS, valueFrom/, "every setting of the ConfigMap reaches the container");
   for (const s of ["runAsNonRoot: true", "readOnlyRootFilesystem: true", "allowPrivilegeEscalation: false", "drop: [ALL]", "RuntimeDefault", "automountServiceAccountToken: false", "image: registry.example.com/pso/orders:1.2.3", "kind: NetworkPolicy", "/actuator/health"]) assert.ok(k8s.includes(s), `kubernetes: ${s}`);
   assert.match(readFileSync(join(base, "deploy", "kubernetes", "namespace.yaml"), "utf8"), /pod-security\.kubernetes\.io\/enforce: restricted/);
   const gw = readFileSync(join(base, "deploy", "kubernetes", "gateway.yaml"), "utf8");
@@ -52,6 +54,7 @@ test("deploy:init + deploy:validate: four targets, hardened defaults, and every 
   const undo = (p: string, original: string) => writeFileSync(p, original);
   const cases: Array<[string, string, (s: string) => string, string]> = [
     ["kubernetes/orders.yaml", "image-tag", (s) => s.replace("orders:1.2.3", "orders:latest"), "image-tag"],
+    ["kubernetes/orders.yaml", "pod-labels", (s) => s.replace(/^ {8}(app\.kubernetes\.io\/.*)$/gm, "      $1"), "pod-labels"], // what deploy:init wrote before 0.3.2
     ["kubernetes/orders.yaml", "read-only-rootfs", (s) => s.replace("readOnlyRootFilesystem: true", "readOnlyRootFilesystem: false"), "read-only-rootfs"],
     ["kubernetes/orders.yaml", "run-as-non-root", (s) => s.replace("runAsNonRoot: true", "runAsNonRoot: false"), "run-as-non-root"],
     ["kubernetes/orders.yaml", "host-access", (s) => s.replace("      containers:", "      hostNetwork: true\n      containers:"), "host-access"],

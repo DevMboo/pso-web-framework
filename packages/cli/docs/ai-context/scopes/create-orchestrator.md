@@ -8,7 +8,7 @@ requires: [orchestrator]
 keywords: [ai, task, orchestrator]
 ---
 1. Work in the workspace root (the folder with `pso.workspace.json`). If there is none: `pso create workspace <name>` then `cd <name>`.
-2. `pso create orchestrator <name>` (kebab-case). A workspace has exactly one orchestrator; if one exists, stop and tell the user. It creates the official modular structure with the reference `products` module, bound to the service that serves `/products` (`--crud-service <svc>` when several do; `--template empty` for no example; `--structure legacy` only if the user asks for the 0.1 layout).
+2. `pso create orchestrator <name>` (kebab-case). A workspace may have several orchestrators; if one exists, create another only when the user asks for a separate public API (more capacity is replicas, a new resource is a module). With several, name the target: `--orchestrator <name>` (`make:crud`: `--orchestrator=<name>`). It creates the official modular structure with the reference `products` module, bound to the service that serves `/products` (`--crud-service <svc>` when several do; `--template empty` for no example; `--structure legacy` only if the user asks for the 0.1 layout).
 3. In the new folder: `npm install`.
 4. `pso validate` must print `OK`.
 5. Guarded routes need no configuration for local development: `pso dev` gives the orchestrator a development identity in a workspace without `pso.infra.json`, and `pso dev:token` signs a test token. Do not create keys or a `.env` with `PSO_JWT_*` for that. For a real identity provider, follow the configure-jwt scope (ask the user for the issuer and audience; never invent values).

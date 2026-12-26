@@ -67,6 +67,18 @@ test("real nginx: the host keeps its routes, the engine attaches the shell, micr
   assert.equal(probe("/srv/ok/site/commerce"), "null", "a path of traversable directories is fine (and a directory that does not exist yet is judged by its ancestors)");
   assert.match(probe("/home/u/priv/sites/commerce"), /is mode 750 and is not traversable by other users/);
 
+  // and the PLAN says so (it was computed and then lost). A root the administrator chose may be opened to the web server's group instead
+  const plan = (home: string, staticRoot?: string): string[] => {
+    const r = docker("exec", name, "node", "/fixture/plan-readable.mjs", home, ...(staticRoot ? [staticRoot] : [])); assert.equal(r.status, 0, r.stdout + r.stderr);
+    return (JSON.parse(r.stdout.trim().split("\n").at(-1)!) as string[]).filter((b) => b.includes("traversable"));
+  };
+  const refused = plan("/home/u/priv"); assert.equal(refused.length, 1, "a site below a private directory is refused");
+  assert.match(refused[0]!, /^nginx: \/home\/u is mode 750 .*pso environment:policy testing --set staticRoot=/);
+  assert.deepEqual(plan("/home/u/priv", "/srv/ok"), [], "a readable staticRoot solves it");
+  docker("exec", name, "sh", "-c", "mkdir -p /srv/group /srv/closed && chmod 750 /srv/group && chmod 700 /srv/closed");
+  assert.deepEqual(plan("/home/u/priv", "/srv/group"), [], "a staticRoot open to its group is the administrator's decision");
+  assert.match(plan("/home/u/priv", "/srv/closed").join(), /\/srv\/closed is mode 700/);
+
   host("g1");
   assert.match(docker("exec", name, "cat", "/etc/nginx/pso.d/pso-shop-gateway.conf").stdout, /include \/etc\/nginx\/pso\.d\/attach\/shop-gateway\/\*\.conf;/);
   const root = await get(port, "/customers"); assert.equal(root.headers["x-upstream"], "orchestrator", "the host serves its routes before anything is attached");

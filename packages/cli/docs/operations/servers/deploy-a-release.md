@@ -49,6 +49,21 @@ service: { name: "catalog", runtime: "java", build: [["mvn", "-B", "-DskipTests"
 
 The orchestrator's declaration sets `env: { CATALOG_URL: "http://127.0.0.1:21001" }`. Deploying a new catalog changes nothing in the orchestrator, and the orchestrator is neither rebuilt nor restarted. `pso release:service production restart catalog --yes` restarts one service; PSO signals only processes it started and can prove it started.
 
+## Several orchestrators on one server
+
+Publish each orchestrator as its own deployment, with its own domain, and the services they share as deployments of their own. Each one is then updated and rolled back without restarting the others.
+
+```text evidence="illustrative"
+deploy/catalog.deployment.pso.ts      name: "catalog"      internalPort: 8101
+deploy/gateway.deployment.pso.ts      name: "gateway"      domains: ["api.example.com"]
+deploy/backoffice.deployment.pso.ts   name: "backoffice"   domains: ["backoffice.example.com"]
+```
+
+- All of them name the same `environment` (the server's), so a command takes the deployment's **name**: `pso release:deploy backoffice --yes`. With the environment's name PSO stops and lists them.
+- Each orchestrator reaches a service at its fixed port: `PSO_UPSTREAM_CATALOG=127.0.0.1:8101`.
+- PSO does not read `pso.workspace.json` here. When the orchestrators share a Redis, set `PSO_CHANNELS_REDIS_PREFIX` and `RATE_LIMIT_PREFIX` in `env` for the additional ones ([several orchestrators](/orchestrator/architecture)).
+- Two deployments with the same domain and port are refused in the plan, and so are two without a domain on one port. Two services with the same route in one deployment are refused by `pipeline:validate`.
+
 ## Choosing a strategy
 
 | Strategy | Use when | Honest limits |

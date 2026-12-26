@@ -1,8 +1,91 @@
 # Changelog
 
-## Unreleased — One visual identity
+## 0.3.2 — Level 0: create a workspace and start developing
+
+First release since `0.3.0-rc.1`; it also contains everything listed under 0.3.1, which was not released on its own. The npm packages
+are `0.3.2` and PSO Java is `0.3.2`, because its libraries changed since `0.3.0-rc.1`. The native development kits keep the number
+`0.3.0` with rebuilt packages: a service created by `0.3.0-rc.1` resolves its lock file again
+([migration](https://devmboo.github.io/pso-web-docs/reference/migration.html)).
+
+### Added
+- A workspace may declare any number of orchestrators: `pso create orchestrator <name>` no longer refuses a second one. The first one
+  in `pso.workspace.json` is the primary and keeps every name it had, so a workspace with one orchestrator does not change.
+- Reading commands cover all of them (`validate`, `routes:list`, `security:check`, `security:policy`, `types`, `graph`, Studio).
+  Commands that write in one never guess: `make:resource`, `crud:bind`, `create fei`, `frontend:contracts`, `types`, `routes:list`
+  and `routes:inspect` take `--orchestrator <name>`, and `make:crud` takes `--orchestrator=<name>`.
+- The edge gives each orchestrator its own API host (`services.<name>.host` in `pso.infra.json`, default: its name) and sends each
+  shell to the orchestrator its `FEI.pso.ts` names. Each one has its own client certificate for services with mutual TLS.
+- Each additional orchestrator gets its own `PSO_CHANNELS_REDIS_PREFIX` and `RATE_LIMIT_PREFIX`, so two orchestrators on one Redis do
+  not receive each other's Channels events or share rate-limit counters. A value the application sets wins.
+- `--json` output of `routes:list`, `routes:inspect`, `security:policy` and `frontend:contracts` names the orchestrator. With several,
+  `frontend:contracts` and `types` return `{ "orchestrators": [...] }`.
+- `docker:up`, `infra:plan` and Studio show the API address of every orchestrator (`apis` in `--json`; `api` is still the primary).
+  The API Client of Studio sends a request to the orchestrator that declares the route.
+- **Development identity in `pso dev` (level 0).** In a workspace without `pso.infra.json`, protected routes work with nothing
+  prepared by hand: no key, no certificate, no identity provider, no Docker, no `.env`. The first `pso dev` creates an ES256 signing
+  key in `.infra/identity/dev/` (never committed), the session serves its public keys on `127.0.0.1`, and every service starts with
+  `PSO_JWT_ISSUER`, `PSO_JWT_AUDIENCE`, `PSO_JWT_JWKS_URI` and `PSO_JWT_ALGORITHMS`. Security is not switched off: the services verify
+  signature, issuer, audience, expiry and scopes as in production. Before 0.3.2 the default orchestrator (reference CRUD, `jwt` guard)
+  stopped at start-up with `PSO_SEC_MISSING` until keys and a `.env` were written by hand.
+- `pso dev:token [--scopes a,b] [--sub <name>] [--ttl <seconds>] [--json]`: signs a development token with that key. By default it
+  carries every scope the orchestrator's routes require, for the subject `dev`, valid one hour. The Studio API Client signs as the
+  same `dev` user.
+- **Development database for Spring services (level 0).** A Spring service with PostgreSQL (the default CRUD, `--db postgres`) that
+  receives no `DB_URL` runs under `pso dev` on a real embedded PostgreSQL: no Docker, no installed server. It is the native
+  PostgreSQL the service's tests already use, declared in a Maven profile, `pso-dev-db`, with `src/dev/java/.../DevDatabaseConfig.java`;
+  `pso dev` activates the profile and the Spring profile of the same name. The data lives in `.infra/work/db/<service>/` and
+  survives restarts. Before 0.3.2 the default service stopped at start-up with `Connection to localhost:5432 refused`.
+- `pso database:enable postgresql` adds the same to an existing service (and to one created before 0.3.2); a second run changes
+  nothing.
+
+### Rules
+- A service that configures its own key source (`PSO_JWT_JWKS_URI` or `PSO_JWT_PUBLIC_KEY_FILE`) keeps it: the development identity
+  is applied as one group or not at all. A service started with `PSO_ENV=production` or `staging` never receives it.
+- A workspace with `pso.infra.json` uses the identity provider declared there; `pso dev:token` is refused and points to
+  `pso infra:token`.
+- A damaged development key is reported, never replaced silently (tokens already handed out would stop working).
+- The development database is never part of `mvn package` or the container image: the profile adds it to `spring-boot:run` only, and
+  `DevDatabaseConfig` refuses to start with a `prod`, `production` or `staging` Spring profile. `pso dev` does not use it when the
+  service receives a `DB_URL`, runs with `PSO_ENV=production` or `staging`, or in a workspace with `pso.infra.json`.
+- `pso dev` stops the development database with its service. On Windows a service is ended by force, so its own shutdown never runs:
+  `pso dev` stops the PostgreSQL server that runs on exactly that data folder, and at the next start one left by a session that crashed.
 
 ### Changed
+- `pso security:check`: `SEC005` (a `jwt` guard without issuer, audience or key source) is `info` in development when the workspace
+  has no `pso.infra.json`, because `pso dev` provides the development identity; it stays `high` for production, staging and a declared
+  infrastructure.
+
+### Fixed
+- PSO Channels accepts only the origins of the shells that talk to that orchestrator.
+- `pso deploy:init --target kubernetes` wrote the pod labels beside `labels:` instead of under it, so the API server refused every
+  Deployment. `deploy:validate` now reports such files (`pod-labels`); `deploy:init --force` writes them again. `PSO_JWT_ALGORITHMS`
+  of the generated ConfigMap now reaches the containers.
+- Deployment over SSH: a domain and port that another PSO application of the server already serves is now refused in the plan. nginx only
+  warned, so one application could silently take the address of the other. Two applications without a domain on one port are refused too,
+  and `pipeline:validate` refuses two services with the same route in one deployment. Servers get the check when their agent is upgraded
+  (`pso agent:upgrade`).
+- Static frontends over SSH: the plan again refuses a site directory that nginx cannot read (`403` for every file). The check ran, but
+  its result was lost. A `staticRoot` open only to its group is accepted. This also needs `pso agent:upgrade`.
+- `pso security:check` decided whether a private key is ignored by Git from the root `.gitignore` only, without negation, so every key
+  of the `.infra/` allow-list (CA, certificates, identity, the development key) was reported as `SEC001` (critical). It now asks Git
+  (`git check-ignore`) in a repository and otherwise evaluates every `.gitignore` the way Git does (nested files, anchors, `**`,
+  negation, ignored folders).
+
+### Documentation
+- Quick start: the four-command path. Running the environment: no keys or `.env` to write; the first authenticated request uses
+  `pso dev:token`. Fixed the log path (`.infra\work\logs`), the route of the example (`/products`) and the description of a
+  missing configuration (the process refuses to start; it does not deny every request).
+
+### Added: Rust services (experimental)
+- `pso create service <name> --runtime rust --experimental` creates a Cargo project on Tokio with PSO's own crates: deny-by-default
+  JWT security, RFC 9457 problems, mutual TLS, PostgreSQL with migrations, health, metrics, JSON logs, the reference Product CRUD and
+  `pso test` (with `--coverage` and `--watch`). Without `--experimental` the command stops before it writes anything.
+- PSO Dispatch on Redis Streams, RabbitMQ and Kafka with signed publishers and the transactional outbox, notifications for PSO
+  Channels, calls to other services (service tokens, token exchange, retries, circuit breaker), a token revocation list and RFC 7662
+  introspection, and spans exported over OTLP.
+- The crates ship as source with the CLI and are not on crates.io. A deployment to a server with `pso deploy` has not been validated.
+
+### Changed: one visual identity
 - PSO Studio uses the accent of the documentation, the colors of the PSO logo (pink `#e66fb0`, periwinkle `#7d90ff`), in both
   themes; it used a cyan accent of its own. Neutrals and status colors were already shared.
 - The default theme of a generated FEI (`shell.css` of `@pso/frontend-react` and `@pso/frontend-client`) uses the same palette
@@ -271,57 +354,6 @@
 ### Fixed
 - A FEI on a dark system painted its first frame, and its start-up error page, in the light theme: until the runtime sets
   `data-theme`, the system preference now applies.
-
-## 0.3.2 — Level 0: create a workspace and start developing
-
-The npm packages are `0.3.2`. PSO Java (`0.3.0-rc.1`) and the native development kits (`0.3.0`) are unchanged: the Spring security
-starter already accepts a key set on loopback in development.
-
-### Added
-- **Development identity in `pso dev` (level 0).** In a workspace without `pso.infra.json`, protected routes work with nothing
-  prepared by hand: no key, no certificate, no identity provider, no Docker, no `.env`. The first `pso dev` creates an ES256 signing
-  key in `.infra/identity/dev/` (never committed), the session serves its public keys on `127.0.0.1`, and every service starts with
-  `PSO_JWT_ISSUER`, `PSO_JWT_AUDIENCE`, `PSO_JWT_JWKS_URI` and `PSO_JWT_ALGORITHMS`. Security is not switched off: the services verify
-  signature, issuer, audience, expiry and scopes as in production. Before 0.3.2 the default orchestrator (reference CRUD, `jwt` guard)
-  stopped at start-up with `PSO_SEC_MISSING` until keys and a `.env` were written by hand.
-- `pso dev:token [--scopes a,b] [--sub <name>] [--ttl <seconds>] [--json]`: signs a development token with that key. By default it
-  carries every scope the orchestrator's routes require, for the subject `dev`, valid one hour. The Studio API Client signs as the
-  same `dev` user.
-- **Development database for Spring services (level 0).** A Spring service with PostgreSQL (the default CRUD, `--db postgres`) that
-  receives no `DB_URL` runs under `pso dev` on a real embedded PostgreSQL: no Docker, no installed server. It is the native
-  PostgreSQL the service's tests already use, declared in a Maven profile, `pso-dev-db`, with `src/dev/java/.../DevDatabaseConfig.java`;
-  `pso dev` activates the profile and the Spring profile of the same name. The data lives in `.infra/work/db/<service>/` and
-  survives restarts. Before 0.3.2 the default service stopped at start-up with `Connection to localhost:5432 refused`.
-- `pso database:enable postgresql` adds the same to an existing service (and to one created before 0.3.2); a second run changes
-  nothing.
-
-### Rules
-- A service that configures its own key source (`PSO_JWT_JWKS_URI` or `PSO_JWT_PUBLIC_KEY_FILE`) keeps it: the development identity
-  is applied as one group or not at all. A service started with `PSO_ENV=production` or `staging` never receives it.
-- A workspace with `pso.infra.json` uses the identity provider declared there; `pso dev:token` is refused and points to
-  `pso infra:token`.
-- A damaged development key is reported, never replaced silently (tokens already handed out would stop working).
-- The development database is never part of `mvn package` or the container image: the profile adds it to `spring-boot:run` only, and
-  `DevDatabaseConfig` refuses to start with a `prod`, `production` or `staging` Spring profile. `pso dev` does not use it when the
-  service receives a `DB_URL`, runs with `PSO_ENV=production` or `staging`, or in a workspace with `pso.infra.json`.
-- `pso dev` stops the development database with its service. On Windows a service is ended by force, so its own shutdown never runs:
-  `pso dev` stops the PostgreSQL server that runs on exactly that data folder, and at the next start one left by a session that crashed.
-
-### Changed
-- `pso security:check`: `SEC005` (a `jwt` guard without issuer, audience or key source) is `info` in development when the workspace
-  has no `pso.infra.json`, because `pso dev` provides the development identity; it stays `high` for production, staging and a declared
-  infrastructure.
-
-### Fixed
-- `pso security:check` decided whether a private key is ignored by Git from the root `.gitignore` only, without negation, so every key
-  of the `.infra/` allow-list (CA, certificates, identity, the development key) was reported as `SEC001` (critical). It now asks Git
-  (`git check-ignore`) in a repository and otherwise evaluates every `.gitignore` the way Git does (nested files, anchors, `**`,
-  negation, ignored folders).
-
-### Documentation
-- Quick start: the four-command path. Running the environment: no keys or `.env` to write; the first authenticated request uses
-  `pso dev:token`. Fixed the log path (`.infra\work\logs`), the route of the example (`/products`) and the description of a
-  missing configuration (the process refuses to start; it does not deny every request).
 
 ## 0.3.1 — One infrastructure folder
 

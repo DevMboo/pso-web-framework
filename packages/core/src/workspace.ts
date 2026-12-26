@@ -13,7 +13,7 @@ export interface ServiceDecl {
   /** path relative to the workspace root */
   path: string;
   runtime: ServiceRuntime;
-  /** the orchestrator is the single public entry point */
+  /** an orchestrator is a public entry point; a workspace may declare several (0.3.2), the first one is the primary */
   role?: "orchestrator" | "service";
   port: number;
   dependsOn?: string[];
@@ -54,6 +54,20 @@ export interface WorkspaceConfig {
   frontends?: FrontendDecl[];
   /** workspace-level configuration (layer 2) */
   config?: Record<string, unknown>;
+}
+
+/** The orchestrators of the workspace in declaration order: the first one is the primary (it keeps the names a single one always had). */
+export const orchestratorsOf = (ws: Pick<WorkspaceConfig, "services">): ServiceDecl[] => ws.services.filter((s) => s.role === "orchestrator");
+
+/**
+ * What keeps two orchestrators apart on a Redis they share: the topic of the PSO Channels bus and the rate-limit counters have one default
+ * name each, so without this an event published for the browsers of one orchestrator would reach the browsers of another. The primary keeps
+ * the defaults (nothing changes for a workspace with one orchestrator); every other one gets names of its own. Defaults only: a value the
+ * application sets wins.
+ */
+export function orchestratorIsolation(ws: Pick<WorkspaceConfig, "services">, name: string): Record<string, string> {
+  const i = orchestratorsOf(ws).findIndex((s) => s.name === name);
+  return i <= 0 ? {} : { PSO_CHANNELS_REDIS_PREFIX: `pso:channels:${name}`, RATE_LIMIT_PREFIX: `pso:rl:${name}:` };
 }
 
 export const findWorkspaceRoot = (from: string): string | undefined => {

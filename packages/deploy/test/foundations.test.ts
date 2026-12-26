@@ -8,7 +8,7 @@ import { CredentialStoreError, EncryptedFileProvider, MemoryCredentialProvider, 
 import { parseDeclaration } from "../src/static-load.ts";
 import { validateDeployment, validatePipeline, type DeploymentDecl } from "../src/declare.ts";
 import { buildPlan, resolvePipeline, MANDATORY_INVARIANTS } from "../src/agent/plan.ts";
-import { renderConfig, isManagedBy, planProxyChange, findConflicts, targetFor } from "../src/agent/nginx.ts";
+import { renderConfig, isManagedBy, planProxyChange, findConflicts, discoverVhosts, targetFor } from "../src/agent/nginx.ts";
 import { defaultPolicy } from "../src/agent/state.ts";
 import { canonical, generateIdentity, signText, verifyText } from "../src/crypto.ts";
 import { sshBaseArgs, validateConnectionShape } from "../src/ssh.ts";
@@ -141,6 +141,14 @@ test("nginx: managed files carry an owner marker, unrelated files are never over
   assert.deepEqual(targetFor(defaultPolicy("development"), "shop", "sites"), { file: "/etc/nginx/sites-available/pso-shop.conf", link: "/etc/nginx/sites-enabled/pso-shop.conf" });
   assert.throws(() => targetFor(defaultPolicy("development"), "shop", "../etc"), /unknown nginx layout/);
   assert.equal(findConflicts({ serverNames: ["x.test"], listenPorts: ["80"] }, [{ file: "/e/x.conf", managed: false, serverNames: ["x.test"], listens: ["80"] }, { file: "/e/y.conf", managed: false, serverNames: ["y.test"], listens: ["80"] }], "shop").length, 1);
+  // another PSO application is a conflict too: nginx would only warn and serve whichever file it reads first
+  const confs = mkdtempSync(join(tmpdir(), "pso-ngd-"));
+  writeFileSync(join(confs, "pso-shop.conf"), renderConfig({ ...input, nginx: { domains: ["a.test"], listen: { http: 80 } } }).replace(/\(app=[a-z-]+\)/, "(app=shop)"));
+  writeFileSync(join(confs, "pso-any.conf"), renderConfig({ ...input, nginx: { listen: { http: 81 } } }).replace(/\(app=[a-z-]+\)/, "(app=any)"));
+  const has = (domains: string[], port: string, app: string) => findConflicts({ serverNames: domains, listenPorts: [port] }, discoverVhosts([confs]), app);
+  assert.match(has(["a.test"], "80", "admin").join(), /already serves a\.test .*app "shop"/); assert.deepEqual(has(["a.test"], "80", "shop"), [], "a new release of the same application");
+  assert.deepEqual(has(["b.test"], "80", "admin"), []); assert.deepEqual(has(["a.test"], "82", "admin"), []);
+  assert.match(has([], "81", "admin").join(), /already answers for every name on port 81/); assert.deepEqual(has([], "80", "admin"), [], "the loopback listeners of an application are not public"); assert.deepEqual(has(["b.test"], "81", "admin"), []);
 });
 
 test("ssh: arguments enforce strict host key checking, never carry a secret, and refuse malformed input", () => {

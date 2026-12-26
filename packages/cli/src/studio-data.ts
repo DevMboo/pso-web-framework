@@ -1,8 +1,9 @@
+import { projectOrchestrators } from "./orchestrators.ts";
 import { X509Certificate } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
-import { RUNTIMES, servicePrefix, discover, loadWorkspace, topoOrder, resolveConfig, redact, envLayer, LAYERS, type ServiceDecl, type WorkspaceConfig } from "@pso/core";
+import { RUNTIMES, orchestratorsOf, servicePrefix, discover, loadWorkspace, topoOrder, resolveConfig, redact, envLayer, LAYERS, type ServiceDecl, type WorkspaceConfig } from "@pso/core";
 import { SecurityConfigError, describeConfig, loadSecurityConfig } from "@pso/security";
 import { readRegistry, type RegistryEntry } from "./dev.ts";
 import { containerProbe, liveHealth, workspaceContainers } from "./commands-services.ts";
@@ -57,14 +58,11 @@ function cached<T>(key: string, ttlMs: number, make: () => T): T {
   return value;
 }
 
-export const orchestratorOf = (root: string, ws: WorkspaceConfig): { decl: ServiceDecl; dir: string } | undefined => {
-  const decl = ws.services.find((s) => s.role === "orchestrator");
-  return decl ? { decl, dir: join(root, ...decl.path.split("/")) } : undefined;
-};
-const analysisOf = (root: string, ws: WorkspaceConfig): Analysis | undefined => {
-  const o = orchestratorOf(root, ws);
-  return o ? cached(`analysis:${o.dir}`, 1500, () => analyzeOrchestrator(o.dir)) : undefined;
-};
+interface Orchestrator { decl: ServiceDecl; dir: string }
+const orchestrators = (root: string, ws: WorkspaceConfig): Orchestrator[] => orchestratorsOf(ws).map((decl) => ({ decl, dir: join(root, ...decl.path.split("/")) }));
+const analysisOf = (o: Orchestrator): Analysis => cached(`analysis:${o.dir}`, 1500, () => analyzeOrchestrator(o.dir));
+/** Text about one orchestrator, naming it only when the workspace has several. */
+const about = (all: Orchestrator[], o: Orchestrator, text: string): string => (all.length > 1 ? `${o.decl.name}: ${text}` : text);
 
 // ------------------------------------------------------------------ health
 
@@ -117,27 +115,28 @@ async function liveAll(root: string, ws: WorkspaceConfig, reg: ReturnType<typeof
 // ------------------------------------------------------------------ routes
 
 export function routesOf(root: string, ws: WorkspaceConfig) {
-  const o = orchestratorOf(root, ws);
-  if (!o) return [];
-  const a = analysisOf(root, ws);
   const known = new Set(ws.services.filter((s) => s.role !== "orchestrator").map((s) => s.name));
-  return cached(`routes:${o.dir}`, 1500, () => routeRows(o.dir, a).map((r) => ({
-    id: r.id, module: r.module, method: r.method, path: r.path, service: r.service, access: r.access, scopes: r.scopes,
+  return orchestrators(root, ws).flatMap((o) => cached(`routes:${o.dir}`, 1500, () => routeRows(o.dir, analysisOf(o)).map((r) => ({
+    orchestrator: o.decl.name, id: r.id, module: r.module, method: r.method, path: r.path, service: r.service, access: r.access, scopes: r.scopes,
     controller: `${r.controller}.${r.action}`, controllerClass: r.controller, action: r.action, guards: r.guards, public: r.public, file: r.file,
     // a route is active only when the whole registry validated (fail closed) and its target service is declared
     active: r.active, serviceDeclared: r.service === "" || known.has(r.service),
-  })));
+  }))));
 }
 
 // ------------------------------------------------------------------ modules
 
 export function modulesOf(root: string, ws: WorkspaceConfig) {
-  const a = analysisOf(root, ws);
-  if (!a) return { orchestrator: false, modules: [], imports: [], diagnostics: [], ok: false };
+  const all = orchestrators(root, ws).map((o) => modulesOfOne(o));
+  return { orchestrator: all.length > 0, orchestrators: orchestratorsOf(ws).map((s) => s.name), ok: all.length > 0 && all.every((x) => x.ok), modules: all.flatMap((x) => x.modules), imports: all.flatMap((x) => x.imports), diagnostics: all.flatMap((x) => x.diagnostics) };
+}
+
+function modulesOfOne(o: Orchestrator) {
+  const a = analysisOf(o), orchestrator = o.decl.name;
   const byDir = (d: { file?: string; message: string }, dir: string) => (d.file ?? "").includes(`routes/${dir}/`) || new RegExp(`^Module:\\s*${dir}\\s*$`, "m").test(d.message);
   const names = new Map(a.models.filter((m) => m.name).map((m) => [m.name!, m.dir]));
   const modules = a.models.map((m) => ({
-    dir: m.dir, name: m.name ?? null, hasModule: m.hasModule, hasRoutes: m.hasRoutes, moduleFile: m.moduleFile ?? null, routesFile: m.routesFile ?? null,
+    orchestrator, dir: m.dir, name: m.name ?? null, hasModule: m.hasModule, hasRoutes: m.hasRoutes, moduleFile: m.moduleFile ?? null, routesFile: m.routesFile ?? null,
     controllers: m.controllers, providers: m.providers, imports: m.imports, exports: m.exports, routesFromOwnRegistry: m.routesFromOwnRegistry,
     routeCount: m.routes.length, undeclaredControllers: m.undeclaredControllers, shapeErrors: m.shapeErrors,
     security: m.security ?? null,
@@ -145,9 +144,9 @@ export function modulesOf(root: string, ws: WorkspaceConfig) {
     controllerDeps: m.controllerModels.map((c) => ({ name: c.name, deps: c.deps })),
     diagnostics: a.diagnostics.filter((d) => byDir(d, m.dir)).map((d) => ({ code: d.code, severity: d.severity, message: scrub(d.message), ...(d.file ? { file: d.file } : {}), ...(d.hint ? { hint: d.hint } : {}) })),
   }));
-  const imports = a.models.flatMap((m) => m.imports.map((i) => ({ from: m.name ?? m.dir, to: i, resolved: names.has(i) })));
+  const imports = a.models.flatMap((m) => m.imports.map((i) => ({ orchestrator, from: m.name ?? m.dir, to: i, resolved: names.has(i) })));
   const general = a.diagnostics.filter((d) => !a.models.some((m) => byDir(d, m.dir)));
-  return { orchestrator: true, ok: a.ok, modules, imports, diagnostics: general.map((d) => ({ code: d.code, severity: d.severity, message: scrub(d.message), ...(d.file ? { file: d.file } : {}) })) };
+  return { ok: a.ok, modules, imports, diagnostics: general.map((d) => ({ orchestrator, code: d.code, severity: d.severity, message: scrub(d.message), ...(d.file ? { file: d.file } : {}) })) };
 }
 
 // ------------------------------------------------------------------ overview / summary / services
@@ -169,9 +168,9 @@ export async function summary(root: string, ws: WorkspaceConfig) {
   const rows = await liveAll(root, ws, reg);
   const counts: Record<Health, number> = { healthy: 0, degraded: 0, unhealthy: 0, stopped: 0, unknown: 0 };
   for (const r of rows) counts[r.verdict.state]++;
-  const a = analysisOf(root, ws);
+  const analyses = orchestrators(root, ws).map(analysisOf);
   const routes = routesOf(root, ws);
-  const errors = (a?.diagnostics ?? []).filter((d) => d.severity === "error").length + (a ? serviceReferenceDiagnostics(a, ws).length : 0);
+  const errors = analyses.reduce((n, a) => n + a.diagnostics.filter((d) => d.severity === "error").length + serviceReferenceDiagnostics(a, ws).length, 0);
   const failed = rows.filter((r) => r.registry?.state === "FAILED" || r.verdict.state === "unhealthy").map((r) => r.s.name);
   const dispatch = existsSync(join(root, "pso.dispatch.json"));
   return {
@@ -179,7 +178,7 @@ export async function summary(root: string, ws: WorkspaceConfig) {
     devSession: reg ? { pid: reg.pid } : null,
     services: { total: rows.length, ...counts },
     routes: { declared: routes.length, active: routes.filter((r) => r.active).length },
-    modules: { total: a?.models.length ?? 0, orchestrator: !!a },
+    modules: { total: analyses.reduce((n, a) => n + a.models.length, 0), orchestrator: analyses.length > 0, orchestrators: analyses.length },
     validationErrors: errors,
     failedServices: failed,
     dispatch: { installed: dispatch },
@@ -212,8 +211,7 @@ export function graph(root: string, ws: WorkspaceConfig) {
   const edges = new Map(ws.services.map((s) => [s.name, s.dependsOn ?? []] as [string, string[]]));
   let order: string[] = []; let cycle: string | null = null;
   try { order = topoOrder(edges); } catch (e) { cycle = (e as Error).message; }
-  const orch = ws.services.find((s) => s.role === "orchestrator");
-  const routeEdges = routesOf(root, ws).filter((r) => r.service).map((r) => ({ from: orch?.name ?? "orchestrator", to: r.service, label: `${r.method} ${r.path}` }));
+  const routeEdges = routesOf(root, ws).filter((r) => r.service).map((r) => ({ from: r.orchestrator, to: r.service, label: `${r.method} ${r.path}` }));
   return { nodes: ws.services.map((s) => s.name), dependencies: [...edges].flatMap(([from, tos]) => tos.map((to) => ({ from, to }))), routes: routeEdges, startupOrder: order, cycle };
 }
 
@@ -233,7 +231,7 @@ export function configOf(root: string, ws: WorkspaceConfig, service: string | un
 }
 
 export function environments(root: string, ws: WorkspaceConfig, selected: string) {
-  const o = orchestratorOf(root, ws);
+  const orchs = orchestrators(root, ws);
   const per = ENVIRONMENTS.map((env) => {
     const sources = [
       { layer: "defaults", source: "built-in defaults", present: true },
@@ -243,11 +241,12 @@ export function environments(root: string, ws: WorkspaceConfig, selected: string
       { layer: "environment-variables", source: "PSO_CFG_* / PSO_JWT_* (names only; values never shown)", present: Object.keys(process.env).some((k) => k.startsWith("PSO_CFG_") || k.startsWith("PSO_JWT_")) },
     ];
     let validation: { status: "valid" | "invalid" | "not-applicable"; issues: Array<{ code: string; key?: string; message: string }> } = { status: "not-applicable", issues: [] };
-    if (o) {
-      try { loadSecurityConfig({ projectDir: o.dir, environment: env, env: { ...(generatedEnvironment(root, o.decl.name, { kind: env })?.vars ?? {}), ...process.env } }); validation = { status: "valid", issues: [] }; }
-      catch (e) { validation = { status: "invalid", issues: e instanceof SecurityConfigError ? e.issues.map((i) => ({ code: i.code, ...(i.key ? { key: i.key } : {}), message: scrub(i.message) })) : [{ code: "PSO_SEC_ERROR", message: "security configuration could not be evaluated" }] }; }
+    // valid only when every orchestrator is
+    for (const o of orchs) {
+      try { loadSecurityConfig({ projectDir: o.dir, environment: env, env: { ...(generatedEnvironment(root, o.decl.name, { kind: env })?.vars ?? {}), ...process.env } }); if (validation.status === "not-applicable") validation = { status: "valid", issues: [] }; }
+      catch (e) { validation = { status: "invalid", issues: [...validation.issues, ...(e instanceof SecurityConfigError ? e.issues.map((i) => ({ code: i.code, ...(i.key ? { key: i.key } : {}), message: about(orchs, o, scrub(i.message)) })) : [{ code: "PSO_SEC_ERROR", message: about(orchs, o, "security configuration could not be evaluated") }])] }; }
     }
-    return { env, sources, validation, missing: validation.issues.filter((i) => i.code === "PSO_SEC_MISSING" || i.code === "PSO_SEC_ENV_MISSING").map((i) => i.key ?? i.message) };
+    return { env, sources, validation, missing: validation.issues.filter((i) => i.code === "PSO_SEC_MISSING" || i.code === "PSO_SEC_ENV_MISSING").map((i) => i.key ?? i.message).filter((x, n, xs) => xs.indexOf(x) === n) };
   });
   return {
     selected, precedence: [...LAYERS], environments: per,
@@ -268,7 +267,7 @@ function certificateStatus(file: string | undefined) {
 }
 
 export function securityOf(root: string, ws: WorkspaceConfig, env = process.env["PSO_ENV"] ?? "development") {
-  const o = orchestratorOf(root, ws);
+  const orchs = orchestrators(root, ws);
   const routes = routesOf(root, ws);
   const coverage = {
     total: routes.length,
@@ -277,8 +276,9 @@ export function securityOf(root: string, ws: WorkspaceConfig, env = process.env[
     denied: routes.filter((r) => !r.public && r.guards.length === 0).length,
     withScopes: routes.filter((r) => r.scopes.length > 0).length,
   };
-  let authentication: Record<string, unknown> = { configured: false, reason: "this workspace has no orchestrator" };
-  if (o) {
+  // each orchestrator authenticates on its own; `authentication` is the primary's
+  const authentications = orchs.map((o): Record<string, unknown> => {
+    let authentication: Record<string, unknown>;
     try {
       const cfg = loadSecurityConfig({ projectDir: o.dir, environment: env, env: { ...(generatedEnvironment(root, o.decl.name, { kind: env })?.vars ?? {}), ...process.env } });
       authentication = { configured: true, valid: true, environment: env, ...describeConfig(cfg) };
@@ -287,11 +287,13 @@ export function securityOf(root: string, ws: WorkspaceConfig, env = process.env[
     } catch (e) {
       authentication = { configured: false, valid: false, environment: env, issues: e instanceof SecurityConfigError ? e.issues.map((i) => ({ code: i.code, ...(i.key ? { key: i.key } : {}), message: scrub(i.message) })) : [{ code: "PSO_SEC_ERROR", message: "unreadable security configuration" }] };
     }
-  }
-  const publicRoutes = routes.filter((r) => r.public).map((r) => ({ method: r.method, path: r.path, module: r.module }));
-  const policies = routes.filter((r) => !r.public).map((r) => ({ method: r.method, path: r.path, module: r.module, access: r.access, scopes: r.scopes }));
+    return { orchestrator: o.decl.name, ...authentication };
+  });
+  const authentication: Record<string, unknown> = authentications[0] ?? { configured: false, reason: "this workspace has no orchestrator" };
+  const publicRoutes = routes.filter((r) => r.public).map((r) => ({ orchestrator: r.orchestrator, method: r.method, path: r.path, module: r.module }));
+  const policies = routes.filter((r) => !r.public).map((r) => ({ orchestrator: r.orchestrator, method: r.method, path: r.path, module: r.module, access: r.access, scopes: r.scopes }));
   const findings = securityCheck(root, ws).map((f) => ({ ...f, message: scrub(f.message) }));
-  return { authentication, coverage, publicRoutes, policies, findings, note: "These are configuration and static-analysis results. An empty findings list does not prove the application is secure." };
+  return { authentication, authentications, coverage, publicRoutes, policies, findings, note: "These are configuration and static-analysis results. An empty findings list does not prove the application is secure." };
 }
 
 // ------------------------------------------------------------------ logs
@@ -391,13 +393,15 @@ const DOC: Array<[RegExp, string]> = [
 export const docFor = (code: string): string | null => DOC.find(([re]) => re.test(code))?.[1] ?? null;
 
 export async function diagnosticsOf(root: string, ws: WorkspaceConfig) {
-  const a = analysisOf(root, ws);
+  const orchs = orchestrators(root, ws);
   const items: Array<{ source: string; code: string; severity: string; message: string; file?: string; hint?: string; docs: string | null; command: string | null }> = [];
-  for (const d of a?.diagnostics ?? []) items.push({ source: "routes", code: d.code, severity: d.severity, message: scrub(d.message), ...(d.file ? { file: d.file } : {}), ...(d.hint ? { hint: d.hint } : {}), docs: docFor(d.code), command: "pso validate" });
-  if (a) for (const d of serviceReferenceDiagnostics(a, ws)) items.push({ source: "routes", code: d.code, severity: d.severity, message: scrub(d.message), ...(d.file ? { file: d.file } : {}), docs: docFor(d.code), command: "pso routes:list" });
+  // file paths are relative to the project: with several orchestrators the project is part of the path
+  const fileOf = (o: Orchestrator, f: string): string => (orchs.length > 1 ? `${o.decl.path}/${f}` : f);
+  for (const o of orchs) for (const d of analysisOf(o).diagnostics) items.push({ source: "routes", code: d.code, severity: d.severity, message: scrub(d.message), ...(d.file ? { file: fileOf(o, d.file) } : {}), ...(d.hint ? { hint: d.hint } : {}), docs: docFor(d.code), command: "pso validate" });
+  for (const o of orchs) for (const d of serviceReferenceDiagnostics(analysisOf(o), ws)) items.push({ source: "routes", code: d.code, severity: d.severity, message: scrub(d.message), ...(d.file ? { file: fileOf(o, d.file) } : {}), docs: docFor(d.code), command: "pso routes:list" });
   for (const f of securityCheck(root, ws)) items.push({ source: "security", code: f.id, severity: f.severity, message: scrub(f.message), file: f.resource, hint: f.remediation, docs: docFor(f.id), command: "pso security:check" });
-  const sec = securityOf(root, ws).authentication as { issues?: Array<{ code: string; message: string }> };
-  for (const i of sec.issues ?? []) items.push({ source: "security-config", code: i.code, severity: "error", message: i.message, docs: docFor(i.code), command: null });
+  const secs = securityOf(root, ws).authentications as Array<{ orchestrator: string; issues?: Array<{ code: string; message: string }> }>;
+  for (const sec of secs) for (const i of sec.issues ?? []) items.push({ source: "security-config", code: i.code, severity: "error", message: secs.length > 1 ? `${sec.orchestrator}: ${i.message}` : i.message, docs: docFor(i.code), command: null });
   const rank: Record<string, number> = { critical: 0, error: 0, high: 1, warning: 2, medium: 2, low: 3, info: 4 };
   items.sort((x, y) => (rank[x.severity] ?? 5) - (rank[y.severity] ?? 5));
   return { total: items.length, items };
@@ -413,7 +417,7 @@ export async function aiContext(root: string, ws: WorkspaceConfig): Promise<stri
     `Workspace: ${s.workspace}`,
     `Services: ${s.services.total} (healthy ${s.services.healthy}, degraded ${s.services.degraded}, unhealthy ${s.services.unhealthy}, stopped ${s.services.stopped}, unknown ${s.services.unknown})`,
     `Routes: ${s.routes.declared} declared, ${s.routes.active} active; modules: ${s.modules.total}; validation errors: ${s.validationErrors}`,
-    ``, `## Routes`, ...routes.map((r) => `- ${r.method} ${r.path} -> ${r.service || "(orchestrator)"} [${r.access}${r.scopes.length ? `; scopes ${r.scopes.join(",")}` : ""}]${r.active ? "" : " (inactive)"}`),
+    ``, `## Routes`, ...routes.map((r) => `- ${orchestratorsOf(ws).length > 1 ? `${r.orchestrator}: ` : ""}${r.method} ${r.path} -> ${r.service || "(orchestrator)"} [${r.access}${r.scopes.length ? `; scopes ${r.scopes.join(",")}` : ""}]${r.active ? "" : " (inactive)"}`),
     ``, `## Diagnostics`, ...(d.items.length ? d.items.slice(0, 40).map((i) => `- [${i.severity}] ${i.code}: ${i.message.split("\n")[0]}${i.file ? ` (${i.file})` : ""}`) : ["- none reported"]),
     ``, `Secrets, tokens and key material are never included. Ask the developer for specifics instead of guessing values.`,
   ];
@@ -541,10 +545,12 @@ export async function frontendOf(root: string, ws: WorkspaceConfig) {
   const { loaded, eco } = frontendReport(root, ws);
   const reachable = (port: number) => new Promise<boolean>((resolve) => { const s = connect({ port, host: "localhost", timeout: 400 }); s.once("connect", () => { s.destroy(); resolve(true); }); s.once("error", () => resolve(false)); s.once("timeout", () => { s.destroy(); resolve(false); }); });
   const up = await Promise.all(projects.map((p) => reachable(p.port)));
-  let contract: { current: string; projects: Array<{ name: string; version: string | null }> } | null = null;
+  // `current`: the primary orchestrator's contract; each project is compared with the contract of the orchestrator it talks to
+  let contract: { current: string; versions: Array<{ orchestrator: string; version: string }>; projects: Array<{ name: string; version: string | null; current: string | null }> } | null = null;
   try {
-    const current = buildContract(root, ws).version;
-    contract = { current, projects: projects.map((p) => { const f = join(root, ...p.path.split("/"), ...CONTRACT_FILE.split("/")); return { name: p.name, version: existsSync(f) ? (contractVersionOf(readFileSync(f, "utf8")) ?? null) : null }; }) };
+    const talksTo = projectOrchestrators(ws, loaded);
+    const versions = new Map(orchestratorsOf(ws).map((o) => [o.name, buildContract(root, ws, o).version]));
+    contract = { current: [...versions.values()][0] ?? buildContract(root, ws).version, versions: [...versions].map(([orchestrator, version]) => ({ orchestrator, version })), projects: projects.map((p) => { const f = join(root, ...p.path.split("/"), ...CONTRACT_FILE.split("/")); return { name: p.name, version: existsSync(f) ? (contractVersionOf(readFileSync(f, "utf8")) ?? null) : null, current: versions.get(talksTo.get(p.name)?.name ?? "") ?? null }; }) };
   } catch { /* the orchestrator's own validation reports it */ }
   return {
     enabled: true as const,

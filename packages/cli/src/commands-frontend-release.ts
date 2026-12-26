@@ -1,3 +1,5 @@
+import { frontendReport } from "./commands-frontend.ts";
+import { projectOrchestrators, selectOrchestrators } from "./orchestrators.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { FrontendDecl, WorkspaceConfig } from "@pso/core";
@@ -338,31 +340,42 @@ export const FRONTEND_RELEASE_COMMANDS: Record<string, Command> = {
     },
   },
   "frontend:contracts": {
-    usage: "pso frontend:contracts [--check] [--fail-on-breaking] [--json]",
+    usage: "pso frontend:contracts [--orchestrator <name>] [--check] [--fail-on-breaking] [--json]",
     summary: "Generate typed frontend contracts from the orchestrator's real route metadata, DTO classes and channel event contracts into every frontend project (src/models/contract.generated.ts); --check fails when a project's copy is stale",
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
       const projects = frontends(config);
       if (!projects.length) throw new CliError("This workspace has no frontend projects");
-      let c;
-      try { c = buildContract(root, config); } catch (e) { throw new CliError((e as Error).message); }
-      const ts = renderContractTs(c);
-      // what changed since the contract the frontends were last generated from: breaking changes are reported before anything is overwritten
-      const prevFile = join(root, ...frontendContractPath(config, root).split("/"));
-      let diff: ReturnType<typeof diffContracts> = { breaking: [], additive: [] };
-      try { if (existsSync(prevFile)) { const prev = JSON.parse(readFileSync(prevFile, "utf8")) as OrchestratorContract; if (prev.version !== c.version) diff = diffContracts(prev, c); } } catch { /* an unreadable previous copy is just replaced */ }
-      const stale: string[] = [];
-      for (const p of projects) {
-        const file = join(root, ...p.path.split("/"), ...CONTRACT_FILE.split("/"));
-        const have = existsSync(file) ? contractVersionOf(readFileSync(file, "utf8")) : undefined;
-        if (have !== c.version) stale.push(p.name);
-        if (ctx.flags["check"] !== true && have !== c.version) { mkdirSync(join(file, ".."), { recursive: true }); write(file, ts); }
+      const { loaded } = frontendReport(root, config);
+      const talksTo = projectOrchestrators(config, loaded);
+      const chosen = selectOrchestrators(config, str(ctx.flags["orchestrator"]));
+      const done: Array<{ data: Record<string, unknown>; text: string; failed: boolean }> = [];
+      for (const orch of chosen) {
+        // an orchestrator no frontend talks to has no contract to hand out
+        if (chosen.length > 1 && ![...talksTo.values()].some((s) => s.name === orch.name)) continue;
+        let c;
+        try { c = buildContract(root, config, orch); } catch (e) { throw new CliError((e as Error).message); }
+        const ts = renderContractTs(c);
+        // what changed since the contract the frontends were last generated from: breaking changes are reported before anything is overwritten
+        const prevFile = join(root, ...frontendContractPath(config, root, orch.name).split("/"));
+        let diff: ReturnType<typeof diffContracts> = { breaking: [], additive: [] };
+        try { if (existsSync(prevFile)) { const prev = JSON.parse(readFileSync(prevFile, "utf8")) as OrchestratorContract; if (prev.version !== c.version) diff = diffContracts(prev, c); } } catch { /* an unreadable previous copy is just replaced */ }
+        const stale: string[] = [];
+        for (const p of projects.filter((x) => talksTo.get(x.name)?.name === orch.name)) {
+          const file = join(root, ...p.path.split("/"), ...CONTRACT_FILE.split("/"));
+          const have = existsSync(file) ? contractVersionOf(readFileSync(file, "utf8")) : undefined;
+          if (have !== c.version) stale.push(p.name);
+          if (ctx.flags["check"] !== true && have !== c.version) { mkdirSync(join(file, ".."), { recursive: true }); write(file, ts); }
+        }
+        if (ctx.flags["check"] !== true) { mkdirSync(join(prevFile, ".."), { recursive: true }); write(prevFile, JSON.stringify(c, null, 2) + "\n"); }
+        const lim = (a: string[], mark: string): string => a.slice(0, 15).map((x) => `  ${mark} ${x}`).join("\n") + (a.length > 15 ? `\n  ${mark} ... and ${a.length - 15} more (--json lists all)` : "");
+        const report = `${diff.breaking.length ? `\nBREAKING since the previous contract:\n${lim(diff.breaking, "-")}` : ""}${diff.additive.length ? `\nadditive:\n${lim(diff.additive, "+")}` : ""}`;
+        done.push({ data: { orchestrator: orch.name, version: c.version, operations: c.operations.length, dtos: Object.keys(c.dtos), channels: (c.channels ?? []).map((x) => ({ pattern: x.pattern, events: Object.keys(x.events) })), breaking: diff.breaking, additive: diff.additive, stale: ctx.flags["check"] === true ? stale : [], updated: ctx.flags["check"] === true ? [] : stale }, text: `orchestrator contract ${chosen.length > 1 ? `of ${orch.name} ` : ""}${c.version}: ${c.operations.length} operation(s), ${Object.keys(c.dtos).length} DTO(s), ${c.operations.filter((o) => o.responses).length} with declared responses, ${c.channels?.length ?? 0} channel(s) with typed events${report}\n${ctx.flags["check"] === true ? (stale.length ? `STALE in: ${stale.join(", ")} (run pso frontend:contracts)` : "all projects are current") : `updated ${stale.length ? stale.join(", ") : "nothing (already current)"}`}`, failed: (ctx.flags["check"] === true && stale.length > 0) || (ctx.flags["fail-on-breaking"] === true && diff.breaking.length > 0) });
       }
-      if (ctx.flags["check"] !== true) { const f = join(root, ...frontendContractPath(config, root).split("/")); mkdirSync(join(f, ".."), { recursive: true }); write(f, JSON.stringify(c, null, 2) + "\n"); }
-      const lim = (a: string[], mark: string): string => a.slice(0, 15).map((x) => `  ${mark} ${x}`).join("\n") + (a.length > 15 ? `\n  ${mark} ... and ${a.length - 15} more (--json lists all)` : "");
-      const report = `${diff.breaking.length ? `\nBREAKING since the previous contract:\n${lim(diff.breaking, "-")}` : ""}${diff.additive.length ? `\nadditive:\n${lim(diff.additive, "+")}` : ""}`;
-      emit(ctx, { version: c.version, operations: c.operations.length, dtos: Object.keys(c.dtos), channels: (c.channels ?? []).map((x) => ({ pattern: x.pattern, events: Object.keys(x.events) })), breaking: diff.breaking, additive: diff.additive, stale: ctx.flags["check"] === true ? stale : [], updated: ctx.flags["check"] === true ? [] : stale }, `orchestrator contract ${c.version}: ${c.operations.length} operation(s), ${Object.keys(c.dtos).length} DTO(s), ${c.operations.filter((o) => o.responses).length} with declared responses, ${c.channels?.length ?? 0} channel(s) with typed events${report}\n${ctx.flags["check"] === true ? (stale.length ? `STALE in: ${stale.join(", ")} (run pso frontend:contracts)` : "all projects are current") : `updated ${stale.length ? stale.join(", ") : "nothing (already current)"}`}`);
-      return (ctx.flags["check"] === true && stale.length) || (ctx.flags["fail-on-breaking"] === true && diff.breaking.length) ? 1 : 0;
+      if (!done.length) throw new CliError("No frontend project names an orchestrator of this workspace", "Set orchestrator.service in FEI.pso.ts / MEI.pso.ts; see `pso frontend:validate`");
+      // one orchestrator: its result is the answer; several: one result each
+      emit(ctx, done.length === 1 ? done[0]!.data : { orchestrators: done.map((x) => x.data) }, done.map((x) => x.text).join("\n\n"));
+      return done.some((x) => x.failed) ? 1 : 0;
     },
   },
 };

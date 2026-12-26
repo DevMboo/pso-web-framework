@@ -29,6 +29,8 @@ function Authentication(a, ctx) {
 export async function securityView(ctx) {
   const d = await api.security(ctx.env());
   const c = d.coverage;
+  const auths = d.authentications ?? [], many = auths.length > 1;
+  const authHelp = "Read from pso.config.json, environment files and PSO_JWT_* variables. Secret values are never shown.";
   return Page({ title: "Security", question: "How is authentication configured, and which routes are exposed or protected?", docs: { path: DOCS.security, text: "Security docs" } },
     el("p", { class: "callout info" }, icon("info"), d.note),
     el("div", { class: "metrics" },
@@ -37,12 +39,13 @@ export async function securityView(ctx) {
       MetricCard({ label: "Public", value: String(c.public), iconName: "lock-open", tone: c.public ? "warn" : "neutral", hint: "no authentication" }),
       MetricCard({ label: "No policy", value: String(c.denied), iconName: "shield-off", tone: c.denied ? "bad" : "ok", hint: "rejected at start-up" })),
     el("div", { class: "cols" },
-      Panel({ title: "Authentication", iconName: "key-round", help: "Read from pso.config.json, environment files and PSO_JWT_* variables. Secret values are never shown." }, Authentication(d.authentication, ctx)),
+      ...(many ? auths : [d.authentication]).map((a) => Panel({ title: many ? `Authentication: ${a.orchestrator}` : "Authentication", iconName: "key-round", help: authHelp }, Authentication(a, ctx))),
       Panel({ title: "Route security coverage", iconName: "shield-check" },
         StackedBar([{ label: "protected", value: c.protected, tone: "ok" }, { label: "public", value: c.public, tone: "warn" }, { label: "no policy", value: c.denied, tone: "bad" }], "Route security coverage"),
-        d.publicRoutes.length ? el("div", {}, el("h3", {}, "Public routes"), el("ul", { class: "plain mono small" }, d.publicRoutes.map((r) => el("li", {}, `${r.method} ${r.path}`)))) : el("p", { class: "muted" }, "No public routes."))),
+        d.publicRoutes.length ? el("div", {}, el("h3", {}, "Public routes"), el("ul", { class: "plain mono small" }, d.publicRoutes.map((r) => el("li", {}, `${many ? `${r.orchestrator}: ` : ""}${r.method} ${r.path}`)))) : el("p", { class: "muted" }, "No public routes."))),
     Panel({ title: "Authorization policies", iconName: "list-checks" },
       d.policies.length ? DataTable({ caption: "Authorization policies", pageSize: 20, rows: d.policies, columns: [
+        ...(many ? [{ key: "orchestrator", label: "Orchestrator" }] : []),
         { key: "method", label: "Method" }, { key: "path", label: "Endpoint", mono: true }, { key: "module", label: "Module" },
         { key: "access", label: "Authentication", render: (r) => (r.access === "denied" ? Badge("denied", "bad") : Badge(r.access.replace("guard:", ""), "ok")) },
         { key: "scopes", label: "Required scopes", sortable: false, render: (r) => r.scopes.join(", ") || "authenticated only" },

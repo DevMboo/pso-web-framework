@@ -715,6 +715,19 @@
         }
       ]
     },
+    "backends/rust/dispatch": {
+      "verified": 2,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/rust-channels.txt"
+        },
+        {
+          "kind": "test",
+          "artifact": "dependency/rust/crates/pso-dispatch/tests/channels.rs"
+        }
+      ]
+    },
     "backends/rust/overview": {
       "verified": 4,
       "evidence": [

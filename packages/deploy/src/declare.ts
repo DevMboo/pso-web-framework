@@ -264,6 +264,17 @@ export function validateDeployment(raw: unknown): DeclDiagnostic[] {
     }
     for (const dep of sv.dependsOn ?? []) if (!services.some((x) => x?.name === dep)) out.push(err("PSO-DEC-DEPENDS", `${p}.dependsOn`, `unknown service "${dep}"`));
   });
+  // one deployment is one nginx server: it cannot hold the same path twice (on Kubernetes every routed service has its own address)
+  const conn = d.connection as unknown;
+  if (isObj(conn) && conn["provider"] === "ssh") {
+    const seen = new Map<string, string>();
+    services.forEach((s, i) => {
+      if (!isObj(s) || !isObj(s.route)) return;
+      const path = String(s.route.path ?? "/"), first = seen.get(path);
+      if (first === undefined) seen.set(path, String(s.name));
+      else out.push(err("PSO-DEC-ROUTE", `$.services[${i}].route.path`, `"${first}" and "${String(s.name)}" have the same route ${path}: publish each one as its own deployment with its own domain, or give them different paths`));
+    });
+  }
   const st = d.strategy as unknown;
   if (!isObj(st) || !["blue-green", "rolling", "recreate", "static"].includes(String(st["type"]))) out.push(err("PSO-DEC-STRATEGY", "$.strategy.type", 'strategy.type is "blue-green", "rolling", "recreate" or "static"'));
   else if (st["type"] === "static") {

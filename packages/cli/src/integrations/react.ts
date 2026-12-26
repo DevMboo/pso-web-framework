@@ -156,11 +156,12 @@ export const reactAdapter: IntegrationAdapter = {
     const bundler = bundlerOf(project.deps);
     // contracts: from an orchestrator given with --contracts, or the orchestrator of the PSO workspace this application lives in
     let source = typeof flags["contracts"] === "string" ? resolve(project.root, flags["contracts"]) : undefined;
+    let several: string[] = [];
     if (!source) {
       for (let d = project.root, i = 0; i < 6; i++, d = dirname(d)) {
         const ws = join(d, "pso.workspace.json");
         if (existsSync(ws)) {
-          try { const o = (JSON.parse(readFileSync(ws, "utf8")) as { services: Array<{ path: string; role?: string; runtime: string }> }).services.find((s) => s.role === "orchestrator" && s.runtime === "node"); if (o) source = join(d, ...o.path.split("/")); } catch { /* no usable workspace */ }
+          try { const o = (JSON.parse(readFileSync(ws, "utf8")) as { services: Array<{ path: string; role?: string; runtime: string }> }).services.filter((s) => s.role === "orchestrator" && s.runtime === "node"); if (o.length === 1) source = join(d, ...o[0]!.path.split("/")); else if (o.length > 1) several = o.map((s) => s.path); } catch { /* no usable workspace */ }
           break;
         }
         if (dirname(d) === d) break;
@@ -176,7 +177,7 @@ export const reactAdapter: IntegrationAdapter = {
       notes.push(`contracts: ${c.channels.length} channel(s) from ${relative(project.root, source) || "."} (regenerate with: pso channels:contracts --from ${relative(project.root, source) || "."})`);
     } else {
       types = renderContracts({ channels: [], dtos: new Map(), warnings: [] }).text;
-      notes.push("contracts: no orchestrator found, so types.ts has no channels yet. Generate them with: pso channels:contracts --from <path to your orchestrator>");
+      notes.push(several.length ? `contracts: this workspace has several orchestrators (${several.join(", ")}), so types.ts has no channels yet. Choose one with --contracts, or generate them with: pso channels:contracts --service <orchestrator>` : "contracts: no orchestrator found, so types.ts has no channels yet. Generate them with: pso channels:contracts --from <path to your orchestrator>");
     }
     notes.push(PROVIDER_SNIPPET(dir.replace(/^src\//, "")));
     notes.push(`configure the endpoint: ${bundler === "vite" ? "VITE_PSO_CHANNELS_URL" : bundler === "cra" ? "REACT_APP_PSO_CHANNELS_URL" : "globalThis.PSO_CHANNELS_URL"}=wss://<your orchestrator>/channels; allow your site's origin on the orchestrator (PSO_CHANNELS_ALLOWED_ORIGINS=https://your-app.example)`);

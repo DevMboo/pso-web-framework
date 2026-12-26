@@ -69,11 +69,10 @@ const apiErrors = `        include ${EDGE_INCLUDES.api};`;
 
 /** The edge gateway: TLS termination and host routing for every FEI, the API and the identity provider. */
 export function renderEdge(t: Topology): string {
-  const orch = t.orchestrator;
   const out: string[] = [header("#", `Edge gateway of environment "${t.env}": ${t.publicHosts.join(", ")}`), "", upgradeMap, "server_tokens off;",
     // Docker's embedded DNS: upstream names are resolved per request, so a restarted container (new address) is found again without reloading
     "resolver 127.0.0.11 valid=10s ipv6=off;", "client_max_body_size 25m;", ""];
-  const apiLocations = (prefix: string | null): string[] => !orch ? [] : [
+  const apiLocations = (prefix: string | null, orch: ResolvedService | undefined): string[] => !orch ? [] : [
     `    location ^~ ${prefix ?? "/"}${prefix ? "/" : ""} {`,
     `        set $pso_orchestrator https://${orch.name}:${orch.port};`,
     ...(prefix ? [`        rewrite ^${prefix}/(.*)$ /$1 break;`] : []),
@@ -98,7 +97,9 @@ export function renderEdge(t: Topology): string {
     const fs = t.frontends.filter((f) => f.host === host).sort((a, b) => b.basePath.length - a.basePath.length);
     const apis = [...new Set(fs.map((f) => f.info.orchestratorBasePath.replace(/\/+$/, "") || "/api"))];
     out.push(`# ${fs.map((f) => `${f.name}: ${f.url}`).join("; ")}`, "server {", ...tlsServer([host]), ...securityHeaders(true, "    ").filter((l) => /Strict-Transport/.test(l)), ...edgeErrors("browser"));
-    apis.forEach((a, i) => out.push(...(i === 0 ? apiLocations(a) : apiLocations(a).slice(0, apiLocations(a).findIndex((l) => l.includes("location = /channels"))))));
+    // the shells of one host share their orchestrator (resolveTopology refuses anything else)
+    const orch = t.orchestrators.find((s) => s.name === fs[0]!.orchestrator);
+    apis.forEach((a, i) => { const all = apiLocations(a, orch); out.push(...(i === 0 ? all : all.slice(0, all.findIndex((l) => l.includes("location = /channels"))))); });
     if (fs.length === 1) out.push(...toFei("/", fs[0]!.name));
     else {
       // released microfrontends live at /_mei/<name>/ of the host: each one is routed to the shell that mounts it
@@ -107,7 +108,10 @@ export function renderEdge(t: Topology): string {
     }
     out.push("}", "");
   }
-  out.push(`# API: ${t.api.origin}`, "server {", ...tlsServer([t.api.host]), ...securityHeaders(true, "    ").filter((l) => /Strict-Transport|nosniff/.test(l)), ...edgeErrors("api"), ...apiLocations(null), "}", "");
+  // one server block per orchestrator, each on its own public host
+  const apiServer = (api: { host: string; origin: string }, orch: ResolvedService | undefined): void => { out.push(`# API${orch && t.orchestrators.length > 1 ? ` of ${orch.name}` : ""}: ${api.origin}`, "server {", ...tlsServer([api.host]), ...securityHeaders(true, "    ").filter((l) => /Strict-Transport|nosniff/.test(l)), ...edgeErrors("api"), ...apiLocations(null, orch), "}", ""); };
+  if (!t.orchestrators.length) apiServer(t.api, undefined);
+  for (const o of t.orchestrators) apiServer(o.api!, o);
   if (t.identity?.provider === "keycloak") {
     const toIdp = ["        set $pso_idp https://idp:8443;", "        proxy_pass $pso_idp;", ...ind(8, proxyCommon("idp", false, t.httpsPort)), "        proxy_buffer_size 128k;", "        proxy_buffers 4 256k;"];
     out.push(`# identity provider: ${t.identity.issuer}`, "server {", ...tlsServer([t.identity.host]), ...edgeErrors("browser"),
@@ -344,7 +348,10 @@ export function renderCompose(t: Topology, c: InfraContract, mode: "stack" | "de
         Object.assign(env, { PSO_HTTP_TLS_CERT_FILE: `${CONTAINER_TLS}/tls.crt`, PSO_HTTP_TLS_KEY_FILE: `${CONTAINER_TLS}/tls.key`, PSO_SHUTDOWN_GRACE_MS: "5000" });
         // the browser origins allowed to open PSO Channels: exactly the declared shells' origins (no wildcard); production refuses to start
         // Channels without such a list. An application that states its own list keeps it
-        if (t.frontends.length && !("PSO_CHANNELS_ALLOWED_ORIGINS" in s.environment)) env["PSO_CHANNELS_ALLOWED_ORIGINS"] = [...new Set(t.frontends.map((f) => f.origin))].sort().join(",");
+        const shells = t.frontends.filter((f) => f.orchestrator === s.name);
+        if (shells.length && !("PSO_CHANNELS_ALLOWED_ORIGINS" in s.environment)) env["PSO_CHANNELS_ALLOWED_ORIGINS"] = [...new Set(shells.map((f) => f.origin))].sort().join(",");
+        // several orchestrators on one Redis: each has its own Channels topic and rate-limit counters (the application's own value wins)
+        for (const [k, v] of Object.entries(s.isolation)) if (!(k in s.environment)) env[k] = v;
         for (const u of t.services.filter((x) => x.role !== "orchestrator")) {
           env[`PSO_UPSTREAM_${up(u.name)}`] = `${u.name}:${u.port}`;
           if (u.prefix) env[`PSO_UPSTREAM_${up(u.name)}_PREFIX`] = u.prefix;
@@ -441,7 +448,7 @@ export function renderCompose(t: Topology, c: InfraContract, mode: "stack" | "de
     }
     const edgeDeps: Record<string, Y> = {};
     for (const f of t.frontends) edgeDeps[f.name] = { condition: "service_healthy" };
-    if (t.orchestrator) edgeDeps[t.orchestrator.name] = { condition: "service_healthy" };
+    for (const o of t.orchestrators) edgeDeps[o.name] = { condition: "service_healthy" };
     if (managedIdentity(t)) edgeDeps["idp"] = { condition: "service_healthy" };
     services["edge"] = {
       // the framework's edge image (nginx with the native error responses, no server identification): built locally by PSO from the
@@ -533,6 +540,7 @@ export function renderProcessEnv(t: Topology, c: InfraContract, s: ResolvedServi
   if (s.runtime !== "spring-boot" && s.role !== "orchestrator") lines.push(`PSO_SERVICE_NAME=${s.name}`, `PSO_SERVICE_PREFIX=${s.prefix || "/"}`);
   for (const n of c.services?.[s.name]?.secrets ?? []) lines.push(`${up(n)}=${secretRef(n)}`);
   if (t.redis) for (const v of s.redisVariables) lines.push(`${v}=${t.redis.provider === "container" ? `redis://default:\${${secretRef("redis-password")}}@127.0.0.1:${t.redis.port}/0` : secretRef("redis-url")}`);
+  for (const [k, v] of Object.entries(s.isolation)) if (!(k in s.environment)) lines.push(`${k}=${v}`);
   for (const [k, v] of Object.entries(s.environment).sort(([a], [b]) => (a < b ? -1 : 1))) lines.push(`${k}=${v}`);
   return lines.join("\n") + "\n";
 }

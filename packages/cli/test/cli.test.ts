@@ -33,8 +33,10 @@ test("create workspace/orchestrator/service wires ports and passes validate", as
     const v = await pso(ws, "validate", "--json");
     assert.equal(v.code, 0, v.out + v.err);
     assert.equal(JSON.parse(v.out).ok, true);
-    // a second orchestrator is refused
-    assert.equal((await pso(ws, "create", "orchestrator", "gw2", "--structure", "legacy")).code, 1);
+    // a second orchestrator is added on the next free port, and the workspace stays valid
+    assert.equal((await pso(ws, "create", "orchestrator", "gw2", "--structure", "legacy")).code, 0);
+    assert.equal((JSON.parse(read(ws, "pso.workspace.json")) as { services: Array<{ name: string; port: number }> }).services.find((s) => s.name === "gw2")?.port, 3001);
+    assert.equal((await pso(ws, "validate")).code, 0);
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
 

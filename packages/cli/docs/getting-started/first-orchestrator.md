@@ -165,7 +165,7 @@ HTTP 200 application/json; charset=utf-8
 ## 8. Common mistakes
 
 - Running `node src/main.ts`: it is not valid; use `npm run dev` or `pso dev`.
-- Creating a second orchestrator: a workspace has exactly one public entry point.
+- Creating a second orchestrator for more capacity or for another resource: run more instances, or add a module. A second one is for a separate public API ([several orchestrators](/orchestrator/architecture)).
 - Forgetting `npm install`: `pso dev` reports `dependencies are not installed`; pass `--install` to let it run `npm install`.
 - Removing `"src/.app/**/*"` from `tsconfig.json`: the guard is not compiled and start-up fails with an unknown guard.
 - `startup failed ... diagnostics=["PSO_..."]`: the registry or security configuration is invalid. Run `pso validate` for the full message.

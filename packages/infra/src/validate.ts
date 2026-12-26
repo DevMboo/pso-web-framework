@@ -76,9 +76,10 @@ export async function probe(root: string, p: Plan, override: { ca?: string; reso
     await check(`${f.name}: shell`, f.url, (r) => r.status !== 200 ? `HTTP ${r.status} (is a release published? pso frontend:publish ${f.name} --env ${t.env})` : !String(r.headers["strict-transport-security"] ?? "") ? "no Strict-Transport-Security header" : !/frame-ancestors 'none'/.test(String(r.headers["content-security-policy"] ?? "")) ? "no restrictive Content-Security-Policy" : undefined);
     await check(`${f.name}: runtime configuration`, `${f.origin}${f.basePath}pso-runtime-config.json`, (r) => { if (r.status !== 200) return `HTTP ${r.status}`; try { const j = JSON.parse(r.body.toString("utf8")) as { fei?: string; auth?: { kind?: string } }; return j.fei !== f.name ? `serves the configuration of ${j.fei}` : j.auth?.kind !== f.auth ? `auth is ${j.auth?.kind}, expected ${f.auth}` : undefined; } catch { return "not JSON"; } });
   }
-  if (t.orchestrator) {
-    await check("api: readiness through the edge", `${t.api.origin}/health/ready`, (r) => (r.status === 200 ? undefined : `HTTP ${r.status}`));
-    if (t.frontends[0]) await check(`api: same-origin path of ${t.frontends[0].name}`, `${t.frontends[0].origin}${t.frontends[0].info.orchestratorBasePath}/health/ready`, (r) => (r.status === 200 ? undefined : `HTTP ${r.status}`));
+  for (const o of t.orchestrators) {
+    await check(`api${t.orchestrators.length > 1 ? ` (${o.name})` : ""}: readiness through the edge`, `${o.api!.origin}/health/ready`, (r) => (r.status === 200 ? undefined : `HTTP ${r.status}`));
+    const shell = t.frontends.find((f) => f.orchestrator === o.name);
+    if (shell) await check(`api: same-origin path of ${shell.name}`, `${shell.origin}${shell.info.orchestratorBasePath}/health/ready`, (r) => (r.status === 200 ? undefined : `HTTP ${r.status}`));
   }
   if (t.identity?.provider === "keycloak") await check("identity: discovery", `${t.identity.issuer}/.well-known/openid-configuration`, (r) => { if (r.status !== 200) return `HTTP ${r.status}`; const j = JSON.parse(r.body.toString("utf8")) as { issuer?: string; token_endpoint?: string }; return j.issuer !== t.identity!.issuer ? `issuer is ${j.issuer}, the services expect ${t.identity!.issuer}` : j.token_endpoint !== t.identity!.tokenEndpoint ? `token endpoint ${j.token_endpoint} differs from the configured ${t.identity!.tokenEndpoint}` : undefined; });
   if (t.identity?.provider === "pso-dev") await check("identity: public keys", `${t.identity.issuer}/.well-known/jwks.json`, (r) => (r.status === 200 && /"keys"/.test(r.body.toString()) ? undefined : `HTTP ${r.status}`));

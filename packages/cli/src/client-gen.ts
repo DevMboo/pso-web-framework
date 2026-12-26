@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
-import { NAME_PATTERNS, contractSchemaProblems, findWorkspaceRoot, loadWorkspace } from "@pso/core";
+import { NAME_PATTERNS, contractSchemaProblems, findWorkspaceRoot, loadWorkspace, orchestratorsOf } from "@pso/core";
 import { CliError, writeFiles } from "./fsx.ts";
 import { str } from "./args.ts";
 import { camel, pascal } from "./templates.ts";
@@ -334,8 +334,8 @@ function contractHint(ctx: Ctx, target: string): string {
   const ws = root ? loadWorkspace(root).config : undefined;
   const svc = ws?.services.find((x) => x.name === target);
   if (!ws || !svc || svc.runtime === "spring-boot" || svc.runtime === "node") return `Create one first: pso make:contract <name> --service ${target} (or pso make:resource), then add its schemas`;
-  const orch = ws.services.find((x) => x.role === "orchestrator");
-  const folder = orch && root ? `${relative(root, orchestratorComponentDir(join(root, ...orch.path.split("/")), "contracts")).split("\\").join("/")}/` : "the contracts folder of the orchestrator";
+  const folders = root ? orchestratorsOf(ws).map((o) => `${relative(root, orchestratorComponentDir(join(root, ...o.path.split("/")), "contracts")).split("\\").join("/")}/`) : [];
+  const folder = folders.length ? folders.join(" or ") : "the contracts folder of the orchestrator";
   return `"${target}" is a ${svc.runtime} service, which has no contract folder of its own: write <name>.contract.json with "service": "${target}" in ${folder}`;
 }
 

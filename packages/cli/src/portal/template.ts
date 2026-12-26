@@ -94,8 +94,8 @@ const scripts = (root: string) => `<script src="${root}search-index.js?v=${ASSET
 
 export interface HomeModel { root: string; version: string; versions: SiteVersion[]; repository?: string; pages: DocPage[]; codeHtml: string; diagrams: { discovery: string; lifecycle: string; distributed: string } }
 
-/** The release this documentation describes (the CLI and its APIs report the numeric version, 0.3.0). */
-export const RELEASE_LABEL = "0.3.0-rc.1";
+/** The release this documentation describes (the CLI and its APIs report the same version). */
+export const RELEASE_LABEL = "0.3.2";
 
 /**
  * The ecosystem map of the home page: what talks to what, drawn from the implemented architecture. Requests go from a shell or

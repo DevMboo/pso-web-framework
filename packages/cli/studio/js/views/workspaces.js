@@ -7,7 +7,7 @@ export async function workspacesView() {
   return Page({ title: "Workspaces", question: "Which workspace am I inspecting and what does it contain?", docs: { path: "concepts/path-structure-working.html", text: "Workspace layout" } },
     el("p", { class: "callout info" }, icon("info"), "Studio inspects the single workspace it was started from. To inspect another one, run pso studio inside it."),
     Panel({ title: w.name, iconName: "folder-tree" },
-      KeyValues([["Environment", Badge(w.environment, w.environment === "production" ? "bad" : "neutral")], ["Services", String(w.services)], ["Orchestrator", ov.services.find((s) => s.role === "orchestrator")?.name ?? "none"],
+      KeyValues([["Environment", Badge(w.environment, w.environment === "production" ? "bad" : "neutral")], ["Services", String(w.services)], ["Orchestrators", ov.services.filter((s) => s.role === "orchestrator").map((s) => s.name).join(", ") || "none"],
         ["Dev session", sum.devSession ? `pso dev, pid ${sum.devSession.pid}` : "none"], ["Access", "read-only, loopback only"]])),
     Panel({ title: "Declared projects", iconName: "server" }, DataTable({
       caption: "Workspace projects", rows: ov.services, pageSize: 25, onRowClick: (s) => { location.hash = `#/services/${s.name}`; }, rowLabel: (s) => `Open ${s.name}`,

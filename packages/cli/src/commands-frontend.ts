@@ -1,10 +1,11 @@
+import { pickOrchestrator, projectOrchestrators } from "./orchestrators.ts";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import ts from "typescript";
-import { formatDiagnostic, hasErrors, projectPath, type FrontendDecl, type WorkspaceConfig } from "@pso/core";
+import { formatDiagnostic, hasErrors, orchestratorsOf, projectPath, type FrontendDecl, type WorkspaceConfig } from "@pso/core";
 import { BUILTIN_MIDDLEWARES, DEFAULT_FEI_PORT, DEFAULT_MEI_PORT, FRONTEND_FRAMEWORKS, flattenRoutes, frameworkOfDecl, withArticle, type FrontendFramework } from "@pso/frontend";
 import {
   FEI_FILE, MEI_FILE, ROUTES_FILE, TOOLCHAIN, FRAMEWORK_TOOLCHAIN, buildGraph, buildFeiManifest, buildRemoteManifest, freePort, generateProject, loadFrontends, readDecl, renderTree, validateEcosystem,
@@ -55,16 +56,19 @@ function report(root: string, c: WorkspaceConfig): { loaded: LoadedFrontends; ec
       if (/\bfetch\s*\(\s*["'`]https?:/.test(text)) eco.diagnostics.push({ code: "PSO_MEI_DIRECT_URL", severity: "error", message: `${m.project.name}: ${f.slice(root.length + 1).replace(/\\/g, "/")} calls an absolute URL with fetch: backend calls go through usePsoContext().api (orchestrator only)`, file: `${m.project.path}/src` });
     }
   }
-  const orch = c.services.find((s) => s.role === "orchestrator");
+  const orchs = orchestratorsOf(c), orch = orchs[0];
   for (const fei of loaded.feis) {
-    if (orch && fei.definition.orchestrator.service !== orch.name) eco.diagnostics.push({ code: "PSO_FEI_ORCHESTRATOR_UNKNOWN", severity: "error", message: `${fei.project.name}: ${FEI_FILE} names orchestrator "${fei.definition.orchestrator.service}" but the workspace's orchestrator is "${orch.name}"`, file: `${fei.project.path}/${FEI_FILE}` });
+    if (orch && !orchs.some((s) => s.name === fei.definition.orchestrator.service)) eco.diagnostics.push({ code: "PSO_FEI_ORCHESTRATOR_UNKNOWN", severity: "error", message: `${fei.project.name}: ${FEI_FILE} names orchestrator "${fei.definition.orchestrator.service}" but the workspace's ${orchs.length > 1 ? "orchestrators are" : "orchestrator is"} ${orchs.map((s) => `"${s.name}"`).join(", ")}`, file: `${fei.project.path}/${FEI_FILE}` });
     if (!orch) eco.diagnostics.push({ code: "PSO_FEI_ORCHESTRATOR_MISSING", severity: "error", message: `${fei.project.name} talks to orchestrator "${fei.definition.orchestrator.service}" but this workspace has none`, file: `${fei.project.path}/${FEI_FILE}`, hint: "Create it: pso create orchestrator <name>" });
   }
   // typed contracts: a project's generated copy must match the orchestrator it talks to
-  if (orch) {
+  const talksTo = projectOrchestrators(c, loaded);
+  for (const o of orchs) {
     try {
-      const current = buildContract(root, c).version;
-      for (const f of frontends(c)) {
+      const own = frontends(c).filter((f) => talksTo.get(f.name)?.name === o.name);
+      if (!own.length) continue;
+      const current = buildContract(root, c, o).version;
+      for (const f of own) {
         const file = join(root, ...f.path.split("/"), ...CONTRACT_FILE.split("/"));
         const have = existsSync(file) ? contractVersionOf(readFileSync(file, "utf8")) : undefined;
         if (have !== undefined && have !== current) eco.diagnostics.push({ code: "PSO_FRONTEND_CONTRACT_STALE", severity: "warning", message: `${f.name}: ${CONTRACT_FILE} is from orchestrator contract ${have}, the orchestrator is now at ${current}`, file: `${f.path}/${CONTRACT_FILE}`, hint: "Run: pso frontend:contracts" });
@@ -142,8 +146,7 @@ export async function createFrontend(ctx: Ctx, kind: "fei" | "mei"): Promise<num
   const domain = name.replace(/^(fei|mei)-/, "");
   const all = frontends(config);
   if (all.some((f) => f.name === name) || config.services.some((s) => s.name === name)) throw new CliError(`A project named "${name}" already exists in this workspace`);
-  const orch = config.services.find((s) => s.role === "orchestrator");
-  if (!orch) throw new CliError("This workspace has no orchestrator", "Create one first: pso create orchestrator <name>. Frontends talk only to the orchestrator");
+  if (!orchestratorsOf(config).length) throw new CliError("This workspace has no orchestrator", "Create one first: pso create orchestrator <name>. Frontends talk only to the orchestrator");
   const shells = all.filter((f) => f.kind === "fei");
   const hostFlag = str(ctx.flags["host"]);
   const host = kind === "mei" ? (hostFlag !== undefined ? withPrefix(hostFlag, "fei") : shells.length === 1 ? shells[0]!.name : undefined) : undefined;
@@ -153,6 +156,11 @@ export async function createFrontend(ctx: Ctx, kind: "fei" | "mei"): Promise<num
   const fwFlag = ctx.flags["framework"] === true ? "" : str(ctx.flags["framework"]);
   if (fwFlag !== undefined && !(FRONTEND_FRAMEWORKS as readonly string[]).includes(fwFlag)) throw new CliError(`Unknown --framework "${fwFlag}"`, `Supported: ${FRONTEND_FRAMEWORKS.join(", ")} (React is the default). Svelte, Lit, Next.js and Nuxt are not supported: see the documentation page "Frontend frameworks"`);
   const hostDecl = kind === "mei" ? shells.find((s) => s.name === host) : undefined;
+  // the orchestrator: a MEI uses the one of its host shell (they share its API client); a FEI the only one, or --orchestrator
+  const orchFlag = str(ctx.flags["orchestrator"]);
+  const hostOrch = hostDecl ? (readDecl(join(projectDir(root, hostDecl), FEI_FILE), "defineFEI").value as { orchestrator?: { service?: string } } | undefined)?.orchestrator?.service : undefined;
+  if (hostOrch !== undefined && orchFlag !== undefined && orchFlag !== hostOrch) throw new CliError(`${host} talks to the orchestrator "${hostOrch}": a microfrontend uses the one of its shell`, "Leave --orchestrator out, or choose another --host");
+  const orch = pickOrchestrator(config, orchFlag ?? (orchestratorsOf(config).length > 1 ? hostOrch : undefined));
   const framework: FrontendFramework = (fwFlag as FrontendFramework | undefined) ?? (hostDecl ? frontendFramework(root, hostDecl) : "react");
   const portFlag = str(ctx.flags["port"]);
   if (portFlag !== undefined && (!/^\d{4,5}$/.test(portFlag) || Number(portFlag) < 1024 || Number(portFlag) > 65535)) throw new CliError(`Invalid --port "${portFlag}"`, "Use a port between 1024 and 65535");
@@ -439,8 +447,9 @@ export const FRONTEND_COMMANDS: Record<string, Command> = {
       const { root, config } = requireWorkspace(ctx);
       const { loaded, eco } = report(root, config);
       if (hasErrors(eco.diagnostics) && ctx.flags["no-install-check"] !== true) { ctx.print(eco.diagnostics.map(formatDiagnostic).join("\n")); throw new CliError("The frontend declarations have errors", "Fix them (pso frontend:validate) before starting"); }
-      const orch = config.services.find((s) => s.role === "orchestrator");
-      const orchUrl = process.env["PSO_ORCHESTRATOR_URL"] ?? `http://localhost:${orch?.port ?? 3000}`;
+      // each project is proxied to the orchestrator it declares; PSO_ORCHESTRATOR_URL, when set, is one address for all of them
+      const talksTo = projectOrchestrators(config, loaded);
+      const orchUrlOf = (project: string): string => process.env["PSO_ORCHESTRATOR_URL"] ?? `http://localhost:${(talksTo.get(project) ?? orchestratorsOf(config)[0])?.port ?? 3000}`;
       const standalone = str(ctx.flags["standalone"]);
       const only = str(ctx.flags["only"]);
       let projects = [...loaded.feis.map((f) => ({ decl: frontends(config).find((x) => x.name === f.project.name)!, role: "fei" as const, shell: f as LoadedFei | undefined })), ...loaded.meis.map((m) => ({ decl: frontends(config).find((f) => f.name === m.project.name)!, role: "mei" as const, shell: loaded.feis.find((f) => f.definition.name === m.definition.host) }))];
@@ -451,8 +460,8 @@ export const FRONTEND_COMMANDS: Record<string, Command> = {
       if (!projects.length) throw new CliError("No frontend project to start");
       for (const p of projects) { requireInstalled(projectDir(root, p.decl), p.decl.name); if (!(await portFree(p.decl.port))) throw new CliError(`Port ${p.decl.port} (${p.decl.name}) is already in use`, "Stop the other process or change the port in pso.workspace.json and the project's declaration"); }
       const portOf = (s: LoadedFei | undefined) => s?.definition.server?.port ?? DEFAULT_FEI_PORT;
-      const children = projects.map((p) => npmRun(projectDir(root, p.decl), "dev", { PSO_ORCHESTRATOR_URL: orchUrl, PSO_FEI_PORT: String(portOf(p.shell)), ...(standalone ? { PSO_MEI_STANDALONE: "1" } : {}), FORCE_COLOR: "0" }, p.decl.name, ctx));
-      ctx.print(standalone ? `standalone: http://localhost:${projects[0]!.decl.port}/  (orchestrator proxied from ${orchUrl})` : `shell${projects.filter((p) => p.role === "fei").length > 1 ? "s" : ""}: ${projects.filter((p) => p.role === "fei").map((p) => `${p.decl.name} http://localhost:${portOf(p.shell)}/`).join("  ") || "(none)"}   microfrontends: ${projects.filter((p) => p.role === "mei").map((p) => `${p.decl.name}:${p.decl.port}`).join(", ") || "(none registered)"}   orchestrator: ${orchUrl}`);
+      const children = projects.map((p) => npmRun(projectDir(root, p.decl), "dev", { PSO_ORCHESTRATOR_URL: orchUrlOf(p.decl.name), PSO_FEI_PORT: String(portOf(p.shell)), ...(standalone ? { PSO_MEI_STANDALONE: "1" } : {}), FORCE_COLOR: "0" }, p.decl.name, ctx));
+      ctx.print(standalone ? `standalone: http://localhost:${projects[0]!.decl.port}/  (orchestrator proxied from ${orchUrlOf(projects[0]!.decl.name)})` : `shell${projects.filter((p) => p.role === "fei").length > 1 ? "s" : ""}: ${projects.filter((p) => p.role === "fei").map((p) => `${p.decl.name} http://localhost:${portOf(p.shell)}/`).join("  ") || "(none)"}   microfrontends: ${projects.filter((p) => p.role === "mei").map((p) => `${p.decl.name}:${p.decl.port}`).join(", ") || "(none registered)"}   orchestrator: ${[...new Set(projects.map((p) => orchUrlOf(p.decl.name)))].join(", ")}`);
       const stop = () => { for (const c of children) killTree(c); };
       process.once("SIGINT", stop); process.once("SIGTERM", stop);
       const codes = await Promise.all(children.map(exited));

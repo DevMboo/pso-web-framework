@@ -1,3 +1,4 @@
+import { orchestratorDir, pickOrchestrator, selectOrchestrators } from "./orchestrators.ts";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { NAME_PATTERNS, WORKSPACE_DIRS, derivePrefix, layoutMoves, servicePrefix, workspaceLayout, type ServiceDecl } from "@pso/core";
@@ -49,7 +50,7 @@ function springCrud(ctx: Ctx, root: string, svc: ServiceDecl, r: ResourceSpec): 
 
 export const STRUCTURE_COMMANDS: Record<string, Command> = {
   "make:crud": {
-    usage: "pso make:crud <resource> [--service <spring-service>] [--orchestrator] [--to <service>] [--plural <name>] [--fields \"code:string:unique:filter:sort,total:decimal:precision=12:scale=2:min=0\"] [--module <name>] [--dry-run] [--json]",
+    usage: "pso make:crud <resource> [--service <spring-service>] [--orchestrator[=<name>]] [--to <service>] [--plural <name>] [--fields \"code:string:unique:filter:sort,total:decimal:precision=12:scale=2:min=0\"] [--module <name>] [--dry-run] [--json]",
     summary: "Generate a complete CRUD resource in the official structures: in a Spring service (entity, Flyway migration, repository with database-level filters, request/response records, mapper, transactional service, controller with scopes, tests) and/or, with --orchestrator, the matching orchestrator module (DTOs, contract, provider, service, mapper, controller, routes) bound to that service",
     next: "`pso validate`; then `./mvnw test` in the service and `npm test` in the orchestrator",
     async run(ctx) {
@@ -58,14 +59,15 @@ export const STRUCTURE_COMMANDS: Record<string, Command> = {
       const svcName = str(ctx.flags["service"]);
       const svc = svcName ? config.services.find((s) => s.name === svcName) : undefined;
       if (svcName && !svc) throw new CliError(`Unknown service "${svcName}"`, `Known: ${config.services.map((s) => s.name).join(", ")}`);
-      const wantOrch = ctx.flags["orchestrator"] === true || svc?.role === "orchestrator";
+      const wantOrch = ctx.flags["orchestrator"] !== undefined || svc?.role === "orchestrator";
+      // the target is settled before anything is written: with several orchestrators it must be named
+      const target = wantOrch ? pickOrchestrator(config, str(ctx.flags["orchestrator"]) ?? (svc?.role === "orchestrator" ? svc.name : undefined)) : undefined;
       const spring = svc && svc.runtime === "spring-boot" ? svc : undefined;
       if (!spring && !wantOrch) throw new CliError("Name the Spring service with --service, and/or add --orchestrator", "Example: pso make:crud order --service sales --orchestrator");
       const rows: Array<{ path: string; action: string }> = [];
       if (spring) rows.push(...springCrud(ctx, root, spring, r));
-      if (wantOrch) {
-        const orch = config.services.find((s) => s.role === "orchestrator");
-        if (!orch) throw new CliError("This workspace has no orchestrator", "pso create orchestrator <name>");
+      if (target) {
+        const orch = target;
         const to = str(ctx.flags["to"]) ?? spring?.name;
         if (!to) throw new CliError("Which service serves the resource? Pass --to <service> (or --service <spring-service>)");
         if (!config.services.some((s) => s.name === to && s.role !== "orchestrator")) throw new CliError(`"${to}" is not a service of this workspace`, "Create it first, or bind later with pso crud:bind");
@@ -94,13 +96,15 @@ export const STRUCTURE_COMMANDS: Record<string, Command> = {
   },
 
   "crud:bind": {
-    usage: "pso crud:bind <module> --to <service> [--json]",
+    usage: "pso crud:bind <module> --to <service> [--orchestrator <name>] [--json]",
     summary: "Bind a CRUD module of the orchestrator to the microservice that serves its resource (the <R>_SERVICE contract constant and the metadata.services of its routes, together)",
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
-      const orch = config.services.find((s) => s.role === "orchestrator");
-      if (!orch) throw new CliError("This workspace has no orchestrator");
       const mod = kebab(ctx.positionals[0], "module name");
+      // the module usually says which orchestrator it is in; the same module in several needs a choice
+      const named = str(ctx.flags["orchestrator"]);
+      const having = selectOrchestrators(config, named).filter((o) => crudModules(orchestratorDir(root, o)).some((x) => x.module === mod));
+      const orch = having.length === 1 ? having[0]! : having.length ? pickOrchestrator(config, named) : selectOrchestrators(config, named)[0]!;
       const to = kebab(str(ctx.flags["to"]), "service name (--to)");
       if (!config.services.some((s) => s.name === to && s.role !== "orchestrator")) throw new CliError(`"${to}" is not a service of this workspace`, `Known: ${config.services.filter((s) => s.role !== "orchestrator").map((s) => s.name).join(", ")}`);
       const m = crudModules(join(root, ...orch.path.split("/"))).find((x) => x.module === mod);

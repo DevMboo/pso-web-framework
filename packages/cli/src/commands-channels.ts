@@ -129,7 +129,7 @@ export const CHANNEL_COMMANDS: Record<string, Command> = {
         ctx.print(["", `channel "${pattern}" is registered in ${mod}/MODULE.pso.ts (visibility ${visibility}${publishers.length ? `, publishers ${publishers.join(", ")}` : ""})`,
           ...(access ? [`${access.cls} starts CLOSED: every subscription is refused until you implement canSubscribe()`] : []),
           "client:", `  const channels = createPsoChannels({ url: "/channels", getToken });`, `  channels.subscribe(${JSON.stringify(params.length ? pattern.replace(/\{(\w+)\}/g, "<$1>") : pattern)}, { onEvent: (e) => console.log(e.type, e.payload) });`,
-          "next: pso channels:validate; the Spring side is `pso channels:enable --service <spring>` and `pso make:notifier`."].join("\n"));
+          "next: pso channels:validate; a service publishes after `pso channels:enable --service <service>` (Spring: and `pso make:notifier`)."].join("\n"));
       }
       return code;
     },
@@ -137,7 +137,7 @@ export const CHANNEL_COMMANDS: Record<string, Command> = {
 
   "channels:enable": {
     usage: "pso channels:enable [--service <name>] [--dry-run] [--json]",
-    summary: "Connect a service to PSO Channels through Dispatch: for a Spring service the starter, pso.channels and the channels.publish event; for an ASP.NET Core, Laravel, FastAPI or Django service the channels.publish event its SDK publishes; for the orchestrator @pso/channels and the Dispatch consumer that delivers events to browsers",
+    summary: "Connect a service to PSO Channels through Dispatch: for a Spring service the starter, pso.channels and the channels.publish event; for an ASP.NET Core, Laravel, FastAPI, Django or Rust service the channels.publish event its SDK publishes; for the orchestrator @pso/channels and the Dispatch consumer that delivers events to browsers",
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
       const dry = ctx.flags["dry-run"] === true;
@@ -181,7 +181,7 @@ export const CHANNEL_COMMANDS: Record<string, Command> = {
         }
         notes.push("note: enable Dispatch for the orchestrator (`pso dispatch:install <provider>`); production needs PSO_CHANNELS_BUS=redis with several instances");
       } else if (isNativeRuntime(svc.runtime)) {
-        // ASP.NET Core, Laravel, FastAPI and Django publish with their SDK's Channels publisher: only the contract file is needed
+        // ASP.NET Core, Laravel, FastAPI, Django and Rust publish with their SDK's Channels publisher: only the contract file is needed
         if (!installedNativeProvider(dir, svc.runtime)) throw new CliError(`${svc.name} has no Dispatch provider: channel events travel through Dispatch. Nothing was changed`, `Run: pso dispatch:install <redis|rabbitmq|kafka> --service ${svc.name}, then pso channels:enable --service ${svc.name}`);
         const rel = eventsFileOf(dir, svc.runtime, svc.name).replace(/[^/]+\.events\.json$/, "channels.events.json");
         if (!existsSync(join(dir, ...rel.split("/")))) {
@@ -193,6 +193,7 @@ export const CHANNEL_COMMANDS: Record<string, Command> = {
           laravel: "durable: $outbox->publishChannel('products', 'product.updated', $payload) inside DB::transaction(); best effort: app(\\Pso\\Dispatch\\Dispatcher::class)->publishChannel(...)",
           fastapi: 'durable: await Outbox(session, dispatch).publish_channel("products", "product.updated", payload) in the transaction; best effort: await dispatch.publish_channel(...)',
           django: 'durable: outbox.publish_channel("products", "product.updated", payload) inside transaction.atomic(); best effort: pso_django.dispatch.publish_channel(...)',
+          rust: 'durable: dispatch.store_channel(&mut tx, "products", "product.updated", payload, &PublishOptions::default()).await before tx.commit(); best effort: dispatch.publish_channel("products", "product.updated", payload, pso::publish_options(&req)).await',
         };
         notes.push(`publish: ${usage[svc.runtime]}`);
         notes.push(`note: the orchestrator delivers only to channels that list "${svc.name}" as a publisher (pso make:channel ... --publisher ${svc.name})`);

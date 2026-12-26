@@ -205,3 +205,54 @@ async fn concurrent_relays_never_publish_a_row_twice() {
     assert_eq!(scalar(&pool, "SELECT count(*) FROM pso_outbox WHERE published_at IS NULL").await, 0);
     assert_eq!(relays.iter().map(|r| r.counts().relayed).sum::<u64>(), 40);
 }
+
+#[tokio::test]
+async fn a_durable_channel_event_commits_with_the_data_and_is_relayed_with_its_id() {
+    const CHANNELS: &str = r#"{"events": [{"name": "channels.publish", "version": 1, "channel": "channels-events", "key": "channel",
+      "schema": {"type": "object", "required": ["v", "id", "type", "channel", "ts", "source", "payload"]}}]}"#;
+    let Some(pool) = database().await else { return };
+    let shared = Arc::new(MemoryTransport::new());
+    let mut registry = EventRegistry::new();
+    registry.add_document(&pso_json::parse(CHANNELS).unwrap(), "channels.events.json").unwrap();
+    let d = Dispatch::new(
+        "catalog",
+        DispatchSettings::default(),
+        Transport::Memory(Arc::clone(&shared)),
+        registry,
+        Idempotency::memory(),
+        quiet(),
+    );
+    let payload = || pso_json::object! { "productId" => "p-1" };
+    let mut db = pool.get().await.unwrap();
+    // a rollback discards it
+    let mut tx = db.transaction().await.unwrap();
+    d.store_channel(&mut tx, "products", "product.updated", payload(), &PublishOptions::default()).await.unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(scalar(&pool, "SELECT count(*) FROM pso_outbox").await, 0);
+    // a refused message writes nothing, and the transaction stays usable
+    let mut tx = db.transaction().await.unwrap();
+    let e = d.store_channel(&mut tx, "products", "product.updated", Value::Null, &PublishOptions::default()).await.unwrap_err();
+    assert_eq!(e.code, "PSO_CHANNEL_INVALID_PAYLOAD");
+    let options = PublishOptions { id: Some("evt-products-0001".to_owned()), ..PublishOptions::default() };
+    let id = d.store_channel(&mut tx, "products", "product.updated", payload(), &options).await.unwrap();
+    tx.commit().await.unwrap();
+    drop(db);
+    assert_eq!(id, "evt-products-0001");
+    let key: String = pool.get().await.unwrap().query_one("SELECT event_key FROM pso_outbox", &[]).await.unwrap().get(0).unwrap();
+    assert_eq!(key, "products", "the channel orders the events of one channel");
+
+    assert_eq!(OutboxRelay::new(d, pool, fast(20)).relay_once().await.unwrap(), 1);
+    let published = shared.published();
+    let envelope = pso_dispatch::envelope::Envelope::parse(&published[0].1, 1 << 20).unwrap();
+    assert_eq!(
+        (published[0].0.as_str(), envelope.event_type.as_str(), envelope.source.as_str()),
+        ("channels-events", "channels.publish", "catalog")
+    );
+    let m = &envelope.payload;
+    assert_eq!(m.get("id").and_then(Value::as_str), Some("evt-products-0001"));
+    assert_eq!(
+        (m.get("channel").and_then(Value::as_str), m.get("type").and_then(Value::as_str)),
+        (Some("products"), Some("product.updated"))
+    );
+    assert_eq!(m.get("payload"), Some(&payload()));
+}

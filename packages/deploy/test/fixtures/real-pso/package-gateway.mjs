@@ -1,12 +1,12 @@
 // Packages the generated orchestrator for deployment: compiled output + the runtime dependency CLOSURE (including transitive dependencies that
 // npm hoisted outside the project, such as those of the @pso packages), copied rather than linked so the tarball is self-contained.
-//   node package-gateway.mjs <workspace-dir> <artifacts-dir> <tarball-name>
+//   node package-gateway.mjs <workspace-dir> <artifacts-dir> <tarball-name> [project-dir]
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 
-const [ws, art, name = "gateway.tgz"] = process.argv.slice(2);
-const g = join(ws, "gateway"); const stage = join(art, `${name.replace(/\.tgz$/, "")}-stage`);
+const [ws, art, name = "gateway.tgz", project] = process.argv.slice(2);
+const g = project ?? join(ws, "gateway"); const stage = join(art, `${name.replace(/\.tgz$/, "")}-stage`);
 rmSync(stage, { recursive: true, force: true }); mkdirSync(stage, { recursive: true });
 cpSync(join(g, "dist"), join(stage, "dist"), { recursive: true }); cpSync(join(g, "package.json"), join(stage, "package.json")); if (existsSync(join(g, "pso.config.json"))) cpSync(join(g, "pso.config.json"), join(stage, "pso.config.json")); cpSync(join(ws, "pso.workspace.json"), join(stage, "pso.workspace.json"));
 

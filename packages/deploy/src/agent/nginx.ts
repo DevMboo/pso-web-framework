@@ -28,14 +28,15 @@ export interface VhostInput { app: string; release: string; services: RouteInsta
  * Can the web server read files under `dir`? nginx workers run as an unprivileged user (usually www-data); a directory below a home directory
  * with mode 750, or below the agent's own 700 directory, answers 403 for every file. Checked from the permission bits of the directory and its
  * existing ancestors: every one must be traversable by "others" (o+x), because the agent does not know the worker's groups. Returns the first
- * obstacle, or undefined. (A server whose workers share a group with the owner can still use it: the administrator says so by choosing staticRoot.)
+ * obstacle, or undefined. With `groupMayRead` (the administrator chose the directory: staticRoot), a directory its group can
+ * traverse is accepted too: the workers may share that group, or have an ACL, which shows in the same bits.
  */
-export function webServerCannotRead(dir: string, workerUser = "www-data"): string | undefined {
+export function webServerCannotRead(dir: string, o: { workerUser?: string; groupMayRead?: boolean } = {}): string | undefined {
   let p = dir; const chain: string[] = [];
   while (true) { chain.push(p); const up = posix.dirname(p); if (up === p) break; p = up; }
   for (const d of chain.reverse()) {
     let st: { mode: number }; try { st = statSync(d); } catch { continue; } // a directory that does not exist yet is created by the agent under an ancestor that does
-    if ((st.mode & 0o001) === 0) return `${d} is mode ${(st.mode & 0o777).toString(8)} and is not traversable by other users: the web server (${workerUser}) would answer 403 for every file below it`;
+    if ((st.mode & (o.groupMayRead ? 0o011 : 0o001)) === 0) return `${d} is mode ${(st.mode & 0o777).toString(8)} and is not traversable by other users: the web server (${o.workerUser ?? "www-data"}) would answer 403 for every file below it`;
   }
   return undefined;
 }
@@ -214,7 +215,7 @@ export function restoreProxy(home: string, policy: Pick<Policy, "nginxPrivilege"
 }
 
 // ------------------------------------------------------------------ discovery of existing configuration
-export interface VhostInfo { file: string; managed: boolean; app?: string; serverNames: string[]; listens: string[] }
+export interface VhostInfo { file: string; managed: boolean; app?: string; serverNames: string[]; listens: string[]; /** public ports on which this file answers for ANY name (a server without a domain) */ anyNamePorts?: string[] }
 
 export function discoverVhosts(dirs: string[]): VhostInfo[] {
   const out: VhostInfo[] = [];
@@ -228,7 +229,8 @@ export function discoverVhosts(dirs: string[]): VhostInfo[] {
         const app = /^# Managed by PSO Web \(app=([a-z0-9-]+)\)/.exec(text)?.[1];
         out.push({ file: st.isSymbolicLink() ? `${file} -> ${readlinkSync(file)}` : file, managed: !!app, ...(app ? { app } : {}),
           serverNames: [...text.matchAll(/^\s*server_name\s+([^;]+);/gm)].flatMap((m) => m[1]!.trim().split(/\s+/)),
-          listens: [...text.matchAll(/^\s*listen\s+([^;]+);/gm)].map((m) => m[1]!.trim()) });
+          listens: [...text.matchAll(/^\s*listen\s+([^;]+);/gm)].map((m) => m[1]!.trim()),
+          anyNamePorts: text.split(/^server \{/m).slice(1).filter((b) => /^\s*server_name\s+_;/m.test(b)).flatMap((b) => [...b.matchAll(/^\s*listen\s+(\d+)[^;]*;/gm)].map((m) => m[1]!)) });
       } catch { /* unreadable: ignored */ }
     }
   }
@@ -237,13 +239,19 @@ export function discoverVhosts(dirs: string[]): VhostInfo[] {
 
 export const defaultDiscoveryDirs = (policy: Pick<Policy, "nginxManagedDir">): string[] => [policy.nginxManagedDir, "/etc/nginx/sites-enabled", "/etc/nginx/conf.d", "/etc/nginx/http.d"];
 
-/** Conflicts between the planned file and configuration PSO does not own (same server_name and listen port). */
+/**
+ * Conflicts between the planned file and any other configuration (same server_name and listen port), another PSO application included: nginx only
+ * warns about it and serves the file it reads first, so one application would silently take the address of the other. The same holds for two
+ * PSO applications without a domain on one port.
+ */
 export function findConflicts(planned: { serverNames: string[]; listenPorts: string[] }, existing: VhostInfo[], app: string): string[] {
   const out: string[] = [];
   for (const v of existing) {
     if (v.managed && v.app === app) continue;
     const portOverlap = v.listens.some((l) => planned.listenPorts.includes(l.replace(/^.*:/, "").replace(/\s.*$/, "")));
     const nameOverlap = v.serverNames.some((n) => n !== "_" && planned.serverNames.includes(n));
+    const any = planned.serverNames.length === 0 && v.managed ? (v.anyNamePorts ?? []).filter((p) => planned.listenPorts.includes(p)) : [];
+    if (any.length) out.push(`${v.file} already answers for every name on port ${any.join(", ")} (managed by PSO for app "${v.app}"): give each application its own domain or port`);
     if (portOverlap && nameOverlap) out.push(`${v.file} already serves ${v.serverNames.filter((n) => planned.serverNames.includes(n)).join(", ")} on the same port${v.managed ? ` (managed by PSO for app "${v.app}")` : " (not managed by PSO)"}`);
   }
   return out;

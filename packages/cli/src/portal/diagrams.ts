@@ -38,7 +38,7 @@ export const DIAGRAMS: Record<string, DiagramDef> = {
   },
   distributed: {
     id: "distributed", title: "Distributed communication", kind: "fan",
-    summary: "One public entry point. Services are declared, never discovered by scanning, and discovery never grants authorization.",
+    summary: "Only an orchestrator is public. Services are declared, never discovered by scanning, and discovery never grants authorization.",
     nodes: [
       { label: "Client", sub: "browser, app, API consumer", detail: "Talks only to the orchestrator. Services are not published outside the private network.", group: "client" },
       { label: "PSO orchestrator", sub: "Node.js + TypeScript", detail: "Validates tokens, applies route policy, then forwards the request with hygienic headers (spoofed x-pso-* headers dropped, Authorization forwarded only on guarded routes, timeouts and body limits).", group: "core" },

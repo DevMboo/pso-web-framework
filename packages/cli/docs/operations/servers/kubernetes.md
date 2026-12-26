@@ -9,7 +9,7 @@ related: [operations/servers/overview, operations/servers/connect-a-server, oper
 > [!STATUS]
 > The Kubernetes connection provider is exercised by the test suite against a real cluster: kind v0.33.0 with the node image `kindest/node:v1.36.4`, kubectl 1.36, a local registry pulled by digest, and a deployer bound only to the namespace Role below.
 >
-> **Not validated:** on a managed cluster (EKS, AKS, GKE and others) or with authentication plug-ins such as cloud CLIs; NetworkPolicy enforcement depends on your cluster's network plug-in and was not measured.
+> **Not validated:** on a managed cluster (EKS, AKS, GKE and others) or with authentication plug-ins such as cloud CLIs. NetworkPolicy enforcement depends on your cluster's network plug-in: on kind, a pod without `dependsOn` was blocked from the service.
 >
 > **By design:** PSO creates no cluster, namespace, RBAC object, Ingress, certificate or registry, and spends no money. The release signature is checked by PSO before it applies anything; it is not enforced inside the cluster.
 
@@ -128,6 +128,8 @@ The **release is the images file**: one image per service, pinned to a digest, b
   "orchestrator": "registry.example.com/shop/orchestrator@sha256:3f1c…",
   "catalog": "registry.example.com/shop/catalog@sha256:9ab0…" } }
 ```
+
+**Several orchestrators** are several services with a `route`. PSO does not read `pso.workspace.json` here, so give each additional one its own `PSO_CHANNELS_REDIS_PREFIX` and `RATE_LIMIT_PREFIX` in `env` when they share a Redis ([several orchestrators](/orchestrator/architecture)).
 
 **The registry is yours.** Build, test and scan the images in your CI, push them to a registry the cluster can pull from (with an `imagePullSecret` on the namespace's default ServiceAccount if it is private), and write the digests the push reported. PSO does not build images in a cluster and does not run pipelines there.
 

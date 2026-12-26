@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { WorkspaceConfig } from "@pso/core";
+import { orchestratorsOf, type WorkspaceConfig } from "@pso/core";
 import { analyzeOrchestrator, routeRows } from "./http-static.ts";
 
 /**
@@ -88,9 +88,11 @@ export function mappedPaths(serviceDir: string): Array<{ method: string; path: s
 export function planSpringSecurity(root: string, ws: WorkspaceConfig): SpringPlan {
   const findings: SpringFinding[] = [];
   const changes: SpringPlan["changes"] = [];
-  const orch = ws.services.find((s) => s.role === "orchestrator");
-  if (!orch) return { findings, changes };
-  const rows = routeRows(join(root, ...orch.path.split("/")), analyzeOrchestrator(join(root, ...orch.path.split("/"))));
+  const orchs = orchestratorsOf(ws);
+  if (!orchs.length) return { findings, changes };
+  const seen = new Set<string>();
+  const rows = orchs.flatMap((orch) => { const dir = join(root, ...orch.path.split("/")); return routeRows(dir, analyzeOrchestrator(dir)); })
+    .filter((r) => { const k = `${r.service}|${r.method}|${r.path}|${r.public}`; if (seen.has(k)) return false; seen.add(k); return true; });
   const bySvc = new Map<string, typeof rows>();
   for (const r of rows) if (r.service) bySvc.set(r.service, [...(bySvc.get(r.service) ?? []), r]);
   for (const svc of ws.services.filter((s) => s.runtime === "spring-boot")) {

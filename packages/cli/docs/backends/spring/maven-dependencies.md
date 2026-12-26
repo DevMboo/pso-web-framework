@@ -11,7 +11,7 @@ related: [backends/spring/maven-bom, operations/containers/build-and-deploy, sec
 
 ## Supported
 
-For the installed `0.3.0-rc.1` distribution, generated services request `com.pso:*:0.3.0-rc.1` through the BOM; its portable package carries matching Maven artifacts for `pso java:install`. A CLI run from this framework checkout instead reads `dependency/java/pom.xml` and uses `0.3.0-SNAPSHOT`. See [Maven BOM and Java versions](/backends/spring/maven-bom). The `0.1.0` release run below is an illustrative older fixed-version example, not the installed rc.8 artifact set.
+For the installed `0.3.2` distribution, generated services request `com.pso:*:0.3.2` through the BOM; its portable package carries matching Maven artifacts for `pso java:install`. A CLI run from this framework checkout instead reads `dependency/java/pom.xml` and uses `0.3.0-SNAPSHOT`. See [Maven BOM and Java versions](/backends/spring/maven-bom). The `0.1.0` release run below is an illustrative older fixed-version example, not the installed rc.8 artifact set.
 
 - **Maven Wrapper.** Every service has `mvnw`, `mvnw.cmd` and `.mvn/wrapper/maven-wrapper.properties` pinned to Maven 3.9.9 with `distributionSha256Sum`. Builds do not depend on a global Maven.
 - **One BOM.** Generated POMs import `com.pso:pso-bom`, so every PSO starter shares one version (`pso.version`) and Spring Boot's versions stay managed by the parent. See [Maven BOM and SNAPSHOTs](/backends/spring/maven-bom).

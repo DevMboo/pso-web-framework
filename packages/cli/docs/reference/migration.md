@@ -14,7 +14,7 @@ Only the current documentation version is published; `docs/versions.json` lists 
 ## An upgrade procedure
 
 1. **Commit** your current state so the upgrade is a reviewable diff.
-2. Update a portable installation with the trusted package of the new release (for 0.3.0-rc.1: `pso update install --package <extracted-zip>\.pso-install\packages\0.3.0-rc.1.psopkg`, from the ZIP on [Downloads](/downloads/index)), or update and rebuild a framework checkout. Run `pso java:install` after changing releases if you use Spring services ([installation](/getting-started/installation)); the installed 0.3.0-rc.1 CLI uses `com.pso:*:0.3.0-rc.1`, while this source checkout builds its own `0.3.0-SNAPSHOT` artifacts.
+2. Update a portable installation with the trusted package of the new release (for 0.3.2: `pso update install --package <extracted-zip>\.pso-install\packages\0.3.2.psopkg`, from the ZIP on [Downloads](/downloads/index)), or update and rebuild a framework checkout. Run `pso java:install` after changing releases if you use Spring services ([installation](/getting-started/installation)); the installed 0.3.2 CLI uses `com.pso:*:0.3.2`, while this source checkout builds its own `0.3.0-SNAPSHOT` artifacts.
 3. `pso validate` and `pso config:validate`: new rules show up as diagnostics, not as run-time surprises.
 4. Preview changes to generated files with the generators' `--dry-run`, e.g. `pso docker:init --dry-run`. A differing file is reported as a conflict and never overwritten silently.
 5. Apply what you want by hand or with `--force` for files you never edited; review the diff.
@@ -38,6 +38,16 @@ Nothing below changes the behavior of existing code without you opting in, excep
 | Ports | `pso create service --port <n>` | optional |
 | Configuration | `logging.level` is a schema key; `PSO_LOG_FORMAT`/`PSO_LOG_COLOR` are variables | none |
 | Telemetry | OTLP export defaults to protobuf; exporter packages were updated | see [observability](/operations/observability/observability) |
+
+## From 0.3.0-rc.1 to 0.3.2
+
+After updating the CLI and running `pso java:install`:
+
+1. Spring services: set `<pso.version>` of each service to `0.3.2`. The libraries changed since `0.3.0-rc.1`, so a service that stays on the old number keeps the old behavior.
+2. ASP.NET Core, Laravel, FastAPI and Django services: the development kit keeps the number `0.3.0`, but its packages were rebuilt. The next command that prepares the service copies the new packages to `.pso/vendor/`, and a lock file written by 0.3.0-rc.1 no longer matches their hashes. Resolve the lock again with the ecosystem's own tool and commit it. For .NET, first delete the `pso.*` directories of the NuGet cache (`~/.nuget/packages`), because NuGet does not replace a cached package that has the same version.
+3. Commit, then run `pso infra:consolidate` to preview how older infrastructure files move into `.infra/` ([the .infra directory](/operations/engine/overview)).
+4. Servers: `pso agent:upgrade <connection> --yes`. The new agent refuses two applications that claim the same domain and port, and a static site that nginx cannot read, so review a plan before the next deployment.
+5. Several orchestrators are optional: a workspace with one orchestrator does not change.
 
 ## Edge protection and Channels origins (0.3.0-rc.1)
 

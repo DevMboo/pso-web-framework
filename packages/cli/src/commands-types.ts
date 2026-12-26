@@ -1,3 +1,5 @@
+import { str } from "./args.ts";
+import { selectOrchestrators } from "./orchestrators.ts";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CliError } from "./fsx.ts";
@@ -48,30 +50,32 @@ ${members(guards)}
 
 export const TYPES_COMMANDS: Record<string, Command> = {
   "types": {
-    usage: "pso types [--check] [--dry-run] [--json]",
+    usage: "pso types [--orchestrator <name>] [--check] [--dry-run] [--json]",
     summary: "Write src/pso-types.d.ts in the orchestrator: the registered service names and the guard names as TypeScript types, so the compiler checks them wherever they are named (--check: exit 1 when the file is missing or out of date)",
     next: "`npm run typecheck` in the orchestrator; run `pso types` again after adding a service or a guard",
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
-      const orch = config.services.find((s) => s.role === "orchestrator");
-      if (!orch) throw new CliError("The workspace has no orchestrator", "Run `pso create orchestrator <name>` first");
-      const orchDir = join(root, ...orch.path.split("/"));
-      const services = config.services.filter((s) => s.role !== "orchestrator").map((s) => s.name).sort();
-      const guards = guardNames(orchDir);
-      const text = typesSource(services, guards);
-      const file = join(orchDir, ...TYPES_FILE.split("/"));
-      const current = existsSync(file) ? readFileSync(file, "utf8").replace(/\r\n/g, "\n") : undefined;
-      const upToDate = current === text;
-      const rel = `${orch.path}/${TYPES_FILE}`;
-      if (ctx.flags["check"] === true) {
-        emit(ctx, { file: rel, upToDate, services, guards }, upToDate ? `${rel} is up to date (${services.length} service(s), ${guards.length} guard(s))` : `${rel} is ${current === undefined ? "missing" : "out of date"}: run \`pso types\``);
-        return upToDate ? 0 : 1;
+      const done: Array<{ data: Record<string, unknown>; text: string; failed: boolean }> = [];
+      for (const orch of selectOrchestrators(config, str(ctx.flags["orchestrator"]))) {
+        const orchDir = join(root, ...orch.path.split("/"));
+        const services = config.services.filter((s) => s.role !== "orchestrator").map((s) => s.name).sort();
+        const guards = guardNames(orchDir);
+        const text = typesSource(services, guards);
+        const file = join(orchDir, ...TYPES_FILE.split("/"));
+        const current = existsSync(file) ? readFileSync(file, "utf8").replace(/\r\n/g, "\n") : undefined;
+        const upToDate = current === text;
+        const rel = `${orch.path}/${TYPES_FILE}`;
+        if (ctx.flags["check"] === true) {
+          done.push({ data: { file: rel, upToDate, services, guards }, text: upToDate ? `${rel} is up to date (${services.length} service(s), ${guards.length} guard(s))` : `${rel} is ${current === undefined ? "missing" : "out of date"}: run \`pso types\``, failed: !upToDate });
+          continue;
+        }
+        const dry = ctx.flags["dry-run"] === true;
+        const action = upToDate ? "unchanged" : current === undefined ? "created" : "updated";
+        if (!dry && !upToDate) { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); }
+        done.push({ data: { dryRun: dry, file: rel, action, services, guards }, text: `${dry ? "[dry-run] " : ""}${action.padEnd(10)} ${rel}\nservices: ${services.join(", ") || "(none)"}\nguards:   ${guards.join(", ")}`, failed: false });
       }
-      const dry = ctx.flags["dry-run"] === true;
-      const action = upToDate ? "unchanged" : current === undefined ? "created" : "updated";
-      if (!dry && !upToDate) { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); }
-      emit(ctx, { dryRun: dry, file: rel, action, services, guards }, `${dry ? "[dry-run] " : ""}${action.padEnd(10)} ${rel}\nservices: ${services.join(", ") || "(none)"}\nguards:   ${guards.join(", ")}`);
-      return 0;
+      emit(ctx, done.length === 1 ? done[0]!.data : { orchestrators: done.map((x) => x.data) }, done.map((x) => x.text).join("\n\n"));
+      return done.some((x) => x.failed) ? 1 : 0;
     },
   },
 };

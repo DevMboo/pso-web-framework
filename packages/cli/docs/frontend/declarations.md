@@ -64,7 +64,7 @@ export default defineFEI({
 });
 ```
 
-- `orchestrator.service` must be the workspace's orchestrator. `basePath` is a same-origin path; the API client never accepts an absolute URL.
+- `orchestrator.service` must be an orchestrator of the workspace; a MEI names the one of its shell. `basePath` is a same-origin path; the API client never accepts an absolute URL.
 - `middlewares` is the navigation pipeline in order. `authentication` and `authorization` are mandatory while authentication is `jwt`, `authentication` must run before `authorization`, and nothing may run before `authentication` (a custom middleware must not see an unauthenticated navigation).
 - Each microfrontend has a **mount path** it owns exclusively. Paths cannot be parameterized, nested inside another mount, or start with `/api`, `/_mei`, `/_pso`, `/_fei`, `/health` or `/channels`: those belong to the API, the remote artifacts and PSO itself.
 - `scopes` are what the user needs to **enter** the MEI. They hide navigation and block loading the MEI; they are a user-experience mechanism.
