@@ -1,5 +1,5 @@
 //! The token revocation list (`PSO_JWT_REVOCATION_FILE`), with the shared contract of every PSO runtime
-//! (`support/fixtures/contracts/revocation/cases.json`):
+//! (`contracts/revocation/cases.json`):
 //!
 //! ```json
 //! {"jti": ["id", "..."], "subjects": [{"sub": "user-1", "issuedBefore": 1766188800}, {"sub": "user-2", "issuedBefore": "2025-12-20T00:00:00Z"}]}

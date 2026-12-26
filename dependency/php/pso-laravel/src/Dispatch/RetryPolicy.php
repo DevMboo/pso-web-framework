@@ -6,7 +6,7 @@ namespace Pso\Dispatch;
 
 /**
  * The retry policy of a consumer group: inline back-off (default) or broker-side delayed redelivery (retryMode "delayed"). The schedule, the
- * tiers, the attempt header and the topology names are identical in every runtime (support/fixtures/contracts/dispatch/delayed-retry.json):
+ * tiers, the attempt header and the topology names are identical in every runtime (contracts/dispatch/delayed-retry.json):
  * a consumer group may move between runtimes.
  */
 final class RetryPolicy

@@ -12,7 +12,7 @@
 //! - [`outbox`]: the transactional outbox (`pso_outbox`) and its relay, on `pso-data`.
 //! - [`channels`]: events for PSO Channels (browsers), published now or stored in the outbox.
 //!
-//! The rules are fixed by the shared contracts in `support/fixtures/contracts/dispatch`, which the tests of this crate read.
+//! The rules are fixed by the shared contracts in `contracts/dispatch`, which the tests of this crate read.
 
 pub mod channels;
 pub mod engine;

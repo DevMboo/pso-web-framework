@@ -173,10 +173,10 @@ async function main() {
   say("\n== 1. generate (PSO CLI) ==");
   let t0 = Date.now();
   gwPort = await freePort(); idpPort = await freePort();
-  let ok = pso(base, "create", "workspace", "shop").status === 0;
-  ok &&= pso(ws, "create", "orchestrator", "gw", "--port", String(gwPort)).status === 0;
-  ok &&= pso(ws, "create", "service", "catalog", "--runtime", "spring-boot", "--port", "8081", "--db", "postgres").status === 0;
-  ok &&= pso(ws, "create", "service", "orders", "--runtime", "spring-boot", "--port", "8082").status === 0;
+  let ok = pso(base, "create", "workspace", "shop", "--layout", "flat").status === 0;
+  ok &&= pso(ws, "create", "orchestrator", "gw", "--port", String(gwPort), "--structure", "legacy").status === 0;
+  ok &&= pso(ws, "create", "service", "catalog", "--runtime", "spring-boot", "--port", "8081", "--db", "postgres", "--structure", "legacy").status === 0;
+  ok &&= pso(ws, "create", "service", "orders", "--runtime", "spring-boot", "--port", "8082", "--structure", "legacy").status === 0;
   ok &&= pso(ws, "make:resource", "products", "--service", "catalog", "--scopes", "catalog:read").status === 0;                               // GET  /products        -> catalog
   ok &&= pso(ws, "make:resource", "product-entries", "--service", "catalog", "--method", "POST", "--scopes", "catalog:write").status === 0;   // POST /product-entries -> catalog
   ok &&= pso(ws, "make:resource", "orders", "--service", "orders", "--scopes", "orders:read").status === 0;                                   // GET  /orders          -> orders (resource named like the service)

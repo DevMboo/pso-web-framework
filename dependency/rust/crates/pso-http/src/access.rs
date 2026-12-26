@@ -48,7 +48,7 @@ pub struct Requirement {
 }
 
 impl Requirement {
-    /// Whether `principal` meets the requirement (the shared rule of `support/fixtures/contracts/conformance/http.json`).
+    /// Whether `principal` meets the requirement (the shared rule of `contracts/conformance/http.json`).
     pub fn allows(&self, principal: &Principal) -> bool {
         self.scopes.iter().all(|s| principal.has_scope(s)) && (self.roles.is_empty() || self.roles.iter().any(|r| principal.has_role(r)))
     }

@@ -139,7 +139,7 @@ public sealed record TokenCheckSettings(string? RevocationFile, int RevocationRe
 
 public sealed class RevocationListException(string message) : Exception(message);
 
-/// <summary>The operator's revocation list: revoked token ids and per-subject cut-off times (see support/fixtures/contracts/revocation).</summary>
+/// <summary>The operator's revocation list: revoked token ids and per-subject cut-off times (see contracts/revocation).</summary>
 public sealed class RevocationList
 {
     public const long MaxBytes = 4 * 1024 * 1024;

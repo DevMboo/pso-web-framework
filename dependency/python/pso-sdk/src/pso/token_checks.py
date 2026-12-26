@@ -5,7 +5,7 @@ introspection. A rejection is the ordinary invalid-token 401 (:class:`pso.securi
 the caller never learns why. The reason (``revoked``, ``inactive``, ``introspection_unavailable``) goes to the log only. Tokens and
 the client secret are never logged; the introspection cache is keyed by the SHA-256 of the token, never the token itself.
 
-Revocation file (``PSO_JWT_REVOCATION_FILE``), the shared contract ``support/fixtures/contracts/revocation/cases.json``::
+Revocation file (``PSO_JWT_REVOCATION_FILE``), the shared contract ``contracts/revocation/cases.json``::
 
     {"jti": ["id", ...], "subjects": [{"sub": "user-1", "issuedBefore": 1766188800 | "2025-12-20T00:00:00Z"}]}
 

@@ -1,4 +1,4 @@
-//! Correlation ids and W3C trace context, with the rules shared by every runtime (`support/fixtures/contracts/conformance/http.json`).
+//! Correlation ids and W3C trace context, with the rules shared by every runtime (`contracts/conformance/http.json`).
 //!
 //! - An incoming correlation id of 8 to 64 characters from `[A-Za-z0-9._-]` is kept; anything else (or none) is replaced by a new UUID.
 //! - An incoming valid `traceparent` is continued with a new span id; otherwise a new sampled trace starts.

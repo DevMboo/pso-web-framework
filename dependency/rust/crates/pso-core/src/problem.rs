@@ -1,7 +1,7 @@
 //! The PSO error standard: RFC 9457 Problem Details, identical in every runtime.
 //!
 //! Members are written in this order: `type, title, status, detail, instance, code, correlationId, errors, error` (the last one is the
-//! deprecated legacy code). The catalog is the one in `support/fixtures/contracts/problem/catalog.json`; a test compares them.
+//! deprecated legacy code). The catalog is the one in `contracts/problem/catalog.json`; a test compares them.
 
 use std::fmt::{self, Write as _};
 

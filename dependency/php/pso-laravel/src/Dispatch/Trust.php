@@ -65,7 +65,7 @@ final class Trust
     /**
      * May the service named by an envelope publish this event type? A signature proves WHO sent a message, not that the sender owns the
      * event: the declaration names its publisher (from): only that service; the envelope names this service itself: only an event it
-     * publishes; otherwise any service whose signature verifies. Identical in every runtime (support/fixtures/contracts/dispatch/producers.json).
+     * publishes; otherwise any service whose signature verifies. Identical in every runtime (contracts/dispatch/producers.json).
      */
     public static function producerAllowed(string $self, EventDecl $decl, string $claimedSource): bool
     {

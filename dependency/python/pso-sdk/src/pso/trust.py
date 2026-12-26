@@ -97,7 +97,7 @@ def is_service_name(s: str) -> bool:
 def producer_allowed(self_source: str, decl: "EventDecl", claimed_source: str) -> bool:
     """May the service named by an envelope publish this event type? A signature proves WHO sent a message, not that the sender owns
     the event: the declaration names its publisher (``from``): only that service; the envelope names this service itself: only an event
-    it publishes; otherwise any service whose signature verifies. Identical in every runtime (support/fixtures/contracts/dispatch/producers.json)."""
+    it publishes; otherwise any service whose signature verifies. Identical in every runtime (contracts/dispatch/producers.json)."""
     if decl.from_ is not None:
         return claimed_source == decl.from_
     return claimed_source != self_source or decl.publish

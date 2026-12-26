@@ -7,7 +7,7 @@
 //! - best effort, sent now: [`Dispatch::publish_channel`] (lost if the broker is down);
 //! - durable, with the data: [`Dispatch::store_channel`] in the transaction that changes it (the outbox relays it at least once).
 //!
-//! The message and its refusals are those of every runtime (`support/fixtures/contracts/channels/envelope.json`):
+//! The message and its refusals are those of every runtime (`contracts/channels/envelope.json`):
 //! `{v, id, type, channel, ts, correlationId?, source, payload}`, refused with `PSO_CHANNEL_INVALID_CHANNEL`,
 //! `PSO_CHANNEL_INVALID_EVENT`, `PSO_CHANNEL_INVALID_PAYLOAD` or `PSO_CHANNEL_PAYLOAD_TOO_LARGE` before anything is sent.
 

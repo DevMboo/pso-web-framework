@@ -28,7 +28,7 @@ public sealed record DispatchRetryPolicy(string Mode, int MaxAttempts, IReadOnly
     public IReadOnlyList<int> Tiers => [.. DelaysAfterAttempt.Distinct().Order()];
 }
 
-/// <summary>Headers, names, durations and validation of delayed redelivery: identical in every runtime (support/fixtures/contracts/dispatch/delayed-retry.json).</summary>
+/// <summary>Headers, names, durations and validation of delayed redelivery: identical in every runtime (contracts/dispatch/delayed-retry.json).</summary>
 public static class DispatchRetry
 {
     public const string Inline = "inline", Delayed = "delayed";

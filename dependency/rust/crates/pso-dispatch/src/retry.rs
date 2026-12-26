@@ -1,7 +1,7 @@
 //! The retry policy of a consumer group: in-process back-off (the default) or delayed redelivery by the broker (`delayed`).
 //!
 //! The schedule, the tiers, the attempt header and the topology names are the same in every runtime
-//! (`support/fixtures/contracts/dispatch/delayed-retry.json`), so a consumer group can move between runtimes with retries pending.
+//! (`contracts/dispatch/delayed-retry.json`), so a consumer group can move between runtimes with retries pending.
 
 use std::collections::BTreeMap;
 

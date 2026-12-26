@@ -1,5 +1,5 @@
 # The Rust SDK of PSO: the crates a generated Rust service depends on. Original PSO code, except the tier-3 crates listed in
-# support/docs/implementation/rust-runtime-plan.md (async runtime, TLS, cryptography), each pinned to an exact version.
+# the runtime plan (async runtime, TLS, cryptography), each pinned to an exact version.
 [workspace]
 resolver = "3"
 members = ["crates/*"]

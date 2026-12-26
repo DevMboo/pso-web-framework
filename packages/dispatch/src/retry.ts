@@ -1,7 +1,7 @@
 /**
  * Broker-side delayed redelivery (`dispatch.retry.mode: "delayed"`): the policy arithmetic, the headers a scheduled retry carries and the
  * names of the retry topology. Every runtime implements the same rules.
- * Shared cross-language fixtures live in support/fixtures/contracts/dispatch/delayed-retry.json (the cases they all must agree on).
+ * Shared cross-language fixtures live in contracts/dispatch/delayed-retry.json (the cases they all must agree on).
  */
 export type RetryMode = "inline" | "delayed";
 export const RETRY_MODES: readonly RetryMode[] = ["inline", "delayed"];

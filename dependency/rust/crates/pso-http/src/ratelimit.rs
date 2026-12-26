@@ -1,4 +1,4 @@
-//! Rate limiting with the token-bucket rules shared by every runtime (`support/fixtures/contracts/ratelimit/contract.json`).
+//! Rate limiting with the token-bucket rules shared by every runtime (`contracts/ratelimit/contract.json`).
 //!
 //! A policy allows `limit` requests per `window_seconds` with bursts of `burst`. The client is the peer address or, when the peer is a
 //! trusted proxy, the rightmost address of `X-Forwarded-For` that is not itself a trusted proxy (a value the client prepended is never

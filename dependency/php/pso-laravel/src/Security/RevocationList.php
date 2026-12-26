@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Pso\Security;
 
 /**
- * The PSO revocation list (contract: support/fixtures/contracts/revocation/cases.json). A JSON object with the optional keys "jti" (token ids,
+ * The PSO revocation list (contract: contracts/revocation/cases.json). A JSON object with the optional keys "jti" (token ids,
  * exact and case-sensitive) and "subjects" ({sub, issuedBefore}: every token of that subject issued strictly before the cut-off, or without a
  * numeric iat, is revoked). Anything else is refused as a whole: a list is never half-applied.
  */

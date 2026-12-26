@@ -1,7 +1,7 @@
 """Retry policy of a consumer group: inline back-off (default) or broker-side delayed redelivery (``retry_mode="delayed"``).
 
 The schedule, the tiers, the attempt header and the topology names are identical in every runtime (shared fixture
-``support/fixtures/contracts/dispatch/delayed-retry.json``): a consumer group may move between runtimes.
+``contracts/dispatch/delayed-retry.json``): a consumer group may move between runtimes.
 """
 
 from __future__ import annotations
