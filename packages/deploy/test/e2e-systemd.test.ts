@@ -157,7 +157,7 @@ test("a unit that PSO does not own is never touched; sanitized service logs are 
   assert.match(sysd("systemctl --user is-active pso-foreign-svc-r1-0.service"), /^active$/, "the foreign unit still runs");
   assert.equal(sysd("systemctl --user is-enabled pso-foreign-svc-r1-0.service 2>&1 || true").includes("enabled"), false);
   const logs = await call<any>("logs.read", { app: "sd-orchestrator", service: "web" });
-  assert.match(logs.source, /journal|log file/); assert.doesNotMatch(logs.text, /S3cr3t-Db-Pa55/);
+  assert.match(logs.source, /application log of web/); assert.match(logs.text, /Started [\s\S]*--- application output ---/); assert.doesNotMatch(logs.text, /S3cr3t-Db-Pa55/);
   sysd("systemctl --user stop pso-foreign-svc-r1-0.service; rm -f ~/.config/systemd/user/pso-foreign-svc-r1-0.service");
   evidence["logs"] = { source: logs.source };
 });

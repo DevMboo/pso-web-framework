@@ -3672,9 +3672,10 @@ ${errs.map((e) => `  ${e.path}: ${e.message}`).join("\n")}`);
       const f = readdirSync8(this.slotDir(app, rid)).filter((x) => x.startsWith(`${opts.service}-`) && x.endsWith(".json")).sort()[0];
       const slot = f ? readJson(join9(this.slotDir(app, rid), f), void 0) : void 0;
       if (slot?.supervisor === "systemd") {
-        const j = journalTail(unitNameFor(slot), Math.round(bytes / 80));
-        if (j.ok) return { source: `systemd journal of ${unitNameFor(slot)}; sanitized by pattern only`, text: j.text };
-        return { source: `application log file of ${opts.service} (${rid}); the journal was not readable: ${j.reason}`, text: tailLog(slot.logFile, bytes) };
+        const j = journalTail(unitNameFor(slot), 10), out2 = tailLog(slot.logFile, bytes);
+        return { source: `application log of ${opts.service} (${rid}), after the last systemd events of its unit${j.ok ? "" : ` (not readable: ${j.reason})`}; sanitized`, text: j.ok && j.text.trim() ? `${j.text.trimEnd()}
+--- application output ---
+${out2}` : out2 };
       }
       return { source: `application log of ${opts.service} (${rid}); written by the application, sanitized by pattern only`, text: slot ? tailLog(slot.logFile, bytes) : "" };
     }

@@ -8,9 +8,9 @@ related: [orchestrator/pso/overview, orchestrator/nestjs/controllers, orchestrat
 prerequisites: [A PSO workspace (pso create workspace), Node.js 24 or newer]
 ---
 > [!STATUS]
-> **Implemented and verified.** A generated NestJS orchestrator ran in development and as its container with a Spring Boot service, PostgreSQL and Keycloak, behind the edge and with mutual TLS to the service, and a React shell with a microfrontend called it from a browser.
+> **Implemented and verified.** A generated NestJS orchestrator ran in development and as its container with a Spring Boot service, PostgreSQL and Keycloak, behind the edge and with mutual TLS to the service, and a React shell with a microfrontend called it from a browser. It was also published over SSH to a disposable Linux server (systemd and nginx, a container and not an external cloud), updated and rolled back under traffic.
 >
-> **Not validated:** a deployment to a server (`pso release:deploy`) or to Kubernetes.
+> **Not validated:** a deployment to Kubernetes.
 >
 > **Not implemented:** PSO Channels, file uploads and downloads, and PSO Dispatch. The commands refuse, and an application that uses them does not start.
 

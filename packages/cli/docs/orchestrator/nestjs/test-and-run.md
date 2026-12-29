@@ -65,6 +65,33 @@ The container is the one of every PSO orchestrator: user `1000`, read-only file 
 
 Without an identity provider the orchestrator does not start (`PSO_SEC_MISSING`): protected routes are never opened by a missing setting.
 
+## Publish to a server
+
+The deployment is the one of every PSO application ([deploy to a VPS](/operations/servers/deploy-to-a-vps)). The artifact holds the compiled project and its production packages:
+
+```bash
+pso docker:init --vendor                  # the PSO packages go into vendor/pso
+pso build --service gateway
+mkdir -p artifacts/gateway
+cp -r orchestrators/gateway/{dist,vendor,package.json,.npmrc} artifacts/gateway/
+(cd artifacts/gateway && npm install --omit=dev)
+tar -czf artifacts/gateway.tgz -C artifacts/gateway .
+```
+
+```ts title="deploy/gateway.deployment.pso.ts (the service)"
+service: {
+  name: "app", runtime: "node", start: ["node", "dist/main.js"], route: { path: "/" },
+  health: { readyPath: "/health/ready", timeoutSeconds: 60 }, shutdownGraceSeconds: 15,
+  env: {
+    PSO_UPSTREAM_CATALOG: "127.0.0.1:8101",       // the internalPort of the service
+    PSO_UPSTREAM_CATALOG_PREFIX: "/catalog",      // its prefix in pso.workspace.json; without it every call is a 404
+    PSO_JWT_ISSUER: "https://idp.example.com", PSO_JWT_AUDIENCE: "shop-api", PSO_JWT_JWKS_URI: "https://idp.example.com/.well-known/jwks.json",
+  },
+},
+```
+
+A Spring service counts requests by the address of its caller, and behind an orchestrator every user has the same one. Its default in `staging` and `prod` is 300 requests per minute in total: raise `PSO_RATE_LIMIT_PER_MINUTE` of the service, or the orchestrator answers `502` (`PSO_UPSTREAM_REJECTED`) above it.
+
 ## Configuration
 
 The variables are those of the PSO orchestrator ([environment variables](/reference/environment-variables)): `PSO_JWT_*`, `PSO_UPSTREAM_<NAME>*`, `PSO_HTTP_TLS_*`, `RATE_LIMIT_*` and the limits. Do not write a secret in the project.

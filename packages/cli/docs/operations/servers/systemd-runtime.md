@@ -42,7 +42,7 @@ One file per service instance and release, named `pso-<application>-<service>-<r
 - `ExecStart` is the argv array you declared, each word quoted for systemd, with an absolute program path (resolved from the agent's `PATH`). There is no shell.
 - `KillMode=control-group`, `KillSignal=SIGTERM` and `TimeoutStopSec` = your `shutdownGraceSeconds` plus a margin: systemd sends SIGTERM, waits the real grace period and only then kills. `NoNewPrivileges=yes` is set.
 - **Secrets are never in the unit file.** They are in an environment file (mode 600, in the agent's private directory) that the unit reads.
-- Output goes to the release's log file; `pso release:logs` returns the journal of the unit when the user's journal is readable, and says which source it used when it is not. Both are sanitized.
+- Output goes to the release's log file; `pso release:logs <environment> --service <name>` returns the end of that file, after the last ten systemd events of the unit (starts, crashes, restarts) when the user's journal is readable. Both are sanitized. An agent installed before this change returns only the systemd events: run `pso agent:upgrade <connection> --yes`.
 
 ## What you get
 

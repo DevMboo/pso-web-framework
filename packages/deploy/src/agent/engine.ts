@@ -277,7 +277,11 @@ export class Engine {
       const as = this.appState(app); const rid = as.active?.release; if (!rid) return { source: `service ${opts.service}`, text: "" };
       const f = readdirSync(this.slotDir(app, rid)).filter((x) => x.startsWith(`${opts.service}-`) && x.endsWith(".json")).sort()[0];
       const slot = f ? readJson<SlotState | undefined>(join(this.slotDir(app, rid), f), undefined) : undefined;
-      if (slot?.supervisor === "systemd") { const j = journalTail(unitNameFor(slot), Math.round(bytes / 80)); if (j.ok) return { source: `systemd journal of ${unitNameFor(slot)}; sanitized by pattern only`, text: j.text }; return { source: `application log file of ${opts.service} (${rid}); the journal was not readable: ${j.reason}`, text: tailLog(slot.logFile, bytes) }; }
+      if (slot?.supervisor === "systemd") {
+        // the unit appends the output of the application to its log file; the journal only has what systemd says about the unit (starts, crashes)
+        const j = journalTail(unitNameFor(slot), 10), out = tailLog(slot.logFile, bytes);
+        return { source: `application log of ${opts.service} (${rid}), after the last systemd events of its unit${j.ok ? "" : ` (not readable: ${j.reason})`}; sanitized`, text: j.ok && j.text.trim() ? `${j.text.trimEnd()}\n--- application output ---\n${out}` : out };
+      }
       return { source: `application log of ${opts.service} (${rid}); written by the application, sanitized by pattern only`, text: slot ? tailLog(slot.logFile, bytes) : "" };
     }
     const last = this.history(app, 1)[0]; return last ? { source: `deployment ${last.id}`, text: tailLog(this.logFile(app, last.id), bytes) } : { source: "none", text: "" };

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- `pso release:logs <environment> --service <name>` shows the output of an application that runs under systemd. It showed only the messages of
+  systemd (started, stopped). Now the last systemd events come first and the application's log follows. Servers need `pso agent:upgrade`.
+- Documentation: a server deployment needs `PSO_UPSTREAM_<NAME>_PREFIX` next to the address of a service, or its calls answer `404`.
+
+### Tested
+- The NestJS orchestrator on a Linux server: published over SSH with a Spring service and PostgreSQL, updated and rolled back under traffic.
+
 ## 0.3.2 — Level 0: create a workspace and start developing
 
 First release since `0.3.0-rc.1`; it also contains everything listed under 0.3.1, which was not released on its own. The npm packages
