@@ -5,11 +5,11 @@
  * engine and Studio must agree on.
  */
 
-export const SERVICE_RUNTIMES = ["node", "spring-boot", "dotnet", "laravel", "fastapi", "django", "rust"] as const;
+export const SERVICE_RUNTIMES = ["node", "spring-boot", "dotnet", "laravel", "fastapi", "django", "rust", "nestjs"] as const;
 export type ServiceRuntime = (typeof SERVICE_RUNTIMES)[number];
 
 /** The runtimes a microservice (role "service") can use; the orchestrator is always node. */
-export const BACKEND_RUNTIMES = ["spring-boot", "dotnet", "laravel", "fastapi", "django", "rust"] as const satisfies readonly ServiceRuntime[];
+export const BACKEND_RUNTIMES = ["spring-boot", "dotnet", "laravel", "fastapi", "django", "rust", "nestjs"] as const satisfies readonly ServiceRuntime[];
 export type BackendRuntime = (typeof BACKEND_RUNTIMES)[number];
 /** The permanent default backend runtime. */
 export const DEFAULT_BACKEND_RUNTIME: BackendRuntime = "spring-boot";
@@ -45,6 +45,7 @@ export const RUNTIMES: Readonly<Record<ServiceRuntime, RuntimeFacts>> = {
   fastapi: { id: "fastapi", language: "Python", framework: "FastAPI", health: "/health/ready", appliesPrefix: true, structures: ["native"], containerUser: "10001:10001", startPeriod: "30s", limits: { memory: "384m", cpus: "1.0" }, dispatchWorker: false, packages: "python" },
   django: { id: "django", language: "Python", framework: "Django", health: "/health/ready", appliesPrefix: true, structures: ["native"], containerUser: "10001:10001", startPeriod: "30s", limits: { memory: "384m", cpus: "1.0" }, dispatchWorker: true, packages: "python" },
   rust: { id: "rust", language: "Rust", framework: "PSO for Rust", health: "/health/ready", appliesPrefix: true, structures: ["native"], containerUser: "10001:10001", startPeriod: "20s", limits: { memory: "128m", cpus: "1.0" }, dispatchWorker: false, packages: "cargo", experimental: true },
+  nestjs: { id: "nestjs", language: "TypeScript", framework: "NestJS", health: "/health/ready", appliesPrefix: true, structures: ["native"], containerUser: "10001:10001", startPeriod: "30s", limits: { memory: "384m", cpus: "1.0" }, dispatchWorker: false, packages: "npm", experimental: true },
 };
 
 export const isServiceRuntime = (v: unknown): v is ServiceRuntime => typeof v === "string" && (SERVICE_RUNTIMES as readonly string[]).includes(v);

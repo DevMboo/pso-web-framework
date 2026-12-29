@@ -14,7 +14,7 @@
 const P = "node_modules/@pso/";
 const rule = (cls, id, re, note) => ({ cls, id, re, note });
 
-export const PUBLIC_SDK_PACKAGES = ["core", "http", "security", "dispatch", "channels", "channels-client", "react-channels", "frontend-client", "frontend-react", "frontend-angular", "frontend-vue", "testing"];
+export const PUBLIC_SDK_PACKAGES = ["core", "http", "security", "nestjs", "dispatch", "channels", "channels-client", "react-channels", "frontend-client", "frontend-react", "frontend-angular", "frontend-vue", "testing"];
 export const PROPRIETARY_PACKAGES = ["cli", "deploy", "frontend", "infra"];
 
 export const RULES = [

@@ -5,6 +5,7 @@ import type { Vars } from "../templates.ts";
 import { pascal } from "../templates.ts";
 import type { Ecosystem } from "./sdk.ts";
 import { PSO_SDK_VERSION } from "./sdk.ts";
+import { nodeVendorSpecs } from "../vendor.ts";
 
 /**
  * What PSO knows about each non-Spring backend runtime: its template, the tools and commands of its ecosystem, its production server and,
@@ -27,6 +28,8 @@ export interface RuntimeIntegration {
   lock: string[][];
   /** installs the locked dependencies */
   install: string[][];
+  /** true when `install` has nothing to do (absent: it always runs; most ecosystems check that themselves, quickly) */
+  installed?(projectDir: string): boolean;
   /** compiles / checks; `pso build` runs it after `install`, so it never repeats an install step */
   build: string[][];
   test: string[][];
@@ -123,7 +126,41 @@ export const INTEGRATIONS: Readonly<Record<NativeRuntime, RuntimeIntegration>> =
     containerUser: "10001:10001",
     healthcheck: (p, m, h) => curlHealth(p, m, h),
   },
+  nestjs: {
+    runtime: "nestjs", label: "NestJS 12 (experimental, Node.js 24)", ecosystem: "npm", template: "service-nestjs",
+    // the PSO packages are the ones of the orchestrator: they travel in vendor/pso, the paths package.json names from the start
+    vars: (i) => ({ name: i.name, port: i.port, prefix: i.prefix, dbname: i.dbname, dotenv: ".env", ...nodeVendorSpecs() }),
+    crudFiles: () => (rel) => /^src\/modules\/products\/|V1__create_products\.sql$|^tests\/products\./.test(rel),
+    lock: [["npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"]],
+    // npm ci always deletes node_modules first: it is skipped while they are the ones of package-lock.json
+    install: [["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]],
+    installed: npmInstalled,
+    build: [["npm", "run", "build"]],
+    test: [["npm", "test"]],
+    // the service reads PORT and HOST (pso dev sets both); it is compiled again on the next start, there is no in-process reload
+    dev: () => ["npm", "run", "dev"],
+    migration: (dir, name) => ({ files: { [`migrations/V${nextSqlVersion(join(dir, "migrations"))}__${name.replace(/-/g, "_")}.sql`]: sqlMigration(name) } }),
+    containerUser: "10001:10001",
+    healthcheck: (p, m, h) => curlHealth(p, m, h),
+  },
 };
+
+/** The install steps that still have something to do in this project. */
+export const installSteps = (i: RuntimeIntegration, projectDir: string): string[][] => (i.installed?.(projectDir) ? [] : i.install);
+
+/** Whether node_modules holds exactly what package-lock.json names (npm records what it installed in node_modules/.package-lock.json). */
+export function npmInstalled(dir: string): boolean {
+  type Entry = { version?: string; integrity?: string; optional?: boolean; peer?: boolean };
+  const packages = (f: string): Record<string, Entry> => (JSON.parse(readFileSync(f, "utf8")) as { packages?: Record<string, Entry> }).packages ?? {};
+  try {
+    const wanted = packages(join(dir, "package-lock.json")), have = packages(join(dir, "node_modules", ".package-lock.json"));
+    const same = (a?: Entry, b?: Entry): boolean => !!a && !!b && a.version === b.version && a.integrity === b.integrity;
+    // a lock that package.json has moved past is npm ci's to refuse
+    const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Record<string, unknown>, root = wanted[""] as Record<string, unknown> | undefined;
+    const inStep = ["dependencies", "devDependencies"].every((k) => JSON.stringify(Object.entries(manifest[k] ?? {}).sort()) === JSON.stringify(Object.entries(root?.[k] ?? {}).sort()));
+    return inStep && Object.entries(wanted).every(([k, e]) => k === "" || (have[k] ? same(e, have[k]) : e.optional === true)) && Object.keys(have).every((k) => k in wanted);
+  } catch { return false; }
+}
 
 /** The next version of a folder of `V<n>__<name>.sql` migrations (1 when there is none). */
 export function nextSqlVersion(dir: string): number {

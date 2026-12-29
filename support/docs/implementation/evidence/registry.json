@@ -778,6 +778,108 @@
           "artifact": "support/docs/implementation/evidence/tutorials/rust-testing-coverage-watch.txt"
         }
       ]
+    },
+    "backends/nestjs/configuration": {
+      "verified": 2,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/nestjs-backend.txt"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/cli/test/runtime-nestjs.test.ts"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/nestjs/test/service.test.ts"
+        }
+      ]
+    },
+    "backends/nestjs/database": {
+      "verified": 2,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/nestjs-backend.txt"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/cli/test/runtime-nestjs.test.ts"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/nestjs/test/database.test.ts"
+        }
+      ]
+    },
+    "backends/nestjs/dispatch": {
+      "verified": 3,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/nestjs-backend.txt"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/cli/test/runtime-nestjs.test.ts"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/nestjs/test/service.test.ts"
+        }
+      ]
+    },
+    "backends/nestjs/overview": {
+      "verified": 5,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/nestjs-backend.txt"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/cli/test/runtime-nestjs.test.ts"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/nestjs/test/service.test.ts"
+        }
+      ]
+    },
+    "backends/nestjs/security": {
+      "verified": 1,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/nestjs-backend.txt"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/cli/test/runtime-nestjs.test.ts"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/nestjs/test/service.test.ts"
+        }
+      ]
+    },
+    "backends/nestjs/testing": {
+      "verified": 2,
+      "evidence": [
+        {
+          "kind": "transcript",
+          "artifact": "support/docs/implementation/evidence/tutorials/nestjs-backend.txt"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/cli/test/runtime-nestjs.test.ts"
+        },
+        {
+          "kind": "test",
+          "artifact": "packages/nestjs/test/service.test.ts"
+        }
+      ]
     }
   }
 }

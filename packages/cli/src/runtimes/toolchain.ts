@@ -75,6 +75,15 @@ export const TOOLCHAINS: Readonly<Record<Exclude<BackendRuntime, "spring-boot">,
     image: { ref: "pso-toolchain-rust", build: join(TOOLCHAINS_DIR, "rust") },
     caches: [{ volume: "pso-toolchain-cargo", target: "/cargo/registry" }],
   },
+  nestjs: {
+    runtime: "nestjs",
+    tools: [
+      { bin: "node", versionArgs: ["--version"], parse: /(\d+\.\d+\.\d+)/, min: "24.0.0", role: "Node.js (build, tests, the service)", install: "https://nodejs.org/en/download" },
+      { bin: "npm", versionArgs: ["--version"], parse: /(\d+\.\d+\.\d+)/, min: "11.0.0", role: "npm (dependencies, lock file; it comes with Node.js)", install: "https://nodejs.org/en/download" },
+    ],
+    image: { ref: "node:24.18.0-trixie-slim" },
+    caches: [{ volume: "pso-toolchain-npm", target: "/root/.npm" }],
+  },
 };
 
 const newer = (a: string, b: string): boolean => {

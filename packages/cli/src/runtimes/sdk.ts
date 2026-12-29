@@ -19,7 +19,7 @@ import { CliError } from "../fsx.ts";
 /** The version of the development kits this CLI generates projects against (the CLI and the kits are released together). */
 export const PSO_SDK_VERSION = "0.3.0";
 
-export type Ecosystem = "nuget" | "composer" | "python" | "cargo";
+export type Ecosystem = "nuget" | "composer" | "python" | "cargo" | "npm";
 const here = dirname(fileURLToPath(import.meta.url));
 
 /** `files` keys are `<ecosystem>/<file>` (the same keys a project's .pso-kit.json records); `roots` maps an ecosystem to its directory. */

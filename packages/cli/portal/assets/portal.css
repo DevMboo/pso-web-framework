@@ -20,7 +20,7 @@
   --pso-pink: #e66fb0; --pso-periwinkle: #7d90ff;
   /* official colours of the technology marks (portal/assets/tech/ATTRIBUTION.md) */
   --brand-react: #61dafb; --brand-angular: #0f0f11; --brand-vue: #4fc08d; --brand-spring: #6db33f; --brand-dotnet: #512bd4; --brand-laravel: #ff2d20;
-  --brand-fastapi: #009688; --brand-django: #092e20; --brand-rust: #000000; --brand-java: #000000; --brand-php: #777bb4; --brand-python: #3776ab; --brand-javascript: #f7df1e;
+  --brand-fastapi: #009688; --brand-django: #092e20; --brand-rust: #000000; --brand-nestjs: #e0234e; --brand-java: #000000; --brand-php: #777bb4; --brand-python: #3776ab; --brand-javascript: #f7df1e;
   --brand-typescript: #3178c6; --brand-node: #5fa04e; --brand-docker: #2496ed; --brand-postgresql: #4169e1; --brand-redis: #ff4438; --brand-rabbitmq: #ff6600;
   --brand-kafka: #231f20; --brand-nginx: #009639; --brand-keycloak: #4d4d4d; --brand-opentelemetry: #000000; --brand-jaeger: #66cfe3; --brand-maven: #c71a36;
   --brand-npm: #cb3837; --brand-composer: #885630; --brand-nuget: #004880; --brand-pypi: #3775a9; --brand-uv: #de5fe9;
@@ -516,7 +516,7 @@ html:not(.tech-js) .tech-bar [role="tablist"], html:not(.tech-js) .tech-select {
 .ti { width: 1em; height: 1em; flex: none; vertical-align: -0.14em; color: var(--brand-mark, currentColor); }
 .ti-react { --brand-mark: var(--brand-react); } .ti-angular { --brand-mark: var(--brand-angular); } .ti-vue { --brand-mark: var(--brand-vue); }
 .ti-spring { --brand-mark: var(--brand-spring); } .ti-dotnet { --brand-mark: var(--brand-dotnet); } .ti-laravel { --brand-mark: var(--brand-laravel); }
-.ti-fastapi { --brand-mark: var(--brand-fastapi); } .ti-django { --brand-mark: var(--brand-django); } .ti-rust { --brand-mark: var(--brand-rust); } .ti-java { --brand-mark: var(--brand-java); }
+.ti-fastapi { --brand-mark: var(--brand-fastapi); } .ti-django { --brand-mark: var(--brand-django); } .ti-rust { --brand-mark: var(--brand-rust); } .ti-nestjs { --brand-mark: var(--brand-nestjs); } .ti-java { --brand-mark: var(--brand-java); }
 .ti-php { --brand-mark: var(--brand-php); } .ti-python { --brand-mark: var(--brand-python); } .ti-javascript { --brand-mark: var(--brand-javascript); }
 .ti-typescript { --brand-mark: var(--brand-typescript); } .ti-node { --brand-mark: var(--brand-node); } .ti-docker { --brand-mark: var(--brand-docker); }
 .ti-postgresql { --brand-mark: var(--brand-postgresql); } .ti-redis { --brand-mark: var(--brand-redis); } .ti-rabbitmq { --brand-mark: var(--brand-rabbitmq); }

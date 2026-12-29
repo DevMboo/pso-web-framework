@@ -182,6 +182,7 @@ The calls go through `UpstreamClient`, `PsoHttpClient`, `IPsoServiceClient`, Lar
 | FastAPI | `app/clients/<service>.py` (async client) | Pydantic v2 models, `StrEnum` |
 | Django | `clients/<service>.py` (sync client) | frozen dataclasses with `from_json` / `to_json`, `StrEnum` |
 | Rust (experimental) | `src/clients/<service>.rs`, declared in `src/clients/mod.rs` and `src/lib.rs` | `#[derive(Json)]` structs (unknown members allowed, `None` left out) and unit enums; a query struct per operation with query parameters |
+| NestJS (experimental) | the client in `src/modules/<module>/providers/`, its types in `contracts/`, listed in the module (`--module` is required) | TypeScript types + an injectable client on `UpstreamClient` ([Calls to other services](/backends/nestjs/http-client)) |
 
 In the native runtimes, `decimal` is `decimal` (C#), a `string` (PHP) or `Decimal` (Python); `date` / `date-time` are `DateOnly` / `DateTimeOffset`, `\DateTimeImmutable`, `date` / `datetime`; optional properties without a value are left out of request bodies. Method names follow the runtime (`OrdersGetAsync`, `ordersGet`, `orders_get`); each method also takes extra headers (an `Idempotency-Key`, for example) and the caller's bearer token, which the SDK forwards under its usual rules.
 

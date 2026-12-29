@@ -123,7 +123,7 @@ const filesUnder = (dir: string, ext: string, depth = 4): string[] => {
   return readdirSafe(dir).flatMap((f) => { const q = join(dir, f); if (f === "bin" || f === "obj" || f === ".venv" || f === "vendor" || f === "node_modules") return []; if (f.endsWith(ext)) return [q]; try { return filesUnder(q, ext, depth - 1); } catch { return []; } });
 };
 const anyFile = (files: string[], re: RegExp): boolean => files.some((f) => { try { return re.test(readFileSync(f, "utf8")); } catch { return false; } });
-const NATIVE_OUTBOX: Record<NativeRuntime, NativeOutbox> = {
+const NATIVE_OUTBOX: Record<Exclude<NativeRuntime, "nestjs">, NativeOutbox> = {
   dotnet: {
     present: (dir) => anyFile(filesUnder(join(dir, "src"), ".cs"), /\.AddPsoOutbox\(\)/),
     missing: "Call modelBuilder.AddPsoOutbox() in OnModelCreating of your DbContext and add an EF Core migration (pso make:migration add-pso-outbox); pso.AddPsoDatabase<YourDbContext>() then registers IPsoOutbox",
@@ -157,6 +157,8 @@ function target(ctx: Ctx): { root: string; svc: ServiceDecl; dir: string } {
   const candidates = config.services.filter((s) => s.runtime === "spring-boot" || isNativeRuntime(s.runtime) || s.role === "orchestrator");
   const name = str(ctx.flags["service"]);
   const svc = name ? candidates.find((s) => s.name === name) : candidates.length === 1 ? candidates[0] : undefined;
+  // reached without --service (the only candidate); with it, nestjs-make.ts has already refused
+  if (svc?.runtime === "nestjs") throw new CliError("PSO Dispatch is not available in the experimental NestJS runtime. Nothing was changed", "Publish and consume events in a service of another runtime, or call the service over HTTP (pso make:client)");
   if (!svc) throw new CliError(name ? `"${name}" is not a backend service of this workspace` : "Name the service with --service", `Candidates: ${candidates.map((s) => s.name).join(", ") || "(none)"}`);
   return { root, svc, dir: join(root, ...svc.path.split("/")) };
 }
@@ -375,7 +377,7 @@ export const DISPATCH_COMMANDS: Record<string, Command> = {
       const dry = ctx.flags["dry-run"] === true;
       if (svc.runtime === "rust") return rustOutbox(ctx, svc, dir, dry);
       if (isNativeRuntime(svc.runtime)) {
-        const o = NATIVE_OUTBOX[svc.runtime];
+        const o = NATIVE_OUTBOX[svc.runtime as Exclude<NativeRuntime, "nestjs">]; // target() refused a NestJS service
         if (!o.present(dir)) throw new CliError(`${svc.name} (${integrationOf(svc.runtime).label}) has the PSO outbox in its SDK, but this project does not set it up`, o.missing);
         emit(ctx, { service: svc.name, runtime: svc.runtime, changed: [], present: true, publish: o.publish },
           `${svc.name} (${integrationOf(svc.runtime).label}): the transactional outbox is already set up; nothing to change\npublish: ${o.publish}`);

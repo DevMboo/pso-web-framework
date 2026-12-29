@@ -10,6 +10,7 @@ import { JAVA_COMMANDS } from "./commands-java.ts";
 import { DISPATCH_COMMANDS } from "./commands-dispatch.ts";
 import { DB_COMMANDS } from "./commands-db.ts";
 import { HTTP_COMMANDS } from "./commands-http.ts";
+import { withNestjs } from "./runtimes/nestjs-make.ts";
 import { STRUCTURE_COMMANDS } from "./commands-structure.ts";
 import { AI_COMMANDS } from "./commands-ai.ts";
 import { DIST_COMMANDS } from "./commands-dist.ts";
@@ -45,8 +46,8 @@ export const MAX_ARGS: Readonly<Record<string, number>> = {
   "dispatch:outbox": 0, "dispatch:providers": 0, "dispatch:remove": 0, "dispatch:validate": 0, "dist": 2, "docker:build": 0, "docker:init": 0, "docs": 0,
   "doctor": 0, "graph": 0, "init": 0, "inspect": 0, "install:react": 1, "integrity": 1, "java:install": 0, "lint": 0,
   "make:adapter": 1, "make:channel": 2, "make:config": 1, "make:contract": 2, "make:controller": 2, "make:dto": 2, "make:event": 1, "make:files": 1,
-  "make:filter": 1, "make:guard": 2, "make:hook": 1, "make:listener": 1, "make:mapper": 2, "make:interceptor": 1, "make:decorator": 1, "make:entity": 1, "make:exception": 1, "make:client": 1, "make:request": 1, "make:response": 1, "make:crud": 1, "crud:bind": 1, "structure:inspect": 0, "make:middleware": 1, "make:migration": 1, "make:module": 1,
-  "make:notifier": 1, "make:port": 1, "make:provider": 1, "make:repository": 1, "make:resource": 1, "make:route": 2, "make:service": 2,
+  "make:filter": 1, "make:guard": 2, "make:hook": 1, "make:listener": 1, "make:mapper": 2, "make:interceptor": 1, "make:decorator": 1, "make:entity": 2, "make:exception": 1, "make:client": 1, "make:request": 1, "make:response": 1, "make:crud": 1, "crud:bind": 1, "structure:inspect": 0, "make:middleware": 1, "make:migration": 1, "make:module": 1,
+  "make:notifier": 1, "make:port": 1, "make:provider": 1, "make:repository": 2, "make:resource": 1, "make:route": 2, "make:service": 2,
   "make:dispatch-event": 1, "make:dispatch-handler": 1, "make:app": 1,
   "migrate": 0, "repair": 0, "rollback": 0, "routes:inspect": 1, "routes:list": 0, "security:audit": 0, "security:check": 0, "security:doctor": 0, "security:init": 0, "security:inspect": 0, "security:keys": 0,
   "security:policy": 0, "security:rotate": 0, "security:validate": 0, "services:graph": 0, "services:health": 0, "services:inspect": 1, "services:list": 0,
@@ -68,5 +69,6 @@ export const MAX_ARGS: Readonly<Record<string, number>> = {
 
 /** Every implemented command. Add new command modules here. */
 export const ALL_COMMANDS: Record<string, Command> = { ...TLS_COMMANDS, ...MIGRATE_COMMANDS, ...COMMANDS, ...MAKE_COMMANDS, ...TYPES_COMMANDS, ...IDP_COMMANDS, ...SERVICE_COMMANDS, ...CONFIG_COMMANDS, ...SECURITY_COMMANDS, ...SECURITY_TOOL_COMMANDS, ...RESOURCE_COMMANDS, ...DEVOPS_COMMANDS, ...STUDIO_COMMANDS, ...DB_COMMANDS, ...HTTP_COMMANDS, ...AI_COMMANDS, ...DIST_COMMANDS, ...INSTALL_COMMANDS, ...DEPLOY_COMMANDS, ...JAVA_COMMANDS, ...DISPATCH_COMMANDS, ...STORAGE_COMMANDS, ...CHANNEL_COMMANDS, ...INTEGRATION_COMMANDS, ...CLOUD_COMMANDS, ...FRONTEND_COMMANDS, ...FRONTEND_RELEASE_COMMANDS, ...INFRA_COMMANDS, ...DOCKER_COMMANDS, ...MIGRATE_WORKSPACE_COMMANDS, ...HOST_COMMANDS, ...STRUCTURE_COMMANDS, ...TESTING_COMMANDS, ...PLUGIN_COMMANDS };
+withNestjs(ALL_COMMANDS);
 for (const [name, cmd] of Object.entries(ALL_COMMANDS)) if (cmd.args === undefined && MAX_ARGS[name] !== undefined) cmd.args = MAX_ARGS[name]!;
 registerBuiltinCommands(() => Object.keys(ALL_COMMANDS));

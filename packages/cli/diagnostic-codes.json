@@ -110,6 +110,10 @@
    "message": "publicKey.file"
   },
   {
+   "code": "PSO_LAYER_DATABASE",
+   "message": "a … imports \"…\": the database is queried in repositories only"
+  },
+  {
    "code": "PSO_MEI_DIRECT_URL",
    "message": "…: … calls an absolute URL with fetch: backend calls go through usePsoContext().api (orchestrator only)"
   },
@@ -156,6 +160,10 @@
   {
    "code": "PSO_MODULE_008",
    "message": "Imported module not found."
+  },
+  {
+   "code": "PSO_MODULE_UNLISTED",
+   "message": "… is not in …: the service does not have it"
   },
   {
    "code": "PSO_NO_SOURCE_ROOT",

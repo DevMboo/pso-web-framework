@@ -1,0 +1,8 @@
+node_modules
+dist
+.pso
+.git
+*.pem
+.env
+.env.*
+tests

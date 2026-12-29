@@ -8,6 +8,7 @@ import {
   BACKEND_RUNTIMES, DEFAULT_BACKEND_RUNTIME, RUNTIMES, isBackendRuntime, isExperimentalRuntime,
 } from "@pso/core";
 import { integrationOf, isNativeRuntime } from "./runtimes/integrations.ts";
+import { nestDiagnostics } from "./runtimes/nestjs-check.ts";
 import { djangoAppRegistration, nativeKinds, rustModuleRegistration } from "./runtimes/generators.ts";
 import { prepareNativeService } from "./runtimes/lifecycle.ts";
 import { CliError, writeFiles, type WriteResult } from "./fsx.ts";
@@ -329,7 +330,7 @@ function springPrefixOf(ctx: Ctx, projectRoot: string): string {
 export function make(kind: string): Command {
   const routed = ROUTED_KINDS.has(kind);
   return {
-    usage: `pso make:${kind} <name> [--service <name>]${routed ? " [--route /path] [--method GET]" : ""}${kind === "dto" ? " [--response]" : ""}${NATIVE_ONLY.has(kind) || ["controller", "dto", "entity", "service", "middleware"].includes(kind) ? " [--app <django-app>]" : ""} [--dry-run] [--force] [--json]`,
+    usage: `pso make:${kind} <name> [--service <name>]${routed ? " [--route /path] [--method GET]" : ""}${kind === "dto" ? " [--response]" : ""}${NATIVE_ONLY.has(kind) || ["controller", "dto", "entity", "service", "middleware"].includes(kind) ? " [--app <django-app>]" : ""} [--dry-run] [--force] [--json]${kind === "entity" || kind === "repository" ? `   (NestJS: pso make:${kind} <module> <name>)` : ""}`,
     summary: MAKE_SUMMARY[kind] ?? `Generate a ${kind} in the current (or --service) project`,
     run(ctx) {
       const name = ctx.positionals[0];
@@ -380,6 +381,7 @@ export function validateAll(ctx: Ctx): { diagnostics: Diagnostic[]; manifests: A
       const a = analyzeOrchestrator(projectRoot);
       for (const x of [...a.diagnostics, ...serviceReferenceDiagnostics(a, config, projectRoot)]) diagnostics.push({ ...x, file: x.file ? `${s.path}/${x.file}` : s.path });
     }
+    if (s.runtime === "nestjs") for (const x of nestDiagnostics(projectRoot)) diagnostics.push({ ...x, file: x.file ? `${s.path}/${x.file}` : s.path });
     if (s.runtime === "spring-boot") {
       // typed pso.* configuration, checked statically with the same rules the starters apply at start-up
       for (const f of validateSpring(root, s)) if (f.severity === "critical" || f.severity === "high") diagnostics.push({ code: `PSO_SPRING_${f.id}`, severity: "error", message: f.message, file: f.file ?? s.path, hint: f.remediation });
@@ -413,7 +415,7 @@ const routeLines = (rows: ReturnType<typeof routeRows>, a: ReturnType<typeof ana
 
 export const COMMANDS: Record<string, Command> = {
   "create": {
-    usage: "pso create workspace <name> [--layout standard|flat] | orchestrator <name> [--crud-service <service>] | service <name> [--runtime spring-boot|dotnet|laravel|fastapi|django|rust] [--experimental] [--package com.example.name] [--db postgres|none] [--toolchain auto|native|docker] [--no-lock] | fei <name> [--orchestrator <name>] [--framework react|angular|vue] | mei <name> [--framework react|angular|vue] [--host <fei>] [--register [--public | --scopes a,b]] [--install]  [--template crud|empty] [--structure legacy] [--port <1024-65535>] [--prefix /path] [--dry-run] [--force] [--json]",
+    usage: "pso create workspace <name> [--layout standard|flat] | orchestrator <name> [--crud-service <service>] | service <name> [--runtime spring-boot|dotnet|laravel|fastapi|django|rust|nestjs] [--experimental] [--package com.example.name] [--db postgres|none] [--toolchain auto|native|docker] [--no-lock] | fei <name> [--orchestrator <name>] [--framework react|angular|vue] | mei <name> [--framework react|angular|vue] [--host <fei>] [--register [--public | --scopes a,b]] [--install]  [--template crud|empty] [--structure legacy] [--port <1024-65535>] [--prefix /path] [--dry-run] [--force] [--json]",
     summary: "Create a workspace, an orchestrator, a backend service (Spring Boot by default; ASP.NET Core, Laravel, FastAPI or Django with --runtime), or a frontend project (React by default; Angular or Vue with --framework): the application shell (fei) or a microfrontend (mei)",
     run(ctx) {
       const what = ctx.positionals[0];

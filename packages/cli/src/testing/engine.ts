@@ -8,7 +8,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ServiceDecl, WorkspaceConfig } from "@pso/core";
 import type { Ctx } from "../commands.ts";
 import { programInvocation } from "../proc.ts";
-import { integrationOf, isNativeRuntime } from "../runtimes/integrations.ts";
+import { installSteps, integrationOf, isNativeRuntime } from "../runtimes/integrations.ts";
 import { ensurePrepared } from "../runtimes/lifecycle.ts";
 import { dockerRunArgs, type Toolchain } from "../runtimes/toolchain.ts";
 import { planFor, FRAMEWORK_LABEL, type TestTarget, type RunnerPlan } from "./adapters.ts";
@@ -66,7 +66,7 @@ export function selectTargets(root: string, config: WorkspaceConfig, sel: { serv
 /** declared in the project's manifest, and (Node) installed in node_modules: what Studio and testing:install report. */
 export function psoTestingState(t: TestTarget): "installed" | "declared" | "absent" {
   if (hasPsoTesting(t)) return "installed";
-  if (["spring-boot", "dotnet", "laravel", "fastapi", "django", "rust"].includes(t.runtime)) return "absent";
+  if (["spring-boot", "dotnet", "laravel", "fastapi", "django", "rust", "nestjs"].includes(t.runtime)) return "absent";
   try { return /"@pso\/testing"/.test(readFileSync(join(t.dir, "package.json"), "utf8")) ? "declared" : "absent"; } catch { return "absent"; }
 }
 
@@ -78,6 +78,7 @@ export function hasPsoTesting(t: TestTarget): boolean {
     case "laravel": return /"pso\/testing"/.test(read("composer.json"));
     case "fastapi": case "django": return /pso-testing/.test(read("pyproject.toml"));
     case "rust": return /^pso-testing\s*=/m.test(read("Cargo.toml"));
+    case "nestjs": return /"@pso\/testing"/.test(read("package.json")); // the locked dependencies are installed before the tests run
     default: return /"@pso\/testing"/.test(read("package.json")) && existsSync(join(t.dir, "node_modules", "@pso", "testing", "package.json"));
   }
 }
@@ -165,7 +166,7 @@ async function runProject(ctx: Ctx, root: string, t: TestTarget, category: Categ
   // dependency resolution first (lock, restore, install): a failure there is a missing dependency, not a test failure
   if (tc) {
     const integ = integrationOf(t.runtime as Parameters<typeof integrationOf>[0]);
-    for (const step of integ.install) {
+    for (const step of installSteps(integ, t.dir)) {
       const inv = tc.mode === "native" ? programInvocation(step[0]!, step.slice(1)) : { command: "docker", args: dockerRunArgs(tc, t.dir, step, { name: `pso-test-${runId}-${t.name}-prep`.slice(0, 120) }) };
       const r = await execute(inv.command, inv.args, t.dir, { timeoutMs: o.timeoutMs, ...(o.signal ? { signal: o.signal } : {}), ...(tc.mode === "docker" ? { container: `pso-test-${runId}-${t.name}-prep`.slice(0, 120) } : {}) });
       if (r.cancelled) { errors.push(engineError("PSO_TEST_CANCELLED", "cancelled while the dependencies were being prepared")); return result({ runner: runner(r.code) }); }

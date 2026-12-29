@@ -207,6 +207,6 @@ export function planFor(t: TestTarget, r: PlanRequest): RunnerPlan {
 }
 
 export const FRAMEWORK_LABEL: Record<string, string> = {
-  "spring-boot": "Spring Boot (JUnit 5)", dotnet: "ASP.NET Core (xUnit v3)", laravel: "Laravel (PHPUnit)", fastapi: "FastAPI (pytest)", django: "Django (pytest-django)", rust: "PSO for Rust (cargo test)",
+  "spring-boot": "Spring Boot (JUnit 5)", dotnet: "ASP.NET Core (xUnit v3)", laravel: "Laravel (PHPUnit)", fastapi: "FastAPI (pytest)", django: "Django (pytest-django)", rust: "PSO for Rust (cargo test)", nestjs: "NestJS (node:test)",
   node: "Node.js (node:test)", react: "React (node:test, Testing Library)", angular: "Angular (node:test, TestBed)", vue: "Vue (node:test, Vue Test Utils)",
 };
