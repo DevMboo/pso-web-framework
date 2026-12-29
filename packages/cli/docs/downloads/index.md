@@ -90,7 +90,7 @@ transfers over the network (nothing unless you ask for it).
   [Installation](/getting-started/installation).
 - **Update an existing portable installation** that trusts the same key: `pso update install --package <extracted-zip>\.pso-install\packages\0.3.2.psopkg`,
   then `pso integrity check --full` and `pso java:install`. The previous version is kept side by side.
-- **You installed 0.3.2 before 2026-12-29:** its files were replaced on that day, with the same number, to include the NestJS orchestrator. `pso update install` refuses a version that is already installed (`INSTALL_EXISTS`): extract the new ZIP into a new folder and use that one. In the old files, `pso create orchestrator` creates the PSO orchestrator and does not know `--runtime pso`.
+- **You already have a 0.3.2:** its files were replaced on 2026-12-29, with the same number, to include the NestJS orchestrator, and again later that day to correct `pso release:logs`. You have the current files if the SHA-256 of your ZIP is the one in `SHA256SUMS`. `pso update install` refuses a version that is already installed (`INSTALL_EXISTS`): extract the new ZIP into a new folder and use that one. In the files of 2026-12-26, `pso create orchestrator` creates the PSO orchestrator and does not know `--runtime pso`.
 - **Roll back:** `pso update rollback` returns to the previous version; `pso update list` shows the installed versions and `pso update rollback --to <version>` selects one of them (checked against its recorded hashes first). Workspaces live outside the installation and are not touched
   by an update, a rollback or removal of the folder; migrate them separately ([migration](/reference/migration)).
 

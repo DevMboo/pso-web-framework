@@ -1,15 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Fixed
-- `pso release:logs <environment> --service <name>` shows the output of an application that runs under systemd. It showed only the messages of
-  systemd (started, stopped). Now the last systemd events come first and the application's log follows. Servers need `pso agent:upgrade`.
-- Documentation: a server deployment needs `PSO_UPSTREAM_<NAME>_PREFIX` next to the address of a service, or its calls answer `404`.
-
-### Tested
-- The NestJS orchestrator on a Linux server: published over SSH with a Spring service and PostgreSQL, updated and rolled back under traffic.
-
 ## 0.3.2 — Level 0: create a workspace and start developing
 
 First release since `0.3.0-rc.1`; it also contains everything listed under 0.3.1, which was not released on its own. The npm packages
@@ -22,6 +12,7 @@ are `0.3.2` and PSO Java is `0.3.2`, because its libraries changed since `0.3.0-
 The files of this release were replaced on 2026-12-29 and the version number stayed the same. The first files (2026-12-26) do not have what
 this section lists. `pso update install` refuses a version that is already installed, so an installation made from them is replaced by
 extracting the new ZIP into a new folder. The Java libraries and the native development kits did not change.
+They were replaced a second time on the same day, for the correction of `pso release:logs` below: compare the SHA-256 with the release page.
 
 #### Changed
 - **`pso create orchestrator <name>` creates a NestJS orchestrator.** The orchestrator PSO always had is `--runtime pso` (`--runtime node`
@@ -41,7 +32,13 @@ extracting the new ZIP into a new folder. The Java libraries and the native deve
 - The documentation has an Orchestrator selector (NestJS or PSO), like the Backend one: controllers, services, dependency injection, DTOs,
   guards, calls to services and the tutorials show both. New page: Orchestrator > PSO orchestrator.
 
+#### Tested
+- The NestJS orchestrator on a Linux server: published over SSH with a Spring service and PostgreSQL, updated and rolled back under traffic.
+
 #### Fixed
+- `pso release:logs <environment> --service <name>` shows the output of an application that runs under systemd. It showed only the messages of
+  systemd (started, stopped). Now the last systemd events come first and the application's log follows. Servers need `pso agent:upgrade`.
+- Documentation: a server deployment needs `PSO_UPSTREAM_<NAME>_PREFIX` next to the address of a service, or its calls answer `404`.
 - A generated microfrontend (React, Angular and Vue) lists the records of the reference CRUD. It expected a plain list, got a page
   (`{ items, totalItems }`) and showed an empty screen. It accepts both now, says "Showing 20 of 57." when more records exist, and shows an
   error for any other answer. Microfrontends created before keep their code: copy `findAll` from a new one.

@@ -47,7 +47,8 @@ Existing workspaces and orchestrators do not change. The files of 0.3.2 were rep
 2. Nothing converts a PSO orchestrator into a NestJS one. It is not needed: both are supported.
 3. Spring services: change nothing. The Java libraries are the same and stay at `0.3.2`.
 4. A project with framework packages in `vendor/pso`: run `pso docker:init --vendor` once, or `pso docker:up --vendor`. It replaces the copy when its content changed.
-5. Microfrontends created before show an empty list with the reference CRUD, which answers a page. Create one in a scratch workspace and copy its `findAll`.
+5. Servers: `pso agent:upgrade <connection> --yes`, so that `pso release:logs --service` shows the output of an application under systemd.
+6. Microfrontends created before show an empty list with the reference CRUD, which answers a page. Create one in a scratch workspace and copy its `findAll`.
 
 ## From 0.3.0-rc.1 to 0.3.2
 
