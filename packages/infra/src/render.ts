@@ -346,6 +346,9 @@ export function renderCompose(t: Topology, c: InfraContract, mode: "stack" | "de
       const vols = [`${tlsSourceDir(t, s.name)}:${CONTAINER_TLS}:ro`];
       if (isOrch) {
         Object.assign(env, { PSO_HTTP_TLS_CERT_FILE: `${CONTAINER_TLS}/tls.crt`, PSO_HTTP_TLS_KEY_FILE: `${CONTAINER_TLS}/tls.key`, PSO_SHUTDOWN_GRACE_MS: "5000" });
+        // the image says NODE_ENV=production, where a rate limit accepts a Redis on another host only over TLS. The Redis of a development
+        // environment has none, so a client of it runs as what it is, like in `pso dev` (the application's own value wins)
+        if (dev && s.redisVariables.length && !("NODE_ENV" in s.environment)) env["NODE_ENV"] = "development";
         // the browser origins allowed to open PSO Channels: exactly the declared shells' origins (no wildcard); production refuses to start
         // Channels without such a list. An application that states its own list keeps it
         const shells = t.frontends.filter((f) => f.orchestrator === s.name);

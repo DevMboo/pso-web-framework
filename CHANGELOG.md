@@ -22,6 +22,9 @@
 - A generated microfrontend (React, Angular and Vue) lists the records of the reference CRUD. It expected a plain list, got a page
   (`{ items, totalItems }`) and showed an empty screen. It accepts both now, says "Showing 20 of 57." when more records exist, and shows an
   error for any other answer. Microfrontends created before keep their code: copy `findAll` from a new one.
+- `pso docker:up` in a development environment: an orchestrator with `RATE_LIMIT_PROVIDER=redis` starts with the Redis PSO runs. It refused to
+  start, because its image says `NODE_ENV=production` and that Redis has no TLS. An orchestrator that uses Redis gets `NODE_ENV=development`
+  there, unless the project sets it. Staging and production still require `rediss://`, which the Redis container of PSO does not offer.
 - `waitFor` of `@pso/testing/frontend` has the type of what it really returns (never `null`, `undefined` or `false`), so the generated page
   test passes `npm run typecheck`.
 

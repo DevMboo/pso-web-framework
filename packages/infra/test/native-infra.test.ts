@@ -7,7 +7,8 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { apply, containerGraph, dependencyCycle, mergeProcessEnvironment, plan, processEnvironment, resolveTopology, startupOrder, validateContract, InfraError, type EngineHooks, type FrontendInfo } from "../src/index.ts";
+import { apply, containerGraph, dependencyCycle, mergeProcessEnvironment, plan, processEnvironment, redisContainerUrl, renderCompose, resolveTopology, startupOrder, validateContract, InfraError, type EngineHooks, type FrontendInfo } from "../src/index.ts";
+import { loadRateLimitConfig } from "../../http/src/ratelimit.ts";
 import { loadSecurityConfig } from "../../security/src/index.ts";
 
 const fei = (name: string, port: number): FrontendInfo => ({ name, port, authentication: "jwt", microfrontends: [], scopes: [], orchestratorBasePath: "/api", routes: [] });
@@ -183,6 +184,25 @@ test("D3: no Redis without a declaration; an environment can switch it off or us
   const p = plan(ext.root, undefined, ext.hooks);
   assert.equal(p.resources.find((r) => r.id === "secret:redis-url")!.action, "supply", "an external Redis address is supplied by the operator, never generated");
   assert.equal(p.resources.find((r) => r.id === "secret:redis-password"), undefined);
+});
+
+test("an orchestrator that uses Redis runs as development in a development environment only, and its rate limit accepts PSO's Redis there", () => {
+  const nodeEnv = (infra: Record<string, unknown>, environment = "local") => {
+    const { root } = workspace(infra);
+    const t = resolveTopology(JSON.parse(read(root, "pso.workspace.json")), infra as never, environment, []);
+    return Object.fromEntries(t.services.map((x) => { const block = renderCompose(t, infra as never).split(`\n  ${x.name}:\n`)[1]!.split(/\n  \S/)[0]!; return [x.name, /NODE_ENV: "?(\w+)/.exec(block)?.[1]]; }));
+  };
+  const redis = { clients: { gateway: ["RATE_LIMIT_REDIS_URL"], catalog: ["REDIS_URL"] } };
+  const environments = { local: env(), stage: env({ kind: "staging", tls: { source: "pso-dev-ca" } }), prod: env({ kind: "production", tls: { source: "external", dir: "/etc/pso/tls" } }) };
+  const dev = nodeEnv({ ...PSO_DEV, environments, redis });
+  assert.deepEqual(dev, { gateway: "development", catalog: undefined });
+  assert.equal(nodeEnv(PSO_DEV)["gateway"], undefined, "nothing changes without Redis");
+  assert.equal(nodeEnv({ ...PSO_DEV, redis, services: { gateway: { environment: { NODE_ENV: "production" } } } })["gateway"], "production", "the application's own value wins");
+  for (const e of ["stage", "prod"]) assert.equal(nodeEnv({ ...PSO_DEV, identity: { provider: "keycloak", realm: "shop" }, environments, redis }, e)["gateway"], undefined, e);
+  // what the orchestrator decides with it
+  const limit = (NODE_ENV: string) => loadRateLimitConfig({ NODE_ENV, RATE_LIMIT_PROVIDER: "redis", RATE_LIMIT_REDIS_URL: redisContainerUrl("pw") });
+  assert.equal(limit(dev["gateway"]!).provider, "redis");
+  assert.throws(() => limit("production"), /rediss:\/\//);
 });
 
 test("D3: application settings per service and per environment; secrets as files; volumes, replicas and health start period", skipNoCompose, () => {

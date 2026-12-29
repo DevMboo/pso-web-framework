@@ -69,7 +69,7 @@ Without an identity provider the orchestrator does not start (`PSO_SEC_MISSING`)
 
 The variables are those of the PSO orchestrator ([environment variables](/reference/environment-variables)): `PSO_JWT_*`, `PSO_UPSTREAM_<NAME>*`, `PSO_HTTP_TLS_*`, `RATE_LIMIT_*` and the limits. Do not write a secret in the project.
 
-With several replicas, the rate limit must be shared: `RATE_LIMIT_PROVIDER=redis` and `RATE_LIMIT_REDIS_URL`, with the `ioredis` package installed in the project. The image runs with `NODE_ENV=production`, so a Redis on another host needs `rediss://`.
+With several replicas, the rate limit must be shared: `RATE_LIMIT_PROVIDER=redis` and `RATE_LIMIT_REDIS_URL`, with the `ioredis` package installed in the project. In a development environment, the Redis that `pso docker:up` runs works. In staging and production, a Redis on another host needs `rediss://`: the Redis container of PSO has no TLS, so use a Redis of your own (`"redis": { "provider": "external" }` in the environment).
 
 ## Troubleshooting
 

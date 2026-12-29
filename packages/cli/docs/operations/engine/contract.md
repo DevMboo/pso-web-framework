@@ -102,6 +102,8 @@ Redis is provisioned only where the workspace declares it. A minimal declaration
 
 The Redis container runs on the private network only, requires the password `redis-password` (generated in development, supplied elsewhere), keeps its data in the volume `redis-data` and is health-checked; every client waits for it. Each client receives the address with its credentials, the secret `redis-url`, in the variables it names. In a container that is a mounted file (`/run/secrets/<VARIABLE>`): a Spring service reads it as the property of that name (`${REDIS_URL}`), a Node service reads the files listed in `PSO_SECRET_FILES` into its variables when it starts. For a local process, `pso dev` resolves the address against the Redis of `pso dev --with-dependencies`.
 
+The Redis container has no TLS. The rate limit of an orchestrator (`RATE_LIMIT_PROVIDER=redis`) accepts it in a development environment only, where PSO gives the orchestrators that use Redis `NODE_ENV=development`. In staging and production it needs `rediss://`: declare `"provider": "external"` and supply the secret `redis-url`.
+
 `authentication: "application"` is for a service that validates tokens with keys of its own (for example a product that issues its own tokens): PSO then gives that service no identity setting, in containers and in processes, so the infrastructure's key source can never meet the application's. The application sets its own `PSO_JWT_*` variables, in `environment` or in the environment of `pso dev`.
 
 ## Rules the contract enforces
