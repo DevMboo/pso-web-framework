@@ -64,20 +64,6 @@ const NATIVE_RULES: Readonly<Partial<Record<ServiceRuntime, readonly NativeRule[
     { kind: "migration", under: ["*", "migrations"], suffix: ".py" },
     { kind: "events", under: ["dispatch"], suffix: ".events.json", strip: ".events.json" },
   ],
-  // a NestJS service has the folders of an orchestrator module, plus repositories/ and entities/ (PSO checks them: pso validate)
-  nestjs: [
-    { kind: "module", under: ["src", "modules", "*"], suffix: "MODULE.pso.ts", id: "parent" },
-    { kind: "controller", under: ["src", "modules", "*", "controllers"], suffix: ".controller.ts", strip: ".controller.ts" },
-    { kind: "service", under: ["src", "modules", "*", "services"], suffix: ".service.ts", strip: ".service.ts" },
-    { kind: "mapper", under: ["src", "modules", "*", "mappers"], suffix: ".mapper.ts", strip: ".mapper.ts" },
-    { kind: "provider", under: ["src", "modules", "*", "providers"], suffix: ".provider.ts", strip: ".provider.ts" },
-    { kind: "repository", under: ["src", "modules", "*", "repositories"], suffix: ".repository.ts", strip: ".repository.ts" },
-    { kind: "entity", under: ["src", "modules", "*", "entities"], suffix: ".entity.ts", strip: ".entity.ts" },
-    { kind: "module-contract", under: ["src", "modules", "*", "contracts"], suffix: ".contract.ts", strip: ".contract.ts" },
-    { kind: "request", under: ["src", "modules", "*", "dto", "request"], suffix: ".dto.ts", strip: ".dto.ts" },
-    { kind: "response", under: ["src", "modules", "*", "dto", "response"], suffix: ".dto.ts", strip: ".dto.ts" },
-    { kind: "migration", under: ["migrations"], suffix: ".sql" },
-  ],
 };
 
 const IGNORED = new Set(["node_modules", "dist", "target", ".git", ".pso", "build", "bin", "obj", "vendor", ".venv", "venv", "__pycache__", "storage", "bootstrap"]);

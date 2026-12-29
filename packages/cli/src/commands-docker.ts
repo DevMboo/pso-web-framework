@@ -1,7 +1,6 @@
 import { publicApis } from "./orchestrators.ts";
 import { spawnSync } from "node:child_process";
 import { integrationOf, isNativeRuntime } from "./runtimes/integrations.ts";
-import { kitDirOf } from "./runtimes/lifecycle.ts";
 import { ensurePrepared } from "./runtimes/lifecycle.ts";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -70,7 +69,7 @@ function prepareBuildContexts(ctx: Ctx, root: string, t: Topology, only: string[
       // the image installs exactly the locked dependencies; the Dockerfile is the project's own (generated with it)
       const tc = ensurePrepared(ctx, dir, s.runtime);
       void tc;
-      notes.push(`${s.decl.path}/${kitDirOf(integrationOf(s.runtime))}: PSO development kit current`);
+      notes.push(`${s.decl.path}/.pso/vendor/${integrationOf(s.runtime).ecosystem}: PSO development kit current`);
       if (!existsSync(df)) throw new CliError(`${s.name}: ${s.decl.path}/Dockerfile is missing`, `Every ${integrationOf(s.runtime).label} service has its own Dockerfile (generated with the service): restore it from version control`);
       continue;
     }

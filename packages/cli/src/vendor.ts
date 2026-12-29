@@ -101,11 +101,6 @@ export function machineBoundDeps(serviceDir: string): Array<[string, string]> {
   return Object.entries({ ...pkg.dependencies, ...pkg.devDependencies }).filter(([n, s]) => n.startsWith("@pso/") && isMachineBound(s));
 }
 
-/** The specs of the framework packages of a project that has them in vendor/pso from the start (what vendorFramework() writes there). */
-export function nodeVendorSpecs(): Record<string, string> {
-  return Object.fromEntries(["core", "http", "security", "nestjs", "testing"].map((n) => [`${n}Spec`, `file:${VENDOR_DIR}/pso-${n}-${readPkg(join(frameworkDir(`@pso/${n}`), "package.json")).version ?? "0.0.0"}.tgz`]));
-}
-
 export interface VendorResult { service: string; packages: Array<{ name: string; version: string; file: string }>; changed: string[]; previous?: VendorInspection; refreshed?: boolean }
 
 /**

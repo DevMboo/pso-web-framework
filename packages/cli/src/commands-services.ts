@@ -8,7 +8,6 @@ import { emit, requireWorkspace, saveWorkspace, kebabName, validateAll, type Com
 import { INFRA_HOOKS, hasInfraContract } from "./commands-infra.ts";
 import { orchestratorScopes } from "./http-static.ts";
 import { rustServiceScopes } from "./runtimes/rust-routes.ts";
-import { nestServiceScopes } from "./runtimes/nestjs-check.ts";
 import { DEV_TOKEN_MAX_TTL, INFRA_FILE, composeTarget, dockerReady, mintLocalDevToken, plan, ps, type ContainerRow } from "@pso/infra";
 
 
@@ -167,7 +166,7 @@ export const SERVICE_COMMANDS: Record<string, Command> = {
 
   "dev:token": {
     usage: "pso dev:token [--scopes a,b | --service <name>] [--sub <name>] [--ttl <seconds>] [--json]",
-    summary: "Sign a development access token for the services `pso dev` starts in a workspace without pso.infra.json (level 0). Default: every scope the orchestrator's routes require, subject \"dev\", valid 1 hour. --service <name>: the scopes that service's own route tables use, to call it directly (Rust and NestJS services)",
+    summary: "Sign a development access token for the services `pso dev` starts in a workspace without pso.infra.json (level 0). Default: every scope the orchestrator's routes require, subject \"dev\", valid 1 hour. --service <name>: the scopes that service's own route tables use, to call it directly (Rust services)",
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
       if (hasInfraContract(root)) throw new CliError("this workspace declares its infrastructure (pso.infra.json): its tokens come from the identity provider declared there", "pso infra:token --user <name> (pso-dev identity), or sign in through Keycloak");
@@ -284,12 +283,12 @@ export const SERVICE_COMMANDS: Record<string, Command> = {
   },
 };
 
-/** The scopes a service's own route tables use (dev:token --service). Only Rust and NestJS services declare them where they can be read. */
+/** The scopes a service's own route tables use (dev:token --service). Only a Rust service declares them in one checked table. */
 function serviceScopes(root: string, config: { services: Array<{ name: string; path: string; runtime: string; role?: string }> }, name: string): string[] {
   const svc = config.services.find((s) => s.name === name);
   if (!svc) throw new CliError(`Unknown service "${name}"`, `Known: ${config.services.map((s) => s.name).join(", ")}`);
-  if (svc.runtime !== "rust" && svc.runtime !== "nestjs") throw new CliError(`--service reads the controllers of a NestJS service, or reads the route tables of a Rust service; "${name}" is ${svc.runtime}`, "Pass the scopes its endpoints require: pso dev:token --scopes a,b");
-  const dir = join(root, ...svc.path.split("/")), scopes = svc.runtime === "rust" ? rustServiceScopes(dir) : nestServiceScopes(dir);
+  if (svc.runtime !== "rust") throw new CliError(`--service reads the route tables of a Rust service; "${name}" is ${svc.runtime}`, "Pass the scopes its endpoints require: pso dev:token --scopes a,b");
+  const scopes = rustServiceScopes(join(root, ...svc.path.split("/")));
   if (!scopes.length) throw new CliError(`no route of "${name}" requires a scope`, "Its routes are public or need only a signed-in caller: any token from pso dev:token is accepted");
   return scopes;
 }

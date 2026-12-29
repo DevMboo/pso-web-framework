@@ -1,9 +1,9 @@
 ---
 title: Backend runtimes
-description: Spring Boot stays the default; ASP.NET Core, Laravel, FastAPI and Django services (and, experimentally, Rust and NestJS) are created, built, tested, run and deployed by the same CLI, each with its ecosystem's own tools and practices, behind the same PSO security, observability and messaging contracts.
+description: Spring Boot stays the default; ASP.NET Core, Laravel, FastAPI and Django services (and, experimentally, Rust) are created, built, tested, run and deployed by the same CLI, each with its ecosystem's own tools and practices, behind the same PSO security, observability and messaging contracts.
 order: 50
 status: implemented
-keywords: [runtime, spring boot, dotnet, asp.net core, laravel, php, fastapi, django, python, rust, nestjs, experimental, toolchain, sdk, nuget, composer, uv, cargo, npm]
+keywords: [runtime, spring boot, dotnet, asp.net core, laravel, php, fastapi, django, python, rust, experimental, toolchain, sdk, nuget, composer, uv, cargo]
 related: [backends/spring/project-structure, backends/spring/persistence, dispatch/overview, reference/environment-variables]
 ---
 > [!STATUS]
@@ -18,7 +18,6 @@ pso create service inventory --runtime laravel # Laravel 13 on PHP 8.4
 pso create service intelligence --runtime fastapi
 pso create service reports --runtime django    # Django 5.2 LTS + Django REST framework
 pso create service catalog --runtime rust --experimental  # PSO for Rust (experimental)
-pso create service offers --runtime nestjs --experimental # NestJS on Node.js 24 (experimental)
 ```
 
 An unknown runtime is refused before any file is written. The runtime is recorded in `pso.workspace.json`, so `pso build`, `pso test`, `pso dev`, the `make:*` generators, Docker and the infrastructure commands find it on their own.
@@ -35,15 +34,10 @@ Each runtime has its own group under Backends: configuration, database, security
 | [`fastapi`](/backends/fastapi/overview) | FastAPI, Python 3.13 | `pyproject.toml` + `uv.lock` | SQLAlchemy 2 + Alembic | pytest | Uvicorn, non-root |
 | [`django`](/backends/django/overview) | Django 5.2 LTS + DRF | `pyproject.toml` + `uv.lock` | Django ORM + migrations | pytest-django | Gunicorn, non-root |
 | [`rust`](/backends/rust/overview) (experimental) | PSO for Rust, Rust 1.100 on Tokio | Cargo, `Cargo.lock` | SQL in repository modules + SQL migrations (PSO's own PostgreSQL driver) | `cargo test` + `pso-testing` | the release binary, non-root |
-| [`nestjs`](/backends/nestjs/overview) (experimental) | NestJS 12 on Node.js 24 | npm, `package-lock.json`, PSO packages in `vendor/pso` | TypeORM repositories + SQL migrations | `node --test` | Node.js, non-root |
 
-### The experimental runtimes
+### The experimental runtime
 
-`rust` and `nestjs` are **experimental**. `pso create service <name> --runtime rust` is refused until `--experimental` is added, and `--experimental` on a runtime that is not experimental is refused too, so the flag always means the same thing. Neither is in the backend selector at the top of the docs, and the examples that follow that selector do not include them.
-
-The Rust runtime is built on PSO's own crates. Its only third-party crates are Tokio, ring, rustls and tokio-rustls, and PSO never writes its own cryptography or TLS. It follows the same contracts as the other runtimes for security, problems, configuration, logs, tracing with OTLP export, health, migrations, calls to other services and PSO Dispatch over Redis Streams, RabbitMQ and Kafka (with the transactional outbox). What it does not have yet is refused with a message, never imitated ([its limits](/backends/rust/overview#limits-and-what-goes-wrong)).
-
-The NestJS runtime runs NestJS on the packages of the Node orchestrator: the same token validation, DTO rules, problems, limits and policy for calls to other services, in the folders of an orchestrator module. The orchestrator itself stays `@pso/http`. PSO Dispatch, PSO Channels and the export over OTLP do not exist in it; their commands and settings say so ([its limits](/backends/nestjs/overview#limits-and-what-goes-wrong)).
+`rust` is **experimental**. `pso create service <name> --runtime rust` is refused until `--experimental` is added, and `--experimental` on any other runtime is refused too, so the flag always means the same thing. The runtime is built on PSO's own crates. Its only third-party crates are Tokio, ring, rustls and tokio-rustls, and PSO never writes its own cryptography or TLS. It follows the same contracts as the other runtimes for security, problems, configuration, logs, tracing with OTLP export, health, migrations, calls to other services and PSO Dispatch over Redis Streams, RabbitMQ and Kafka (with the transactional outbox). What it does not have yet is refused with a message, never imitated ([its limits](/backends/rust/overview#limits-and-what-goes-wrong)). It is not in the backend selector at the top of the docs, and the examples that follow that selector do not include it; [its own pages](/backends/rust/overview) show its code.
 
 Every direct dependency is pinned to an exact version and the full resolution is locked. No floating versions are generated. Each runtime gets the same reference Product CRUD as the Spring template, with the same API, the same Problem Details and the same scopes, so a client cannot tell them apart.
 
@@ -248,7 +242,6 @@ products/migrations/
 | FastAPI | runs `uv run alembic revision -m "add notes" --rev-id=<yyyymmddhhmmss>`: an empty revision you complete |
 | Django | runs `uv run python manage.py makemigrations --name add_notes` (`No changes detected` when no model changed) |
 | Rust | writes the next SQL file, `migrations/V<n>__add_notes.sql`, applied at the service's next start |
-| NestJS | the same: the next SQL file in `migrations/` |
 
 The tool runs with the service's `PSO_SERVICE_NAME` and `PSO_SERVICE_PREFIX`, so the settings load without a `.env` file.
 
@@ -256,7 +249,7 @@ The tool runs with the service's `PSO_SERVICE_NAME` and `PSO_SERVICE_PREFIX`, so
 
 ## Tools: installed, or the pinned toolchain image
 
-The CLI uses the ecosystem's own tool (`dotnet`, `php` + `composer`, `uv`, `cargo`, `node` + `npm`) when it is installed and new enough. Otherwise it runs the same command in a pinned toolchain image (Docker), with the project mounted. **PSO never installs a language runtime or changes your system.** Choose explicitly with `--toolchain native|docker` or `PSO_TOOLCHAIN`. `pso doctor` shows, for every runtime, which tools it found and what will be used:
+The CLI uses the ecosystem's own tool (`dotnet`, `php` + `composer`, `uv`, `cargo`) when it is installed and new enough. Otherwise it runs the same command in a pinned toolchain image (Docker), with the project mounted. **PSO never installs a language runtime or changes your system.** Choose explicitly with `--toolchain native|docker` or `PSO_TOOLCHAIN`. `pso doctor` shows, for every runtime, which tools it found and what will be used:
 
 ```text evidence="expected"
 missing dotnet     not found  (dotnet: .NET SDK (build, test, EF Core migrations), >= 10.0.100 - install: https://dotnet.microsoft.com/download/dotnet/10.0)
@@ -276,13 +269,11 @@ Generated services consume versioned PSO packages, never copied source: `Pso.Asp
 
 The Rust crates implement the security, errors and operations contracts, tracing with their own OTLP exporter, the service-to-service client, and Dispatch over Redis Streams, RabbitMQ and Kafka with the transactional outbox ([Rust Dispatch](/backends/rust/dispatch), [Rust calls to other services](/backends/rust/http-client), [Rust configuration](/backends/rust/configuration#traces-and-log-export)).
 
-A NestJS service does not use this kit. Its PSO packages are the npm ones of the orchestrator plus `@pso/nestjs`, packed into `vendor/pso` and committed with the project.
-
 All of them read the same neutral environment (`PSO_SERVICE_NAME`, `PSO_JWT_*`, `PSO_DB_*`, `PSO_DISPATCH_*` and the rest; see the [environment variables](/reference/environment-variables)).
 
 ## Generators
 
-`make:*` follows the runtime. `pso make:controller invoices --service billing` writes a C# controller, a Laravel controller, a FastAPI router, a DRF view set, or a Rust module folder (`src/modules/invoices/routes.rs` and `controller.rs`, declared and added to the route table). In a NestJS service the generators take a module and a name, as in the orchestrator (`pso make:controller invoices --service offers`, [the list](/backends/nestjs/overview#add-a-feature)). A generator that has no meaning in a runtime (a Spring port or adapter, for example) fails **before** any file is written and names the native equivalent. Django applications are created with `pso make:app <name> --service <service>`. `pso make:client <service> --service <native service>` generates a typed client of another service from its contract in each runtime's idiom (C# records, PHP readonly DTOs, Pydantic models for FastAPI, dataclasses for Django, `#[derive(Json)]` types for Rust) on top of the SDK's service client ([generated clients](/backends/service-to-service#generated-clients)).
+`make:*` follows the runtime. `pso make:controller invoices --service billing` writes a C# controller, a Laravel controller, a FastAPI router, a DRF view set, or a Rust module folder (`src/modules/invoices/routes.rs` and `controller.rs`, declared and added to the route table). A generator that has no meaning in a runtime (a Spring port or adapter, for example) fails **before** any file is written and names the native equivalent. Django applications are created with `pso make:app <name> --service <service>`. `pso make:client <service> --service <native service>` generates a typed client of another service from its contract in each runtime's idiom (C# records, PHP readonly DTOs, Pydantic models for FastAPI, dataclasses for Django, `#[derive(Json)]` types for Rust) on top of the SDK's service client ([generated clients](/backends/service-to-service#generated-clients)).
 
 ## Limits and what is not supported
 

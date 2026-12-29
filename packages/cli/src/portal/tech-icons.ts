@@ -9,7 +9,7 @@ import { PORTAL_ASSETS } from "./content.ts";
  * the near-black ones. The PSO mark is the project's own logo with its gradient.
  */
 export const TECH_MARKS: Record<string, string> = {
-  react: "React", angular: "Angular", vue: "Vue", spring: "Spring Boot", dotnet: ".NET", laravel: "Laravel", fastapi: "FastAPI", django: "Django", rust: "Rust", nestjs: "NestJS",
+  react: "React", angular: "Angular", vue: "Vue", spring: "Spring Boot", dotnet: ".NET", laravel: "Laravel", fastapi: "FastAPI", django: "Django", rust: "Rust",
   java: "Java", php: "PHP", python: "Python", javascript: "JavaScript", typescript: "TypeScript", node: "Node.js",
   docker: "Docker", postgresql: "PostgreSQL", redis: "Redis", rabbitmq: "RabbitMQ", kafka: "Apache Kafka", nginx: "NGINX", keycloak: "Keycloak",
   opentelemetry: "OpenTelemetry", jaeger: "Jaeger", maven: "Apache Maven", npm: "npm", composer: "Composer", nuget: "NuGet", pypi: "PyPI", uv: "uv",

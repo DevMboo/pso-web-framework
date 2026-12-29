@@ -1,15 +1,14 @@
 ---
 title: "Task: work with a native backend runtime"
-description: Exact rules for ASP.NET Core, Laravel, FastAPI, Django and (experimental) NestJS services in a PSO workspace.
+description: Exact rules for ASP.NET Core, Laravel, FastAPI and Django services in a PSO workspace.
 order: 41
 scope: native-runtimes
 base: false
 requires: [microservices]
-keywords: [ai, task, dotnet, laravel, fastapi, django, nestjs, runtime]
+keywords: [ai, task, dotnet, laravel, fastapi, django, runtime]
 ---
 - Create with `pso create service <name> --runtime dotnet|laravel|fastapi|django`. Spring Boot is the default and needs no flag. The orchestrator is always Node. The runtime is stored in `pso.workspace.json`; `pso build|test|dev --service <name>` and `make:*` pick it up automatically.
 - Use the ecosystem's own conventions: .NET (controllers, EF Core migrations with `dotnet ef`, xUnit, `Directory.Packages.props` versions), Laravel (controllers, Form Requests, API Resources, Eloquent, migrations, PHPUnit), FastAPI (routers, Pydantic schemas, SQLAlchemy 2, Alembic, pytest), Django (apps via `pso make:app`, DRF view sets and serializers, migrations, pytest-django).
-- NestJS is experimental: `pso create service <name> --runtime nestjs --experimental`. It has the folders of an orchestrator module plus `repositories/` and `entities/`; every module is listed in `src/modules/index.ts` and holds its `@Module` class in `MODULE.pso.ts`. Use `pso make:module|controller|service|dto|mapper|provider|repository|entity|contract|client|migration|test --service <name>`, never the Nest CLI, `nest new`, `NestFactory` or a global `ValidationPipe`. Query the database in `repositories/` only (`pso validate` checks it). Every route needs `@RequireScopes` / `@RequireRoles` (`@pso/security`) or `@Authenticated` / `@Public` (`@pso/nestjs`), or the service does not start. Request bodies are `@Dto()` classes of `@pso/http`. Declare fixed paths before `:id`. Its PSO packages are in `vendor/pso`, not in `.pso/vendor`. Dispatch, Channels and OTLP export do not exist in it: do not generate code for them.
 - Never add floating versions. Pin exact versions and keep the lock file (`packages.lock.json`, `composer.lock`, `uv.lock`) committed. PSO packages come from `.pso/vendor/<ecosystem>`: do not replace them with copied code.
 - Configuration is the neutral PSO environment (`PSO_JWT_*`, `PSO_DB_*`, `PSO_TLS_*`, `PSO_DISPATCH_*`, `PSO_SECRET_FILES`). Do not hard-code secrets or read them from other variables.
 - Endpoints are deny by default: declare the scopes required by each route with the SDK (`[RequireScopes]`, `RequireScopes` middleware, `require(...)` dependency, DRF permission). Errors are RFC 9457 Problem Details from the SDK; do not hand-roll error bodies.

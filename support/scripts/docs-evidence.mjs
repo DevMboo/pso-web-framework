@@ -62,14 +62,6 @@ const PAGE_EVIDENCE = {
   "backends/rust/database": [["transcript", "support/docs/implementation/evidence/tutorials/rust-backend.txt"], ["test", "packages/cli/test/runtime-rust.test.ts"]],
   "backends/rust/security": [["transcript", "support/docs/implementation/evidence/tutorials/rust-backend.txt"], ["test", "packages/cli/test/runtime-rust.test.ts"]],
   "backends/rust/testing": [["transcript", "support/docs/implementation/evidence/tutorials/rust-backend.txt"], ["test", "packages/cli/test/runtime-rust.test.ts"]],
-  // the experimental NestJS runtime: a Spring Boot and a NestJS service behind one orchestrator, and the generated tests on PostgreSQL
-  "backends/nestjs/overview": [["transcript", "support/docs/implementation/evidence/tutorials/nestjs-backend.txt"], ["test", "packages/cli/test/runtime-nestjs.test.ts"], ["test", "packages/nestjs/test/service.test.ts"]],
-  "backends/nestjs/configuration": [["transcript", "support/docs/implementation/evidence/tutorials/nestjs-backend.txt"], ["test", "packages/cli/test/runtime-nestjs.test.ts"], ["test", "packages/nestjs/test/service.test.ts"]],
-  "backends/nestjs/database": [["transcript", "support/docs/implementation/evidence/tutorials/nestjs-backend.txt"], ["test", "packages/cli/test/runtime-nestjs.test.ts"], ["test", "packages/nestjs/test/database.test.ts"]],
-  "backends/nestjs/dispatch": [["transcript", "support/docs/implementation/evidence/tutorials/nestjs-backend.txt"], ["test", "packages/cli/test/runtime-nestjs.test.ts"], ["test", "packages/nestjs/test/service.test.ts"]],
-  "backends/nestjs/http-client": [["transcript", "support/docs/implementation/evidence/tutorials/nestjs-backend.txt"], ["test", "packages/cli/test/runtime-nestjs.test.ts"], ["test", "packages/nestjs/test/service.test.ts"]],
-  "backends/nestjs/security": [["transcript", "support/docs/implementation/evidence/tutorials/nestjs-backend.txt"], ["test", "packages/cli/test/runtime-nestjs.test.ts"], ["test", "packages/nestjs/test/service.test.ts"]],
-  "backends/nestjs/testing": [["transcript", "support/docs/implementation/evidence/tutorials/nestjs-backend.txt"], ["test", "packages/cli/test/runtime-nestjs.test.ts"], ["test", "packages/nestjs/test/service.test.ts"]],
 };
 
 function replayCorpus() {

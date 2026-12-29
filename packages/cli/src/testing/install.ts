@@ -9,8 +9,7 @@ import { relockNative } from "../commands-dispatch.ts";
 import { CliError } from "../fsx.ts";
 import { npmInvocation } from "../proc.ts";
 import { integrationOf, isNativeRuntime } from "../runtimes/integrations.ts";
-import { PSO_SDK_VERSION } from "../runtimes/sdk.ts";
-import { kitDirOf, vendorPso } from "../runtimes/lifecycle.ts";
+import { PSO_SDK_VERSION, vendorKit } from "../runtimes/sdk.ts";
 import { frameworkSpecs } from "../specs.ts";
 import { vendorFramework } from "../vendor.ts";
 import { selectTargets } from "./engine.ts";
@@ -202,7 +201,7 @@ function planFor(t: TestTarget): Plan {
 function apply(ctx: Ctx, t: TestTarget, p: Plan): string[] {
   const notes: string[] = [];
   for (const [f, c] of p.writes) { mkdirSync(join(f, ".."), { recursive: true }); writeFileSync(f, c); }
-  if (p.after.includes("kit") && isNativeRuntime(t.runtime)) { const integ = integrationOf(t.runtime); vendorPso(t.dir, integ); notes.push(`PSO development kit -> ${kitDirOf(integ)}`); }
+  if (p.after.includes("kit") && isNativeRuntime(t.runtime)) { const eco = integrationOf(t.runtime).ecosystem; vendorKit(t.dir, eco); notes.push(`PSO development kit -> .pso/vendor/${eco}`); }
   if (p.after.includes("relock")) relockNative(ctx, t.dir, t.runtime as never, notes);
   if (p.after.includes("vendor-node")) { const v = vendorFramework(t.dir); notes.push(`vendored ${v.packages.length} framework package(s) into vendor/pso`); }
   if (p.after.includes("npm-install") && ctx.flags["no-install"] !== true) {

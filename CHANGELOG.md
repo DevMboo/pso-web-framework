@@ -1,21 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Added
-- **NestJS services (experimental).** `pso create service <name> --runtime nestjs --experimental` creates a NestJS 12 service with the
-  folders of an orchestrator module plus `repositories/` and `entities/`, the reference product CRUD on PostgreSQL (TypeORM and SQL
-  migrations), tests and a `Dockerfile` with an unprivileged user. Spring Boot stays the default, and the orchestrator stays `@pso/http`.
-- `@pso/nestjs`: starts the service from the `PSO_*` environment and connects NestJS to `@pso/security` and `@pso/http`. Every route
-  declares who may call it or the service does not start; the token is validated in the service too; errors are RFC 9457 problems.
-- `create`, `dev`, `build`, `test`, `validate`, `dev:token --service`, `security:check`, `security:audit`, `docker:*` and Studio know the runtime.
-  `make:module`, `controller`, `service`, `dto`, `mapper`, `provider`, `repository`, `entity`, `contract`, `client`, `migration` and `test`
-  write in the folder of their layer.
-- `pso validate` checks a NestJS service: `PSO_LAYER_DATABASE` (a controller or service that queries the database),
-  `PSO_MISPLACED_RESOURCE` and `PSO_MODULE_UNLISTED`.
-- Not available in this runtime: PSO Dispatch, PSO Channels and the export over OTLP. The commands and `PSO_DISPATCH_ENABLED=true` are
-  refused with a message; a collector's address gives a warning. Documentation: Backends > NestJS.
-
 ## 0.3.2 — Level 0: create a workspace and start developing
 
 First release since `0.3.0-rc.1`; it also contains everything listed under 0.3.1, which was not released on its own. The npm packages

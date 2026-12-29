@@ -4,7 +4,6 @@ import { NAME_PATTERNS } from "@pso/core";
 import { CliError } from "../fsx.ts";
 import { camel, pascal } from "../templates.ts";
 import type { NativeRuntime } from "./integrations.ts";
-import { NESTJS_MAKE } from "./nestjs-kinds.ts";
 
 /**
  * `pso make:<kind>` for the runtimes that follow their framework's own conventions. Each kind produces what a developer of that framework
@@ -16,7 +15,6 @@ export const NATIVE_MAKE: Readonly<Record<NativeRuntime, Readonly<Record<string,
   laravel: { controller: "a controller in app/Http/Controllers", request: "a Form Request in app/Http/Requests", resource: "an API Resource in app/Http/Resources", dto: "a Form Request and an API Resource", entity: "an Eloquent model in app/Models", service: "a service class in app/Services", middleware: "a middleware in app/Http/Middleware", "dispatch-handler": "a Dispatch handler in app/Dispatch" },
   fastapi: { controller: "an APIRouter module in app/routers", dto: "Pydantic schemas in app/schemas", entity: "a SQLAlchemy model in app/models", service: "a service module in app/services", middleware: "an ASGI middleware in app/middleware", "dispatch-handler": "a Dispatch handler in app/dispatch" },
   rust: { controller: "routes.rs and controller.rs in src/modules/<name>/ (declared, and added to src/app/routes.rs)", dto: "a request body with its rules in src/modules/<name>/request.rs", entity: "a row type in src/modules/<name>/model.rs", service: "the rules in src/modules/<name>/service.rs (with its repository.rs)", repository: "the SQL in src/modules/<name>/repository.rs" },
-  nestjs: NESTJS_MAKE,
   django: { controller: "a DRF view set in <app>/views.py", dto: "a DRF serializer in <app>/serializers.py", entity: "a Django model in <app>/models.py", service: "a services module of the app", middleware: "a Django middleware in <app>/middleware.py", "dispatch-handler": "a Dispatch handler in <app>/handlers.py", app: "a Django application (startapp layout)" },
 };
 
@@ -347,6 +345,5 @@ export function rustModuleRegistration(root: string, files: Record<string, strin
   return out;
 }
 
-/** NestJS is left out: its kinds are the orchestrator's commands and the Spring ones, given their NestJS form by nestjs-make.ts. */
-export const nativeKinds = (): string[] => [...new Set(Object.entries(NATIVE_MAKE).filter(([r]) => r !== "nestjs").map(([, k]) => k).flatMap((k) => Object.keys(k)))].sort();
+export const nativeKinds = (): string[] => [...new Set(Object.values(NATIVE_MAKE).flatMap((k) => Object.keys(k)))].sort();
 export { camel };

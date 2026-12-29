@@ -49,7 +49,6 @@ export const GROUPS: Record<string, GroupDef[]> = {
     { id: "fastapi", title: "FastAPI", blurb: "Python, async, with the pso SDK." },
     { id: "django", title: "Django", blurb: "Python, sync, with the pso SDK." },
     { id: "rust", title: "Rust (experimental)", blurb: "PSO for Rust: the PSO crates on Tokio, behind --experimental." },
-    { id: "nestjs", title: "NestJS (experimental)", blurb: "TypeScript with the @pso/nestjs package, behind --experimental." },
   ],
   security: [
     { id: "transport", title: "Keys, TLS and identity", blurb: "TLS and mutual TLS, service identity, keys and secrets.", icon: "key-round" },

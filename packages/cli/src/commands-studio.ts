@@ -156,7 +156,7 @@ export { kebabName, loadWorkspace };
 /**
  * The files of an ASP.NET Core, Laravel, FastAPI, Django or Rust service that serve the first path segment, by each framework's own
  * convention: a controller's [Route], the routes file and its controllers, a router's prefix, a DRF router registration and its view set,
- * a Rust Router's paths, a NestJS @Controller's path.
+ * a Rust Router's paths.
  */
 export function nativeHandlers(dir: string, runtime: string, first: string | undefined): string[] {
   if (!first || first.startsWith(":")) return [];
@@ -203,10 +203,6 @@ export function nativeHandlers(dir: string, runtime: string, first: string | und
         for (const v of files(join(urls, ".."), ".py", 0)) if (new RegExp(`class ${m[1]}\\b`).test(read(v))) out.push(rel(v));
       }
       return out;
-    }
-    case "nestjs": {
-      const modules = join(dir, "src", "modules");
-      return files(modules, ".controller.ts", 2).filter((p) => new RegExp(`@Controller\\(\\s*["'\`]/?${seg}(/|["'\`])`).test(read(p))).map(rel);
     }
     case "rust":
       // a module's routes.rs names its paths in a routes! table (GET "/products" ...) or in Router calls (.get("/products", ...));

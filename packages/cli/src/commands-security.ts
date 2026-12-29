@@ -257,8 +257,8 @@ export function securityCheck(root: string, ws: WorkspaceConfig, environment: st
     }
   }
 
-  // ASP.NET Core, Laravel, FastAPI, Django, Rust and NestJS services: deny by default comes from the PSO kit, when the application is wired to it
-  for (const s of ws.services.filter((x) => ["dotnet", "laravel", "fastapi", "django", "rust", "nestjs"].includes(x.runtime))) {
+  // ASP.NET Core, Laravel, FastAPI, Django and Rust services: deny by default comes from the PSO kit, when the application is wired to it
+  for (const s of ws.services.filter((x) => ["dotnet", "laravel", "fastapi", "django", "rust"].includes(x.runtime))) {
     const miss = nativeDenyByDefault(join(root, ...s.path.split("/")), s.runtime);
     if (miss) add({ id: "SEC006", severity: "high", resource: s.path, message: `${miss}: the service does not deny by default`, remediation: "Wire the PSO kit as the generated service does (pso create service <name> --runtime " + s.runtime + " --template empty shows it)" });
   }
@@ -403,7 +403,7 @@ export const SECURITY_COMMANDS: Record<string, Command> = {
       const orchs = orchestratorsOf(config);
       const routes = orchs.flatMap((orch) => routeRows(join(root, ...orch.path.split("/"))).map((r) => ({ orchestrator: orch.name, method: r.method, path: r.path, module: r.module, service: r.service || r.services.join(","), access: r.public ? "public" : r.guards.length ? "guarded" : "DENIED (misconfigured)", guard: r.guard, guards: r.guards, scopes: r.scopes })));
       const f = securityCheck(root, config).filter((x) => x.id === "SEC006");
-      const services = config.services.filter((s) => s.role !== "orchestrator" && ["spring-boot", "dotnet", "laravel", "fastapi", "django", "rust", "nestjs"].includes(s.runtime)).map((s) => ({ service: s.name, default: f.some((x) => x.resource.startsWith(s.path) && RANK[x.severity] >= 3) ? "NOT deny-by-default" : "deny by default" }));
+      const services = config.services.filter((s) => s.role !== "orchestrator" && ["spring-boot", "dotnet", "laravel", "fastapi", "django", "rust"].includes(s.runtime)).map((s) => ({ service: s.name, default: f.some((x) => x.resource.startsWith(s.path) && RANK[x.severity] >= 3) ? "NOT deny-by-default" : "deny by default" }));
       emit(ctx, { defaultPolicy: "deny", routes, services }, ["default: deny", ...routes.map((r) => `${orchs.length > 1 ? `${r.orchestrator.padEnd(16)} ` : ""}${r.method.padEnd(7)} ${r.path.padEnd(24)} ${r.access}${r.guard ? `:${r.guard}` : ""}${r.scopes.length ? ` scopes=[${r.scopes.join(",")}]` : ""}  -> ${r.service || "(orchestrator)"}`), ...services.map((s) => `service ${s.service}: ${s.default}`)].join("\n"));
       return 0;
     },
@@ -436,7 +436,7 @@ export const SECURITY_COMMANDS: Record<string, Command> = {
       const report: AuditRow[] = [];
       for (const s of config.services) {
         const dir = join(root, ...s.path.split("/"));
-        if (s.runtime === "node" || s.runtime === "nestjs") {
+        if (s.runtime === "node") {
           if (!existsSync(join(dir, "package-lock.json"))) { report.push({ service: s.name, tool: "npm audit", status: "skipped", detail: "no package-lock.json (run npm install first)" }); continue; }
           const npm = npmInvocation("npm", ["audit", "--json", "--omit=dev"]);
           const r = spawnSync(npm.command, npm.args, { cwd: dir, encoding: "utf8", timeout: 120_000 });
@@ -504,7 +504,6 @@ export type { Diagnostic };
  *   FastAPI       pso.install(app): every route must declare its access rule, or the application does not start
  *   Django        PsoMiddleware and the pso_django.drf.Authenticated default permission
  *   Rust          the service starts through pso::Service: every route declares an Access (the type requires it), the rest is refused
- *   NestJS        src/main.ts starts through startService of @pso/nestjs: a route without an access rule stops the start
  */
 export function nativeDenyByDefault(dir: string, runtime: string): string | undefined {
   const read = (...p: string[]): string => { try { return readFileSync(join(dir, ...p), "utf8"); } catch { return ""; } };
@@ -517,7 +516,6 @@ export function nativeDenyByDefault(dir: string, runtime: string): string | unde
       const st = read("config", "settings.py");
       return /pso_django\.middleware\.PsoMiddleware/.test(st) && /DEFAULT_PERMISSION_CLASSES[^\]]*pso_django\.drf\.Authenticated/.test(st) ? undefined : "settings.py lacks PsoMiddleware or the pso_django.drf.Authenticated default permission";
     }
-    case "nestjs": return /import \{[^}]*\bstartService\b[^}]*\} from "@pso\/nestjs"/.test(read("src", "main.ts")) && /\bstartService\(/.test(read("src", "main.ts")) ? undefined : "src/main.ts does not start the service with startService from @pso/nestjs";
     case "rust": return anyFile("src", ".rs", /\bService::new\(/) ? undefined : "the service does not start through pso::Service";
     default: return undefined;
   }

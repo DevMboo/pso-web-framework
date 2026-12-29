@@ -1,5 +1,5 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { installSteps, integrationOf, isNativeRuntime } from "./runtimes/integrations.ts";
+import { integrationOf, isNativeRuntime } from "./runtimes/integrations.ts";
 import { ensurePrepared, runSteps } from "./runtimes/lifecycle.ts";
 import { createHash } from "node:crypto";
 import { join, isAbsolute, resolve } from "node:path";
@@ -247,9 +247,9 @@ export const DEVOPS_COMMANDS: Record<string, Command> = {
           // tools; the deployable artifact of these services is their image (pso docker:build), recorded here by its lock file
           const integ = integrationOf(s.runtime);
           const tc = ensurePrepared(ctx, d, s.runtime);
-          ctx.print(`[${s.name}] ${integ.label}: ${[...installSteps(integ, d), ...integ.build].map((a) => a.join(" ")).join(" && ")}${tc.mode === "docker" ? ` (in ${tc.image})` : ""}`);
-          runSteps(tc, d, [...installSteps(integ, d), ...integ.build], `building ${s.name}`);
-          const lock = ["packages.lock.json", "composer.lock", "uv.lock", ...(s.runtime === "nestjs" ? ["package-lock.json"] : [])].map((l) => s.runtime === "dotnet" ? join(d, "src", readdirSync(join(d, "src"))[0] ?? "", l) : join(d, l)).find((p) => existsSync(p));
+          ctx.print(`[${s.name}] ${integ.label}: ${[...integ.install, ...integ.build].map((a) => a.join(" ")).join(" && ")}${tc.mode === "docker" ? ` (in ${tc.image})` : ""}`);
+          runSteps(tc, d, [...integ.install, ...integ.build], `building ${s.name}`);
+          const lock = ["packages.lock.json", "composer.lock", "uv.lock"].map((l) => s.runtime === "dotnet" ? join(d, "src", readdirSync(join(d, "src"))[0] ?? "", l) : join(d, l)).find((p) => existsSync(p));
           if (lock) built.push({ service: s.name, runtime: s.runtime, file: lock.slice(d.length + 1).split("\\").join("/"), sha256: sha256(lock), bytes: statSync(lock).size });
         } else {
           ctx.print(`[${s.name}] mvnw package`);

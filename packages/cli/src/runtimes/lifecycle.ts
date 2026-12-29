@@ -1,12 +1,9 @@
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Ctx } from "../commands.ts";
 import { CliError } from "../fsx.ts";
 import { str } from "../args.ts";
-import { npmInvocation } from "../proc.ts";
-import { inspectNodeVendor, vendorFramework, VENDOR_DIR, VENDOR_MANIFEST } from "../vendor.ts";
-import { installSteps, integrationOf, type NativeRuntime, type RuntimeIntegration } from "./integrations.ts";
+import { integrationOf, type NativeRuntime } from "./integrations.ts";
 import { vendorKit } from "./sdk.ts";
 import { dockerRunArgs, resolveToolchain, runTool, type Toolchain, type ToolchainMode } from "./toolchain.ts";
 
@@ -19,7 +16,7 @@ export function toolchainMode(ctx: Ctx): ToolchainMode {
 
 /** The lock file of each runtime (.NET: one packages.lock.json per project under src/). */
 export const lockFileOf = (runtime: NativeRuntime): string => (runtime === "dotnet" ? "packages.lock.json" : lockFile[runtime]);
-const lockFile: Record<NativeRuntime, string> = { dotnet: "src", laravel: "composer.lock", fastapi: "uv.lock", django: "uv.lock", rust: "Cargo.lock", nestjs: "package-lock.json" };
+const lockFile: Record<NativeRuntime, string> = { dotnet: "src", laravel: "composer.lock", fastapi: "uv.lock", django: "uv.lock", rust: "Cargo.lock" };
 
 const tail = (r: { stdout?: string | null; stderr?: string | null }, n = 12): string => `${r.stdout ?? ""}${r.stderr ?? ""}`.split(/\r?\n/).filter(Boolean).slice(-n).join("\n");
 
@@ -32,39 +29,6 @@ export function runSteps(tc: Toolchain, dir: string, steps: string[][], label: s
   }
 }
 
-/** Where a project of this runtime keeps the PSO packages, relative to it. */
-export const kitDirOf = (integ: RuntimeIntegration): string => (integ.ecosystem === "npm" ? VENDOR_DIR : `.pso/vendor/${integ.ecosystem}`);
-
-/**
- * package-lock.json pins the bytes of each PSO package, and npm ci refuses other bytes. After the packages were packed again, their
- * entries get the new hashes and every third-party pin stays; a lock that does not know one of the files is removed, to be resolved again.
- */
-export function repinNpmLock(dir: string, files: readonly string[]): void {
-  const path = join(dir, "package-lock.json");
-  if (!existsSync(path)) return;
-  const text = readFileSync(path, "utf8"), lock = JSON.parse(text) as { packages?: Record<string, { resolved?: string; integrity?: string }> };
-  for (const file of files) {
-    const entry = Object.values(lock.packages ?? {}).find((e) => e.resolved === `file:${file}`);
-    if (!entry) { rmSync(path); return; }
-    entry.integrity = `sha512-${createHash("sha512").update(readFileSync(join(dir, ...file.split("/")))).digest("base64")}`;
-  }
-  const next = `${JSON.stringify(lock, null, 2)}\n`;
-  if (next !== text) writeFileSync(path, next);
-}
-
-/** Puts the PSO packages into the project (or leaves them, when they are current). Returns how many files there are. */
-export function vendorPso(dir: string, integ: RuntimeIntegration): number {
-  // the npm packages are the framework's own, packed as for an orchestrator (vendor/pso, committed with the project)
-  if (integ.ecosystem !== "npm") return vendorKit(dir, integ.ecosystem).files.length;
-  const has = inspectNodeVendor(dir);
-  if (has.state !== "current") {
-    const packages = vendorFramework(dir).packages;
-    repinNpmLock(dir, packages.map((p) => p.file));
-    return packages.length;
-  }
-  return Object.keys((JSON.parse(readFileSync(join(dir, ...VENDOR_DIR.split("/"), VENDOR_MANIFEST), "utf8")) as { files: Record<string, string> }).files).length;
-}
-
 /**
  * After the files of a new service are written: the PSO development kit of its ecosystem goes to .pso/vendor/<ecosystem>, and the lock
  * file is resolved with the ecosystem's own tool (natively, or in the toolchain image). A missing toolchain is not an error here (the
@@ -73,8 +37,8 @@ export function vendorPso(dir: string, integ: RuntimeIntegration): number {
 export function prepareNativeService(ctx: Ctx, dir: string, runtime: NativeRuntime): string[] {
   const integ = integrationOf(runtime);
   const notes: string[] = [];
-  const files = vendorPso(dir, integ);
-  notes.push(`PSO development kit ${files} ${integ.ecosystem === "cargo" ? "source file(s)" : "package(s)"} -> ${dir.split(/[\\/]/).slice(-2).join("/")}/${kitDirOf(integ)}`);
+  const v = vendorKit(dir, integ.ecosystem);
+  notes.push(`PSO development kit ${v.files.length} ${integ.ecosystem === "cargo" ? "source file(s)" : "package(s)"} -> ${dir.split(/[\\/]/).slice(-2).join("/")}/.pso/vendor/${integ.ecosystem}`);
   if (ctx.flags["no-lock"] === true) return notes;
   let tc: Toolchain;
   try { tc = resolveToolchain(runtime, toolchainMode(ctx)); }
@@ -91,7 +55,7 @@ export function prepareNativeService(ctx: Ctx, dir: string, runtime: NativeRunti
 /** Makes sure the project can build: the kit is vendored and the lock file exists (written now if it is missing). */
 export function ensurePrepared(ctx: Ctx, dir: string, runtime: NativeRuntime): Toolchain {
   const integ = integrationOf(runtime);
-  vendorPso(dir, integ);
+  vendorKit(dir, integ.ecosystem);
   const tc = resolveToolchain(runtime, toolchainMode(ctx));
   const lock = lockFile[runtime];
   if (runtime !== "dotnet" && !existsSync(join(dir, lock))) runSteps(tc, dir, integ.lock, `locking the dependencies of ${integ.label}`);
@@ -110,13 +74,9 @@ export function nativeDevCommand(s: { name: string; port: number; runtime: strin
   const runtime = s.runtime as NativeRuntime;
   const integ = integrationOf(runtime);
   const tc = ensurePrepared({ flags: { toolchain: mode }, positionals: [], cwd: dir, print: () => undefined } as unknown as Ctx, dir, runtime);
-  runSteps(tc, dir, installSteps(integ, dir), `installing the dependencies of ${s.name}`);
+  runSteps(tc, dir, integ.install, `installing the dependencies of ${s.name}`);
   const argv = integ.dev(s.port, dir);
-  if (tc.mode === "native") {
-    if (argv[0] !== "npm") return { argv, tc };
-    const npm = npmInvocation("npm", argv.slice(1)); // on Windows npm is a batch wrapper, which cannot be spawned directly
-    return { argv: [npm.command, ...npm.args], tc };
-  }
+  if (tc.mode === "native") return { argv, tc };
   const pass: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) if (v !== undefined && DEV_PASS.test(k)) pass[k] = v.replace(/\b(localhost|127\.0\.0\.1)\b/g, "host.docker.internal");
   pass["HOST"] = "0.0.0.0";

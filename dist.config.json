@@ -57,14 +57,6 @@
           "to": "node_modules/@pso/channels-client/dist"
         },
         {
-          "from": "packages/nestjs/package.json",
-          "to": "node_modules/@pso/nestjs"
-        },
-        {
-          "from": "packages/nestjs/dist",
-          "to": "node_modules/@pso/nestjs/dist"
-        },
-        {
           "from": "packages/react-channels/package.json",
           "to": "node_modules/@pso/react-channels"
         },

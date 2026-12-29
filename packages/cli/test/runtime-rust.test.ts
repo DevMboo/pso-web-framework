@@ -37,7 +37,7 @@ async function workspace(prefix: string): Promise<string> {
 
 test("rust is an experimental runtime: pso create asks for --experimental, and the flag belongs to it only", async () => {
   assert.equal(isExperimentalRuntime("rust"), true);
-  assert.deepEqual([...EXPERIMENTAL_RUNTIMES], ["rust", "nestjs"]);
+  assert.deepEqual([...EXPERIMENTAL_RUNTIMES], ["rust"]);
   assert.equal(RUNTIMES.rust.packages, "cargo");
   const ws = await workspace("pso-rust-gate-");
   const refused = await pso(ws, "create", "service", "catalog", "--runtime", "rust", "--no-lock");
