@@ -12,7 +12,8 @@ are `0.3.2` and PSO Java is `0.3.2`, because its libraries changed since `0.3.0-
 The files of this release were replaced on 2026-12-29 and the version number stayed the same. The first files (2026-12-26) do not have what
 this section lists. `pso update install` refuses a version that is already installed, so an installation made from them is replaced by
 extracting the new ZIP into a new folder. The Java libraries and the native development kits did not change.
-They were replaced a second time on the same day, for the correction of `pso release:logs` below: compare the SHA-256 with the release page.
+They were replaced two more times on the same day: for the correction of `pso release:logs`, and for the corrections of `pso deploy:init` and
+of Kubernetes updates, all below. Compare the SHA-256 with the release page.
 
 #### Changed
 - **`pso create orchestrator <name>` creates a NestJS orchestrator.** The orchestrator PSO always had is `--runtime pso` (`--runtime node`
