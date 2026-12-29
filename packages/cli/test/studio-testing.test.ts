@@ -16,7 +16,7 @@ async function workspace() {
   const base = tmp("pso-studio-testing-");
   assert.equal((await pso(base, "create", "workspace", "shop", "--layout", "flat")).code, 0);
   const root = join(base, "shop");
-  assert.equal((await pso(root, "create", "orchestrator", "gateway")).code, 0);
+  assert.equal((await pso(root, "create", "orchestrator", "gateway", "--runtime", "pso")).code, 0);
   return root;
 }
 interface Res { status: number; body: any; headers: Record<string, string | string[] | undefined> }

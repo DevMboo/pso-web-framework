@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import {
   derivePrefix, normalizePrefix, servicePrefix, discover, validateProject, buildManifest, serializeManifest, hasErrors, formatDiagnostic, findWorkspaceRoot, loadWorkspace,
   WORKSPACE_FILE, WORKSPACE_DIRS, orchestratorsOf, projectPath, topoOrder, NAME_PATTERNS, type Diagnostic, type Runtime, type ServiceDecl, type WorkspaceConfig,
-  BACKEND_RUNTIMES, DEFAULT_BACKEND_RUNTIME, RUNTIMES, isBackendRuntime, isExperimentalRuntime,
+  BACKEND_RUNTIMES, DEFAULT_BACKEND_RUNTIME, DEFAULT_ORCHESTRATOR_RUNTIME, ORCHESTRATORS, ORCHESTRATOR_RUNTIMES, isOrchestratorRuntime, type OrchestratorRuntime, RUNTIMES, isBackendRuntime, isExperimentalRuntime,
 } from "@pso/core";
 import { integrationOf, isNativeRuntime } from "./runtimes/integrations.ts";
 import { djangoAppRegistration, nativeKinds, rustModuleRegistration } from "./runtimes/generators.ts";
@@ -141,13 +141,26 @@ function createWorkspace(ctx: Ctx): number {
   return reportWrites(ctx, writeFiles(root, files, { dryRun: ctx.flags["dry-run"] === true, force: ctx.flags["force"] === true }));
 }
 
+/**
+ * Which orchestrator `pso create orchestrator` makes: NestJS, unless --runtime names another. "node" is the name the PSO one had before
+ * there was a choice, and the 0.1 layout (--structure legacy) exists only there, so both still mean it.
+ */
+function orchestratorRuntime(ctx: Ctx, name: string, flag: string | undefined): OrchestratorRuntime {
+  const wanted = flag === "node" || (flag === undefined && str(ctx.flags["structure"]) === "legacy") ? "pso" : flag ?? DEFAULT_ORCHESTRATOR_RUNTIME;
+  if (!isOrchestratorRuntime(wanted)) throw new CliError(`Unsupported orchestrator runtime "${wanted}"`, `Supported: ${ORCHESTRATOR_RUNTIMES.map((r) => `${r}${r === DEFAULT_ORCHESTRATOR_RUNTIME ? " (the default)" : ""}`).join(", ")}`);
+  const facts = ORCHESTRATORS[wanted];
+  if (str(ctx.flags["structure"]) === "legacy" && !facts.structures.includes("legacy")) throw new CliError(`The 0.1 layout (--structure legacy) does not exist for a ${facts.framework} orchestrator`, `pso create orchestrator ${name} --runtime pso --structure legacy`);
+  return wanted;
+}
+
 async function createProjectIn(ctx: Ctx, role: "orchestrator" | "service"): Promise<number> {
   const { root, config } = requireWorkspace(ctx);
   const name = kebabName(ctx.positionals[1], role);
   if (config.services.some((s) => s.name === name)) throw new CliError(`A project named "${name}" already exists in this workspace`);
+  const runtimeFlag = str(ctx.flags["runtime"]);
+  const orchestrator = role === "orchestrator" ? orchestratorRuntime(ctx, name, runtimeFlag) : undefined;
   // the backend runtime: optional, Spring Boot by default; an unknown one is refused before anything is written
-  const runtime = (str(ctx.flags["runtime"]) ?? (role === "orchestrator" ? "node" : DEFAULT_BACKEND_RUNTIME)) as Runtime;
-  if (role === "orchestrator" && runtime !== "node") throw new CliError("The orchestrator runtime is node");
+  const runtime = (role === "orchestrator" ? "node" : runtimeFlag ?? DEFAULT_BACKEND_RUNTIME) as Runtime;
   const stable = BACKEND_RUNTIMES.filter((r) => !isExperimentalRuntime(r));
   const experimental = BACKEND_RUNTIMES.filter((r) => isExperimentalRuntime(r));
   if (role === "service" && !isBackendRuntime(runtime)) throw new CliError(`Unsupported service runtime "${runtime}"`, `Supported: ${stable.join(", ")} (default: ${DEFAULT_BACKEND_RUNTIME}); experimental, with --experimental: ${experimental.join(", ")}`);
@@ -215,15 +228,15 @@ async function createProjectIn(ctx: Ctx, role: "orchestrator" | "service"): Prom
     const vars = { name, port, prefix, psoVersion: psoJavaVersion(), springDb, dbProvider: "none", pkg, pkgpath: pkg.split(".").join("/"), firstService: firstService ?? "none", dbDeps, dbTestDeps, dbDevProfile, dbname, crudSection: "", ...frameworkSpecs() };
     if (legacy) Object.assign(files, renderTemplate("orchestrator", vars));
     else {
-      Object.assign(files, renderTemplate("orchestrator-modular", vars));
+      Object.assign(files, renderTemplate(ORCHESTRATORS[orchestrator!].template, vars));
       if (template === "crud") {
         binding = crudBindingFor(root, config, PRODUCT, str(ctx.flags["crud-service"]));
         const module = PRODUCT.plural;
         const bound = config.services.find((s) => s.name === binding!.service);
         const bprefix = bound ? servicePrefix(bound) : `/${binding.service}`;
-        const mod = { ...orchestratorCrudFiles(PRODUCT, { service: binding.service, module, reference: true }), ...orchestratorCrudTests(PRODUCT, { module }), [`docs/api/${PRODUCT.plural}.collection.json`]: orchestratorCrudCollection(PRODUCT, { service: binding.service, servicePrefix: bprefix === "/" ? "" : bprefix }) };
+        const mod = { ...orchestratorCrudFiles(PRODUCT, { service: binding.service, module, reference: true, runtime: orchestrator! }), ...orchestratorCrudTests(PRODUCT, { module, runtime: orchestrator! }), [`docs/api/${PRODUCT.plural}.collection.json`]: orchestratorCrudCollection(PRODUCT, { service: binding.service, servicePrefix: bprefix === "/" ? "" : bprefix }) };
         crudFiles = Object.keys(mod).sort();
-        Object.assign(files, mod, { "docs/reference-crud.md": orchestratorCrudDoc(PRODUCT, { orchestrator: name, module, service: binding.service, files: crudFiles }) });
+        Object.assign(files, mod, { "docs/reference-crud.md": orchestratorCrudDoc(PRODUCT, { runtime: orchestrator!, orchestrator: name, module, service: binding.service, files: crudFiles }) });
         files["README.md"] = files["README.md"]!.replace("\n## Run", `## Reference CRUD\n\nThe \`${module}\` module is a working example bound to the microservice **${binding.service}** (${binding.source}): see\n[docs/reference-crud.md](docs/reference-crud.md) for the request lifecycle, the endpoints and how to remove it.\n\n## Run`);
       }
     }
@@ -245,7 +258,7 @@ async function createProjectIn(ctx: Ctx, role: "orchestrator" | "service"): Prom
   }
 
   const projectDir = projectPath(config, role, name, root);
-  const decl: ServiceDecl = { name, path: projectDir, runtime, role: role === "orchestrator" ? "orchestrator" : "service", ...(role !== "orchestrator" ? { prefix } : {}), ...(db ? { db: "postgres" as const } : {}), port, health: role === "orchestrator" ? "/health/ready" : RUNTIMES[runtime].health };
+  const decl: ServiceDecl = { name, path: projectDir, runtime, role: role === "orchestrator" ? "orchestrator" : "service", ...(orchestrator && orchestrator !== "pso" ? { framework: orchestrator } : {}), ...(role !== "orchestrator" ? { prefix } : {}), ...(db ? { db: "postgres" as const } : {}), port, health: role === "orchestrator" ? "/health/ready" : RUNTIMES[runtime].health };
   const results = writeFiles(join(root, ...projectDir.split("/")), files, { dryRun: ctx.flags["dry-run"] === true, force: ctx.flags["force"] === true });
   const code = reportWrites(ctx, results);
   if (code === 0 && ctx.flags["dry-run"] !== true) {
@@ -413,8 +426,8 @@ const routeLines = (rows: ReturnType<typeof routeRows>, a: ReturnType<typeof ana
 
 export const COMMANDS: Record<string, Command> = {
   "create": {
-    usage: "pso create workspace <name> [--layout standard|flat] | orchestrator <name> [--crud-service <service>] | service <name> [--runtime spring-boot|dotnet|laravel|fastapi|django|rust] [--experimental] [--package com.example.name] [--db postgres|none] [--toolchain auto|native|docker] [--no-lock] | fei <name> [--orchestrator <name>] [--framework react|angular|vue] | mei <name> [--framework react|angular|vue] [--host <fei>] [--register [--public | --scopes a,b]] [--install]  [--template crud|empty] [--structure legacy] [--port <1024-65535>] [--prefix /path] [--dry-run] [--force] [--json]",
-    summary: "Create a workspace, an orchestrator, a backend service (Spring Boot by default; ASP.NET Core, Laravel, FastAPI or Django with --runtime), or a frontend project (React by default; Angular or Vue with --framework): the application shell (fei) or a microfrontend (mei)",
+    usage: "pso create workspace <name> [--layout standard|flat] | orchestrator <name> [--runtime nestjs|pso] [--crud-service <service>] | service <name> [--runtime spring-boot|dotnet|laravel|fastapi|django|rust] [--experimental] [--package com.example.name] [--db postgres|none] [--toolchain auto|native|docker] [--no-lock] | fei <name> [--orchestrator <name>] [--framework react|angular|vue] | mei <name> [--framework react|angular|vue] [--host <fei>] [--register [--public | --scopes a,b]] [--install]  [--template crud|empty] [--structure legacy] [--port <1024-65535>] [--prefix /path] [--dry-run] [--force] [--json]",
+    summary: "Create a workspace, an orchestrator (NestJS by default; the original PSO orchestrator with --runtime pso), a backend service (Spring Boot by default; ASP.NET Core, Laravel, FastAPI or Django with --runtime), or a frontend project (React by default; Angular or Vue with --framework): the application shell (fei) or a microfrontend (mei)",
     run(ctx) {
       const what = ctx.positionals[0];
       if (what === "workspace") return createWorkspace(ctx);

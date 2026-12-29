@@ -30,7 +30,7 @@ export const SECTIONS: SectionDef[] = [
   { id: "reference", title: "Reference", icon: "book-marked", blurb: "Diagnostics, environment variables, errors, conformance and migration." },
 ];
 
-export interface GroupDef { id: string; title: string; blurb: string; /** Lucide icon of a group that is not a technology (the backend groups show the runtime's mark) */ icon?: string }
+export interface GroupDef { id: string; title: string; blurb: string; /** Lucide icon of a group that is not a technology (the backend groups show the runtime's mark) */ icon?: string; /** the technology's mark is shown beside the title of its pages too */ mark?: boolean }
 /** The groups of a section, in navigation order: a page in docs/<section>/<group>/ belongs to one. The backend groups are the runtimes of the technology selector. */
 export const GROUPS: Record<string, GroupDef[]> = {
   concepts: [
@@ -39,6 +39,7 @@ export const GROUPS: Record<string, GroupDef[]> = {
     { id: "choices", title: "Which one to choose", blurb: "Trade-offs between the options PSO offers.", icon: "split" },
   ],
   orchestrator: [
+    { id: "nestjs", title: "NestJS orchestrator", blurb: "The default of pso create orchestrator: controllers, generators, tests and containers.", mark: true },
     { id: "requests", title: "Requests and data", blurb: "DTOs, validation, guards, middleware, uploads and the request lifecycle.", icon: "arrow-left-right" },
     { id: "connections", title: "Calls and real time", blurb: "Clients of remote services and Channels.", icon: "radio" },
   ],

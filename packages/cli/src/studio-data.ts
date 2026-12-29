@@ -3,7 +3,7 @@ import { X509Certificate } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
-import { RUNTIMES, orchestratorsOf, servicePrefix, discover, loadWorkspace, topoOrder, resolveConfig, redact, envLayer, LAYERS, type ServiceDecl, type WorkspaceConfig } from "@pso/core";
+import { ORCHESTRATORS, orchestratorRuntimeOf, RUNTIMES, orchestratorsOf, servicePrefix, discover, loadWorkspace, topoOrder, resolveConfig, redact, envLayer, LAYERS, type ServiceDecl, type WorkspaceConfig } from "@pso/core";
 import { SecurityConfigError, describeConfig, loadSecurityConfig } from "@pso/security";
 import { readRegistry, type RegistryEntry } from "./dev.ts";
 import { containerProbe, liveHealth, workspaceContainers } from "./commands-services.ts";
@@ -36,6 +36,7 @@ export const scrub = (line: string): string =>
     .replace(/((?:password|secret|token|api[-_]?key)["']?\s*[:=]\s*)["']?[^\s"',;]+/gi, "$1***");
 
 const SECRET_KEY = /pass(word|wd)?|secret|token|authorization|api[-_]?key|cookie|private|credential/i;
+const runtimeLabel = (s: ServiceDecl): string => `${s.role === "orchestrator" ? ORCHESTRATORS[orchestratorRuntimeOf(s)].framework : RUNTIMES[s.runtime].framework} (${RUNTIMES[s.runtime].language})`;
 /** Recursively scrubs a parsed value: secret-looking keys are masked, strings are pattern-scrubbed. Depth and size bounded. */
 export function scrubValue(v: unknown, depth = 0): unknown {
   if (typeof v === "string") return scrub(v).slice(0, 2000);
@@ -158,7 +159,7 @@ export async function overview(root: string, ws: WorkspaceConfig) {
     workspace: ws.name,
     devSession: reg ? { pid: reg.pid } : null,
     services: rows.map(({ s, live, registry, verdict }) => ({
-      name: s.name, role: s.role ?? "service", runtime: s.runtime, runtimeLabel: `${RUNTIMES[s.runtime].framework} (${RUNTIMES[s.runtime].language})`, port: s.port, prefix: RUNTIMES[s.runtime].appliesPrefix ? servicePrefix(s) : null, dependsOn: s.dependsOn ?? [], live, registry, health: verdict,
+      name: s.name, role: s.role ?? "service", runtime: s.runtime, runtimeLabel: runtimeLabel(s), port: s.port, prefix: RUNTIMES[s.runtime].appliesPrefix ? servicePrefix(s) : null, dependsOn: s.dependsOn ?? [], live, registry, health: verdict,
     })),
   };
 }
@@ -198,7 +199,7 @@ export async function serviceDetail(root: string, ws: WorkspaceConfig, name: str
   const routes = routesOf(root, ws).filter((r) => r.service === s.name);
   const findings = securityCheck(root, ws).filter((f) => f.resource.startsWith(s.path)).map((f) => ({ id: f.id, severity: f.severity, message: scrub(f.message) }));
   return {
-    name: s.name, role: s.role ?? "service", runtime: s.runtime, runtimeLabel: `${RUNTIMES[s.runtime].framework} (${RUNTIMES[s.runtime].language})`, path: s.path, host: "127.0.0.1", port: s.port, healthPath: s.health ?? null, database: s.db ?? null,
+    name: s.name, role: s.role ?? "service", runtime: s.runtime, runtimeLabel: runtimeLabel(s), path: s.path, host: "127.0.0.1", port: s.port, healthPath: s.health ?? null, database: s.db ?? null,
     health: containerVerdict(container) ?? classify(host, registry), probe: live, registry: registry ? { state: registry.state, pid: registry.pid, error: registry.error ? scrub(String(registry.error)).slice(0, 300) : null } : null,
     dependsOn: s.dependsOn ?? [], dependents: ws.services.filter((x) => (x.dependsOn ?? []).includes(s.name)).map((x) => x.name),
     routes, resources, findings,

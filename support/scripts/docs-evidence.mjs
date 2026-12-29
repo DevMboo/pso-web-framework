@@ -70,7 +70,7 @@ function replayCorpus() {
   const corpus = new Set();
   const feed = (t) => t.split("\n").forEach((l) => { const n = norm(l); if (n) corpus.add(n); });
   feed(run(base, "create", "workspace", "shop")); const ws = join(base, "shop");
-  feed(run(ws, "create", "orchestrator", "gateway")); feed(run(ws, "create", "service", "catalog"));
+  feed(run(ws, "create", "orchestrator", "gateway", "--runtime", "pso")); feed(run(ws, "create", "service", "catalog"));
   feed(run(base, "create", "workspace", "my-platform"));
   feed(run(ws, "security:keys", "--generate"));
   const SKIP = /^(pso (uninstall|setup|update|integrity|dist|repair)|npm|\.\/mvnw|docker|node|curl|git)/;

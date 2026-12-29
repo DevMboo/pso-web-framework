@@ -11,16 +11,19 @@ related: [orchestrator/architecture, orchestrator/bootstrap, operations/observab
 ```pso-example
 pso create workspace demo
 cd demo
-pso create orchestrator gateway
+pso create orchestrator gateway --runtime pso
 pso validate
 ```
+
+> [!NOTE]
+> `--runtime pso` chooses the original PSO orchestrator, which this page shows. Without it, the command creates a [NestJS orchestrator](/orchestrator/nestjs/overview) with the same modules, routes, commands and rules.
 
 ## 2. What was created
 
 Real output (verified), in a workspace that has no service yet:
 
 ```text evidence="verified"
-$ pso create orchestrator gateway
+$ pso create orchestrator gateway --runtime pso
 created    .gitignore
 created    README.md
 created    docs/README.md
@@ -155,7 +158,7 @@ HTTP 200 application/json; charset=utf-8
 
 | You want | Do |
 |---|---|
-| no example module | `pso create orchestrator gateway --template empty` |
+| no example module | `pso create orchestrator gateway --runtime pso --template empty` |
 | the module bound to a specific service | `--crud-service <service>`, or later `pso crud:bind products --to <service>` |
 | another port | `PORT=4000 npm run dev` (and update `pso.workspace.json` so other tools agree) |
 | more detail while developing | `PSO_LOG_LEVEL=debug npm run dev` |

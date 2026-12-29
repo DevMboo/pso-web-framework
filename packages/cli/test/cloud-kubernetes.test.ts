@@ -295,7 +295,7 @@ test("two orchestrators on a real cluster: the generated descriptors are accepte
     await k.start();
     const img = buildImages(k.registryHost, mkdtempSync(join(tmpdir(), "pso-k8s-img-"))).v1;
     k.kubectl(["create", "namespace", ns]);
-    await ok(base, "create", "workspace", "shop"); await ok(root, "create", "orchestrator", "gateway"); await ok(root, "create", "orchestrator", "backoffice"); await ok(root, "create", "service", "catalog");
+    await ok(base, "create", "workspace", "shop"); await ok(root, "create", "orchestrator", "gateway", "--runtime", "pso"); await ok(root, "create", "orchestrator", "backoffice", "--runtime", "pso"); await ok(root, "create", "service", "catalog");
 
     // 1. pso deploy:init: the API server itself (strict decoding, admission) accepts every file; nothing is created
     await ok(root, "deploy:init", "--target", "kubernetes", "--registry", "registry.example.com/shop", "--tag", "1.0.0");

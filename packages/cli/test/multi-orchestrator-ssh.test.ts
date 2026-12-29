@@ -51,7 +51,7 @@ before(async () => {
   if (skip) return;
   const at = (n: string) => join(root, ws.services.find((s) => s.name === n)!.path);
   assert.equal((await pso(base, "create", "workspace", "shop")).code, 0);
-  await ok("create", "orchestrator", "gateway"); await ok("create", "orchestrator", "backoffice"); await ok("create", "service", "catalog");
+  await ok("create", "orchestrator", "gateway", "--runtime", "pso"); await ok("create", "orchestrator", "backoffice", "--runtime", "pso"); await ok("create", "service", "catalog");
   await ok("make:resource", "stock", "--service", "catalog", "--orchestrator", "backoffice", "--public");
   ws = JSON.parse(readFileSync(join(root, "pso.workspace.json"), "utf8")) as WorkspaceConfig;
   mkdirSync(art); mkdirSync(join(root, "deploy"), { recursive: true });

@@ -35,7 +35,7 @@ for (const [tech, runtime] of [["spring", "spring-boot"], ["dotnet", "dotnet"], 
     assert.equal((await pso(base, "create", "workspace", "shop")).code, 0);
     const ws = join(base, "shop");
     assert.equal((await pso(ws, "create", "service", "catalog", ...(runtime === "spring-boot" ? [] : ["--runtime", runtime, "--no-lock"]))).code, 0);
-    assert.equal((await pso(ws, "create", "orchestrator", "gateway")).code, 0);
+    assert.equal((await pso(ws, "create", "orchestrator", "gateway", "--runtime", "pso")).code, 0);
     const blocks = transcripts(doc("tutorials/first-application"), `\`\`\`text tech="${tech}" evidence="verified"`);
     assert.deepEqual([...blocks.keys()], ["validate", "routes:list", "routes:inspect /products"]);
     for (const [cmd, shown] of blocks) {

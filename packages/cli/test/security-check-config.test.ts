@@ -53,7 +53,7 @@ test("security:check and Studio read the identity settings the infrastructure en
   assert.equal((await pso(base, "create", "workspace", "shop")).code, 0);
   const ws = join(base, "shop");
   assert.equal((await pso(ws, "create", "service", "catalog")).code, 0);
-  assert.equal((await pso(ws, "create", "orchestrator", "gateway")).code, 0);
+  assert.equal((await pso(ws, "create", "orchestrator", "gateway", "--runtime", "pso")).code, 0);
   const saved: Record<string, string | undefined> = {};
   for (const k of ["PSO_JWT_ISSUER", "PSO_JWT_AUDIENCE", "PSO_JWT_JWKS_URI", "PSO_JWT_PUBLIC_KEY_FILE", "PSO_ENV", "PSO_INFRA_ENV"]) { saved[k] = process.env[k]; delete process.env[k]; }
   try {

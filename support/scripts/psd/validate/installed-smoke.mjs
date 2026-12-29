@@ -64,7 +64,7 @@ try {
   r = term(work, "create", "workspace", "smoke"); const ws = join(work, "smoke");
   check("create workspace", r.code === 0 && existsSync(join(ws, "pso.workspace.json")), tail(r.out));
   const steps = [
-    ["create", "orchestrator", "gateway", "--port", "13100"], ["create", "service", "catalog", "--db", "postgres", "--port", "18181"],
+    ["create", "orchestrator", "gateway", "--runtime", "pso", "--port", "13100"], ["create", "service", "catalog", "--db", "postgres", "--port", "18181"],
     ["infra:init", "--identity", "keycloak", "--runtime", "docker", "--users", "ana"],
     ["make:resource", "product", "--service", "catalog", "--route", "/catalog/products", "--method", "GET", "--public"],
     ["create", "fei", "shop"], ["create", "fei", "admin"], ["create", "mei", "catalog", "--host", "shop", "--register", "--public"],
@@ -94,7 +94,7 @@ try {
 
   // ---------------------------------------------------------------- workspace migration dry run on a 0.1-style workspace
   r = term(work, "create", "workspace", "legacy"); const legacy = join(work, "legacy");
-  term(legacy, "create", "orchestrator", "gateway"); term(legacy, "create", "service", "orders");
+  term(legacy, "create", "orchestrator", "gateway", "--runtime", "pso"); term(legacy, "create", "service", "orders");
   const before = spawnSync("git", ["-C", legacy, "status", "--porcelain"], { encoding: "utf8" });
   r = term(legacy, "workspace:migrate");
   check("workspace:migrate (inspection) reports the plan and writes nothing", r.code === 0 && /inspection: nothing is written/.test(r.out) && !existsSync(join(legacy, "pso.infra.json")) && !existsSync(join(legacy, ".infra")), tail(r.out, 300));

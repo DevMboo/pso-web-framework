@@ -45,7 +45,7 @@ test("event-driven tutorial: publish from an action, consume, retry, dead-letter
   const base = tmp("pso-event-doc-"); dirs.push(base);
   assert.equal((await pso(base, "create", "workspace", "lab", "--layout", "flat")).code, 0);
   const ws = join(base, "lab");
-  assert.equal((await pso(ws, "create", "orchestrator", "gw", "--template", "empty")).code, 0);
+  assert.equal((await pso(ws, "create", "orchestrator", "gw", "--runtime", "pso", "--template", "empty")).code, 0);
   // the tutorial's development identity provider: a key generated here, tokens signed by the CLI
   assert.equal((await pso(ws, "idp:dev", "init", "--issuer", "https://shop.local", "--audience", "shop-api")).code, 0);
   const installed = await pso(ws, "dispatch:install", "redis", "--service", "gw");

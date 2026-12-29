@@ -78,6 +78,8 @@ export interface ModelContext {
   filters: ReadonlySet<string>;
   /** names of available interceptors (optional for callers that predate them: a route naming one is then unknown) */
   interceptors?: ReadonlySet<string>;
+  /** the decorator that gives a controller its prefix, for the diagnostics (default: @RestController) */
+  controllerDecorator?: string;
   /** classes the framework provides to every module (e.g. Upstream) */
   builtins: ReadonlySet<string>;
   /** framework default policy: a route with no explicit security inherits this guard ("authenticated"). Undefined = such routes are rejected. */
@@ -185,7 +187,7 @@ export function validateModules(mods: readonly ModuleModel[], ctx: ModelContext)
       }
       const act = cm.actions.find((a) => a.name === r.action);
       if (!act) { out.push(fail("PSO_ROUTE_002", "Controller action does not exist.", { ...base, expected: `method ${r.action}() on ${r.controller}`, found: `actions: ${cm.actions.map((a) => a.name).join(", ") || "(none)"}` }, m.routesFile)); continue; }
-      if (!cm.decorated) { out.push(fail("PSO_ROUTE_003", "Controller is not decorated.", { ...base, expected: "@Controller() and @RestController(prefix)", found: "no controller decorator" }, m.routesFile)); continue; }
+      if (!cm.decorated) { out.push(fail("PSO_ROUTE_003", "Controller is not decorated.", { ...base, expected: ctx.controllerDecorator ? `@${ctx.controllerDecorator}("prefix")` : "@Controller() and @RestController(prefix)", found: "no controller decorator" }, m.routesFile)); continue; }
       if (!act.method) { out.push(fail("PSO_ROUTE_003", "Action has no HTTP decorator.", { ...base, expected: decorator(r.method, "..."), found: "no @Get/@Post/@Put/@Patch/@Delete decorator" }, m.routesFile)); continue; }
       const resolved = joinPaths(cm.prefix ?? "", act.path ?? "/");
       let ok = true;
@@ -194,7 +196,7 @@ export function validateModules(mods: readonly ModuleModel[], ctx: ModelContext)
         ok = false;
       }
       if (normalizePath(r.path) !== resolved) {
-        out.push(fail("PSO_ROUTE_005", "Route path does not match the controller.", { ...base, expected: `path "${resolved}" (from @RestController("${cm.prefix ?? ""}") + ${decorator(act.method, act.path)})`, found: `path "${r.path}"` }, m.routesFile));
+        out.push(fail("PSO_ROUTE_005", "Route path does not match the controller.", { ...base, expected: `path "${resolved}" (from @${ctx.controllerDecorator ?? "RestController"}("${cm.prefix ?? ""}") + ${decorator(act.method, act.path)})`, found: `path "${r.path}"` }, m.routesFile));
         ok = false;
       }
       // security (check 8). Precedence is fixed and every level can only ADD requirements:

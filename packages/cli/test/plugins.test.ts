@@ -23,7 +23,7 @@ function workspace(): { ws: string; gw: string } {
   const base = mkdtempSync(join(tmpdir(), "pso-plugins-"));
   assert.equal(cli(base, ["create", "workspace", "ws"]).code, 0);
   const ws = join(base, "ws");
-  const r = cli(ws, ["create", "orchestrator", "gateway"]);
+  const r = cli(ws, ["create", "orchestrator", "gateway", "--runtime", "pso"]);
   assert.equal(r.code, 0, r.all);
   return { ws, gw: join(ws, "orchestrators", "gateway") };
 }

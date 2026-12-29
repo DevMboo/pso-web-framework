@@ -24,7 +24,7 @@ test("dispatch diagnostics page: declarations, lock, and each error are what the
   const base = tmp("pso-dsp-doc-"); dirs.push(base);
   assert.equal((await pso(base, "create", "workspace", "lab", "--layout", "flat")).code, 0);
   const ws = join(base, "lab");
-  assert.equal((await pso(ws, "create", "orchestrator", "gw", "--template", "empty")).code, 0);
+  assert.equal((await pso(ws, "create", "orchestrator", "gw", "--runtime", "pso", "--template", "empty")).code, 0);
   const inst = await pso(ws, "dispatch:install", "redis", "--service", "gw");
   assert.equal(inst.code, 0);
   for (const l of ["package.json: + @pso/dispatch", "package.json: + ioredis", "pso.config.json: dispatch.provider = redis (enabled stays false; secrets are ${env:...} references)"]) assert.ok(inst.out.includes(l) && page.includes(l), l);
@@ -92,7 +92,7 @@ test("dispatch diagnostics page: the doctor reports each real broker as UP with 
   const base = tmp("pso-dsp-doc-up-"); dirs.push(base);
   assert.equal((await pso(base, "create", "workspace", "lab", "--layout", "flat")).code, 0);
   const ws = join(base, "lab");
-  assert.equal((await pso(ws, "create", "orchestrator", "gw", "--template", "empty")).code, 0);
+  assert.equal((await pso(ws, "create", "orchestrator", "gw", "--runtime", "pso", "--template", "empty")).code, 0);
   const prev = { ...process.env };
   try {
     process.env["PSO_DISPATCH_ENABLED"] = "true";

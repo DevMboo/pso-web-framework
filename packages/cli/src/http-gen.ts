@@ -6,7 +6,8 @@ import { CliError } from "./fsx.ts";
 import { camel, pascal } from "./templates.ts";
 import { addClassMember, addDefaultImport, addNamedImport, addToArrayProperty, classHasMember, ensureConstructorParam } from "./ts-edit.ts";
 import { analyzeOrchestrator } from "./http-static.ts";
-import { orchestratorStructure, requireConsistent } from "./project-structure.ts";
+import { orchestratorRuntimeAt, orchestratorStructure, requireConsistent } from "./project-structure.ts";
+import { nestController } from "./nestjs-source.ts";
 import { VERIFIABLE_TYPES, parseSize } from "@pso/http";
 
 /** Files to create and files to update, keyed by path relative to the orchestrator project root. */
@@ -186,15 +187,15 @@ export function reader(root: string, plan: Plan): (rel: string) => string | unde
 const objProp = (o: ts.ObjectLiteralExpression, k: string): ts.Expression | undefined =>
   o.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === k)?.initializer;
 
-/** @RestController("...") argument of a class, found through the AST. */
-export function controllerPrefix(text: string, cls: string): string | undefined {
+/** The path of a controller class, found through the AST: @RestController("...") or, for NestJS, @Controller("..."). */
+export function controllerPrefix(text: string, cls: string, decorator: "RestController" | "Controller" = "RestController"): string | undefined {
   const sf = ts.createSourceFile("c.ts", text, ts.ScriptTarget.ES2023, true);
   let out: string | undefined;
   sf.forEachChild((n) => {
     if (!ts.isClassDeclaration(n) || n.name?.text !== cls) return;
     for (const d of ts.getDecorators(n) ?? []) {
       const e = d.expression;
-      if (ts.isCallExpression(e) && ts.isIdentifier(e.expression) && e.expression.text === "RestController") out = ts.isStringLiteralLike(e.arguments[0]!) ? (e.arguments[0] as ts.StringLiteral).text : "/";
+      if (ts.isCallExpression(e) && ts.isIdentifier(e.expression) && e.expression.text === decorator) out = e.arguments[0] && ts.isStringLiteralLike(e.arguments[0]) ? (e.arguments[0] as ts.StringLiteral).text : "/";
     }
   });
   return out;
@@ -211,7 +212,7 @@ export function addController(root: string, plan: Plan, mod: string, base: strin
   const cls = `${pascal(base)}Controller`;
   const rel = P.controller(mod, base);
   const read = reader(root, plan);
-  if (read(rel) === undefined) plan.create[rel] = controllerSkeleton(cls, prefix);
+  if (read(rel) === undefined) plan.create[rel] = orchestratorRuntimeAt(root) === "nestjs" ? nestController(controllerSkeleton(cls, prefix)) : controllerSkeleton(cls, prefix);
   const m = P.module(mod);
   let text = read(m);
   if (text === undefined) throw new CliError(`Module "${mod}" does not exist`, `Run \`pso make:module ${mod}\` first`);
@@ -291,8 +292,9 @@ export function addRoute(root: string, plan: Plan, spec: RouteSpec): { fullPath:
   const cRel = P.controller(mod, base);
   let ctl = read(cRel);
   if (ctl === undefined) throw new CliError(`Controller ${cls} not found at ${cRel}`);
-  const prefix = controllerPrefix(ctl, cls);
-  if (prefix === undefined) throw new CliError(`${cls} has no @RestController(prefix) decorator`, "Add @Controller() and @RestController(\"/prefix\")");
+  const nest = orchestratorRuntimeAt(root) === "nestjs";
+  const prefix = controllerPrefix(ctl, cls, nest ? "Controller" : "RestController");
+  if (prefix === undefined) throw new CliError(`${cls} has no @${nest ? "Controller" : "RestController"}(prefix) decorator`, nest ? "Add @Controller(\"/prefix\")" : "Add @Controller() and @RestController(\"/prefix\")");
   const fullPath = joinPaths(prefix, spec.path);
 
   if (classHasMember(ctl, cls, action)) throw new CliError(`${cls} already has a member named "${action}"`, "Existing code is never overwritten; choose another action name");
@@ -331,7 +333,11 @@ export function addRoute(root: string, plan: Plan, spec: RouteSpec): { fullPath:
   const hasBody = method === "POST" || method === "PUT" || method === "PATCH";
   if (spec.dto && !hasBody) throw new CliError("--dto applies to POST, PUT and PATCH actions (the methods that carry a body)");
   const validatedForward = !!spec.service && !!spec.dto && !uploadDto;
-  const body = hasBody && (!spec.service || uploadDto || validatedForward);
+  if (nest) {
+    if (uploadDto || spec.download) throw new CliError("File uploads and downloads are not available for a NestJS orchestrator yet", "Nothing was changed. An orchestrator created with --runtime pso has them");
+    if (hasBody && !spec.dto) throw new CliError(`${method} ${fullPath} carries a body: name the DTO that validates it with --dto`, `pso make:dto ${mod} <name> --fields "name:string", then add --dto <name>`);
+  }
+  const body = hasBody && (nest || !spec.service || uploadDto || validatedForward);
   const args: string[] = [...params.map((p) => `@Param("${p}") ${p}: string`)];
   let dtoImport: { cls: string; from: string } | undefined;
   if (body && spec.dto) {
@@ -341,11 +347,17 @@ export function addRoute(root: string, plan: Plan, spec: RouteSpec): { fullPath:
     const dtoCls = `${pascal(dtoName)}Dto`;
     if (!new RegExp(`@Dto\\([^)]*\\)\\s*export class ${dtoCls}\\b`).test(dtoSrc)) throw new CliError(`${dtoRel} does not export a @Dto() class named ${dtoCls}`, "Only classes decorated with @Dto() can validate a body");
     dtoImport = { cls: dtoCls, from: P.importOf(cRel, dtoRel) };
-    args.push(`@Body(${dtoCls}) ${validatedForward ? "_body" : "body"}: ${dtoCls}`);
+    args.push(nest ? `@Body() body: ${dtoCls}` : `@Body(${dtoCls}) ${validatedForward ? "_body" : "body"}: ${dtoCls}`);
   } else if (body) args.push("@Body() body: unknown");
   const imports = [DECORATOR[method]!, ...(params.length ? ["Param"] : []), ...(body ? ["Body"] : [])];
   let bodyText: string;
-  if (spec.service) {
+  const composed = spec.services?.length ? spec.services : nest && spec.service ? [spec.service] : undefined;
+  if (nest && spec.service) {
+    imports.push("Query", "UpstreamClient");
+    args.push("@Query() query: Record<string, unknown>");
+    const o = [...(params.length ? [`params: { ${params.join(", ")} }`] : []), "query", ...(body ? ["body"] : []), ...(spec.public ? [] : ['credentials: "caller"'])];
+    bodyText = `    return relay(this.services, "${spec.service}", "${method}", "${fullPath}", { ${o.join(", ")} });`;
+  } else if (spec.service) {
     args.push("@Req() req: IncomingMessage", "@Res() res: ServerResponse");
     imports.push("Req", "Res", "Upstream");
     bodyText = uploadDto
@@ -360,13 +372,18 @@ export function addRoute(root: string, plan: Plan, spec: RouteSpec): { fullPath:
     const first = spec.services[0]!;
     bodyText = `    // Compose the response from the services this route declares (metadata.services in ROUTES.pso.ts): ${spec.services.join(", ")}.\n    // A call to any other service is refused. Example:\n    //   const item = await this.services.get<{ id: string }>("${first}", "/items/:id", { params: { id: "1" } });\n    // TODO: implement ${action}\n    return {};`;
   } else bodyText = `    // TODO: implement ${action}\n    return {};`;
-  ctl = addNamedImport(ctl, "@pso/http", imports);
+  const fromPso = nest ? imports.filter((x) => x === "UpstreamClient") : imports;
+  if (nest) {
+    ctl = addNamedImport(ctl, "@nestjs/common", imports.filter((x) => x !== "UpstreamClient"));
+    if (spec.service) ctl = addNamedImport(ctl, "@pso/nestjs", ["relay"]);
+  }
+  if (fromPso.length) ctl = addNamedImport(ctl, "@pso/http", fromPso);
   if (dtoImport) ctl = addNamedImport(ctl, dtoImport.from, [dtoImport.cls]);
-  if (spec.service) {
+  if (spec.service && !nest) {
     ctl = addNamedImport(ctl, "node:http", ["IncomingMessage", "ServerResponse"]);
     ctl = ensureConstructorParam(ctl, cls, "upstream", "private readonly upstream: Upstream");
   }
-  if (spec.services?.length) ctl = ensureConstructorParam(ctl, cls, "services", "private readonly services: UpstreamClient");
+  if (composed) ctl = ensureConstructorParam(ctl, cls, "services", "private readonly services: UpstreamClient");
   const member = `  @${DECORATOR[method]}("${spec.path}")\n  async ${action}(${args.join(", ")}) {\n${bodyText}\n  }`;
   ctl = addClassMember(ctl, cls, member);
   plan[cRel in plan.create ? "create" : "update"][cRel] = ctl;

@@ -76,7 +76,7 @@ Alternatively run `node path/to/pso-web-framework/packages/cli/bin/pso.js` witho
 pso create workspace shop
 cd shop
 pso create service catalog
-pso create orchestrator gateway
+pso create orchestrator gateway --runtime pso
 pso validate
 ```
 

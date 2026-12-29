@@ -1,5 +1,5 @@
 import { selectOrchestrators } from "./orchestrators.ts";
-import { isOrchestratorDir } from "./project-structure.ts";
+import { isOrchestratorDir, orchestratorRuntimeAt } from "./project-structure.ts";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { join, relative, resolve, sep } from "node:path";
@@ -134,12 +134,12 @@ Press Ctrl+C to stop.`);
         const n = d.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
         if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(n)) continue;
         if (existsSync(join(root, d.name, "pom.xml"))) found.push({ name: n, path: d.name, runtime: "spring-boot", role: "service", port: nextSvc++, health: "/actuator/health" });
-        else if (existsSync(join(root, d.name, "package.json")) && existsSync(join(root, d.name, "src", "main.ts"))) found.push({ name: n, path: d.name, runtime: "node", role: "orchestrator", port: 3000, health: "/health/ready" });
+        else if (existsSync(join(root, d.name, "package.json")) && existsSync(join(root, d.name, "src", "main.ts"))) found.push({ name: n, path: d.name, runtime: "node", role: "orchestrator", port: 3000, health: "/health/ready", ...(orchestratorRuntimeAt(join(root, d.name)) === "nestjs" ? { framework: "nestjs" as const } : {}) });
       }
       const orchs = found.filter((s) => s.role === "orchestrator");
       // another Node project is an orchestrator only when it has the structure of one; anything else is a service
       let nextOrch = 3001;
-      for (const o of orchs.slice(1)) if (isOrchestratorDir(join(root, o.path))) o.port = nextOrch++; else { o.role = "service"; o.port = nextSvc++; }
+      for (const o of orchs.slice(1)) if (isOrchestratorDir(join(root, o.path))) o.port = nextOrch++; else { o.role = "service"; delete o.framework; o.port = nextSvc++; }
       const name = root.split(/[\\/]/).pop()!.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "workspace";
       const cfg: WorkspaceConfig = { schemaVersion: 1, name: /^[a-z]/.test(name) ? name : `w-${name}`, services: found };
       const ds = validateWorkspaceShape(cfg);

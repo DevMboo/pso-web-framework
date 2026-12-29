@@ -26,7 +26,7 @@ if (import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, "/").replace(
   if (existsSync(target)) rmSync(target, { recursive: true, force: true });
   const parent = resolve(target, ".."), name = target.slice(parent.length + 1);
   pso(parent, "create", "workspace", name);
-  pso(target, "create", "orchestrator", "gateway");
+  pso(target, "create", "orchestrator", "gateway", "--runtime", "pso");
   for (const h of FRAMEWORKS) console.log(pso(target, "create", "fei", `h${h}`, "--framework", h).split("\n").find((l) => l.startsWith("registered")));
   for (const c of combos) console.log(pso(target, "create", "mei", c.domain, "--host", c.fei, "--framework", c.mei, "--register", "--scopes", `${c.domain}:read`).split("\n").find((l) => l.startsWith("registered")));
   if (install) {

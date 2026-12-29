@@ -23,7 +23,7 @@ const digestOf = (dir) => { const h = createHash("sha256"); for (const f of walk
 rmSync(ws, { recursive: true, force: true }); rmSync(site, { recursive: true, force: true });
 
 let r = pso(["create", "workspace", "fe"], { cwd: iso.work }); ev.check("create workspace", r.status === 0, r.err);
-r = pso(["create", "orchestrator", "gateway", "--port", "3102"], { cwd: ws }); ev.check("create orchestrator", r.status === 0, r.err);
+r = pso(["create", "orchestrator", "gateway", "--runtime", "pso", "--port", "3102"], { cwd: ws }); ev.check("create orchestrator", r.status === 0, r.err);
 r = pso(["create", "fei", "storefront"], { cwd: ws }); ev.check("create fei", r.status === 0, r.err.slice(0, 200));
 for (const m of ["catalog-ui", "orders-ui"]) { r = pso(["create", "mei", m, "--host", "fei-storefront", "--register"], { cwd: ws }); ev.check(`create mei ${m} (registered with the FEI)`, r.status === 0, r.err.slice(0, 200) + r.out.slice(0, 120)); }
 for (const c of [["frontend:validate"], ["frontend:inspect"], ["frontend:routes"], ["frontend:graph"]]) { r = pso(c, { cwd: ws }); ev.check(`pso ${c[0]}`, r.status === 0 && r.out.length > 20, r.out.split("\n").slice(0, 2).join(" | ") + r.err.slice(0, 160)); }

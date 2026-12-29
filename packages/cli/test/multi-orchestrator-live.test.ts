@@ -18,8 +18,8 @@ test("two orchestrators run together under pso dev", { timeout: 300_000 }, async
   const base = tmp("pso-multi-live-"); const root = join(base, "shop");
   const ok = async (cwd: string, ...a: string[]) => { const r = await pso(cwd, ...a); assert.equal(r.code, 0, `${a.join(" ")}\n${r.out}${r.err}`); return r.out; };
   await ok(base, "create", "workspace", "shop");
-  await ok(root, "create", "orchestrator", "gateway");
-  await ok(root, "create", "orchestrator", "backoffice");
+  await ok(root, "create", "orchestrator", "gateway", "--runtime", "pso");
+  await ok(root, "create", "orchestrator", "backoffice", "--runtime", "pso");
   await ok(root, "create", "service", "catalog");
   await ok(root, "make:resource", "stock", "--service", "catalog", "--orchestrator", "backoffice", "--public");
 

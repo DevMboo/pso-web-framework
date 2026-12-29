@@ -17,7 +17,7 @@ test("new orchestrators and services have the complete official structure, CRUD 
   const base = tmp("pso-structure-"); dirs.push(base);
   assert.equal((await pso(base, "create", "workspace", "shop", "--layout", "flat")).code, 0);
   const ws = join(base, "shop");
-  for (const a of [["service", "catalog"], ["service", "billing", "--template", "empty"], ["orchestrator", "gateway"]]) assert.equal((await pso(ws, "create", ...a)).code, 0, a.join(" "));
+  for (const a of [["service", "catalog"], ["service", "billing", "--template", "empty"], ["orchestrator", "gateway", "--runtime", "pso"]]) assert.equal((await pso(ws, "create", ...a)).code, 0, a.join(" "));
   for (const d of ORCH) assert.ok(existsSync(join(ws, "gateway", "src", ...d.split("/"))), `gateway/src/${d}`);
   for (const m of ["routes", "controllers", "services", "providers", "dto/request", "dto/response", "contracts", "mappers"]) assert.ok(existsSync(join(ws, "gateway", "src", "modules", "products", ...m.split("/"))), `products/${m}`);
   assert.ok(existsSync(join(ws, "gateway", "src", "modules", "products", "MODULE.pso.ts")));

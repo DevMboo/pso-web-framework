@@ -52,35 +52,35 @@ Run these commands in a directory where a new `shop` folder may be created.
 pso create workspace shop
 cd shop
 pso create service catalog
-pso create orchestrator gateway
+pso create orchestrator gateway --runtime pso
 ```
 
 ```bash tech="dotnet"
 pso create workspace shop
 cd shop
 pso create service catalog --runtime dotnet
-pso create orchestrator gateway
+pso create orchestrator gateway --runtime pso
 ```
 
 ```bash tech="laravel"
 pso create workspace shop
 cd shop
 pso create service catalog --runtime laravel
-pso create orchestrator gateway
+pso create orchestrator gateway --runtime pso
 ```
 
 ```bash tech="fastapi"
 pso create workspace shop
 cd shop
 pso create service catalog --runtime fastapi
-pso create orchestrator gateway
+pso create orchestrator gateway --runtime pso
 ```
 
 ```bash tech="django"
 pso create workspace shop
 cd shop
 pso create service catalog --runtime django
-pso create orchestrator gateway
+pso create orchestrator gateway --runtime pso
 ```
 
 Three things happen:

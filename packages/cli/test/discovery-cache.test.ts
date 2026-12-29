@@ -70,7 +70,7 @@ function sampleWorkspace(): { ws: string; gw: string } {
   const env = { PSO_NO_CACHE: "1" };
   assert.equal(cli(base, ["create", "workspace", "ws"], env).code, 0);
   const ws = join(base, "ws");
-  for (const args of [["create", "orchestrator", "gateway"], ["create", "service", "catalog"], ["create", "fei", "shop"]]) { const r = cli(ws, args, env); assert.equal(r.code, 0, r.err); }
+  for (const args of [["create", "orchestrator", "gateway", "--runtime", "pso"], ["create", "service", "catalog"], ["create", "fei", "shop"]]) { const r = cli(ws, args, env); assert.equal(r.code, 0, r.err); }
   const gw = join(ws, "orchestrators", "gateway");
   for (const m of ["orders", "billing"]) {
     for (const args of [["make:module", m], ["make:controller", m], ["make:route", m, "list", "--method", "GET", "--path", `/${m}`, "--guard", "jwt", "--scopes", `${m}:read`], ["make:route", m, "create", "--method", "POST", "--path", `/${m}`, "--guard", "jwt", "--scopes", `${m}:write`]]) {
@@ -161,7 +161,7 @@ test("a workspace without .infra/ (flat 0.1 layout) keeps no cache, and no comma
   const base = mkdtempSync(join(tmpdir(), "pso-dcache-flat-"));
   assert.equal(cli(base, ["create", "workspace", "flat", "--layout", "flat"]).code, 0);
   const ws = join(base, "flat");
-  assert.equal(cli(ws, ["create", "orchestrator", "gateway"]).code, 0);
+  assert.equal(cli(ws, ["create", "orchestrator", "gateway", "--runtime", "pso"]).code, 0);
   assert.equal(cli(ws, ["validate"]).code, 0);
   assert.equal(cli(ws, ["routes:list"]).code, 0);
   assert.equal(existsSync(join(ws, ".infra")), false);

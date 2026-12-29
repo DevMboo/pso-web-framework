@@ -29,7 +29,7 @@ test("routes:inspect and config:show print what the concept pages show", { timeo
   const base = tmp("pso-cliout-"); dirs.push(base);
   assert.equal((await pso(base, "create", "workspace", "shop")).code, 0);
   const ws = join(base, "shop");
-  assert.equal((await pso(ws, "create", "orchestrator", "gateway", "--template", "empty")).code, 0);
+  assert.equal((await pso(ws, "create", "orchestrator", "gateway", "--runtime", "pso", "--template", "empty")).code, 0);
   assert.equal((await pso(ws, "create", "service", "catalog", "--template", "empty")).code, 0);
   assert.equal((await pso(ws, "make:resource", "product", "--service", "catalog", "--route", "/products", "--scopes", "products:read")).code, 0);
 

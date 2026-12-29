@@ -66,7 +66,7 @@ test("pso dev:token: every scope of the orchestrator's routes by default, --scop
   const base = tmp("pso-devtoken-");
   assert.equal((await pso(base, "create", "workspace", "loja")).code, 0);
   const root = join(base, "loja");
-  assert.equal((await pso(root, "create", "orchestrator", "gateway")).code, 0);
+  assert.equal((await pso(root, "create", "orchestrator", "gateway", "--runtime", "pso")).code, 0);
   const j = await pso(root, "dev:token", "--json");
   assert.equal(j.code, 0, j.out + j.err);
   const r = JSON.parse(j.out) as { token: string; scopes: string[]; issuer: string; audience: string };

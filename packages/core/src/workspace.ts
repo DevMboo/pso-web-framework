@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve, isAbsolute } from "node:path";
 import { diag, sortDiagnostics, type Diagnostic } from "./diagnostics.ts";
 import { findCycles } from "./graph.ts";
-import { FRONTEND_FRAMEWORKS, RUNTIMES, SERVICE_RUNTIMES, isFrontendFramework, isServiceRuntime, type FrontendFramework, type ServiceRuntime } from "./runtimes.ts";
+import { FRONTEND_FRAMEWORKS, ORCHESTRATORS, ORCHESTRATOR_RUNTIMES, isOrchestratorRuntime, type OrchestratorRuntime, RUNTIMES, SERVICE_RUNTIMES, isFrontendFramework, isServiceRuntime, type FrontendFramework, type ServiceRuntime } from "./runtimes.ts";
 
 export const WORKSPACE_FILE = "pso.workspace.json";
 
@@ -15,6 +15,8 @@ export interface ServiceDecl {
   runtime: ServiceRuntime;
   /** an orchestrator is a public entry point; a workspace may declare several (0.3.2), the first one is the primary */
   role?: "orchestrator" | "service";
+  /** what runs the controllers of an orchestrator (absent = "pso", the orchestrator of @pso/http) */
+  framework?: OrchestratorRuntime;
   port: number;
   dependsOn?: string[];
   /**
@@ -136,6 +138,10 @@ export function validateWorkspaceShape(raw: unknown): Diagnostic[] {
     if (typeof s["path"] !== "string" || isAbsolute(s["path"]) || s["path"].split(/[\\/]/).includes("..")) err("PSO_SERVICE_PATH", `Service "${name}": path must be relative and stay inside the workspace`);
     if (!isServiceRuntime(s["runtime"])) err("PSO_SERVICE_SHAPE", `Service "${name}": unknown runtime ${JSON.stringify(s["runtime"])}`, `Supported: ${SERVICE_RUNTIMES.join(", ")}`);
     else if (s["role"] === "orchestrator" && s["runtime"] !== "node") err("PSO_SERVICE_SHAPE", `Service "${name}": the orchestrator runtime is node`);
+    if (s["framework"] !== undefined) {
+      if (s["role"] !== "orchestrator") err("PSO_SERVICE_SHAPE", `Service "${name}": framework applies to an orchestrator`);
+      else if (!isOrchestratorRuntime(s["framework"])) err("PSO_SERVICE_SHAPE", `Service "${name}": unknown orchestrator framework ${JSON.stringify(s["framework"])}`, `Supported: ${ORCHESTRATOR_RUNTIMES.join(", ")}`);
+    }
     const port = s["port"];
     if (typeof port !== "number" || !Number.isInteger(port) || port < 1024 || port > 65535) err("PSO_SERVICE_PORT", `Service "${name}": port must be an integer between 1024 and 65535`);
     else {
@@ -153,7 +159,7 @@ export function validateWorkspaceShape(raw: unknown): Diagnostic[] {
     }
     if (s["db"] !== undefined && s["db"] !== "postgres") err("PSO_SERVICE_SHAPE", `Service "${name}": db must be "postgres"`);
     if (s["structure"] !== undefined) {
-      const allowed = isServiceRuntime(s["runtime"]) ? [...RUNTIMES[s["runtime"]].structures] : [];
+      const allowed = isServiceRuntime(s["runtime"]) ? [...(isOrchestratorRuntime(s["framework"]) ? ORCHESTRATORS[s["framework"]] : RUNTIMES[s["runtime"]]).structures] : [];
       if (typeof s["structure"] !== "string" || !allowed.includes(s["structure"])) err("PSO_SERVICE_SHAPE", `Service "${name}": structure must be ${allowed.map((x) => `"${x}"`).join(" or ")} for runtime ${String(s["runtime"])}`);
     }
     if (s["health"] !== undefined && (typeof s["health"] !== "string" || !s["health"].startsWith("/"))) err("PSO_SERVICE_SHAPE", `Service "${name}": health must be a path starting with "/"`);

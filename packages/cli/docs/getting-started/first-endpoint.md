@@ -11,7 +11,7 @@ related: [orchestrator/routes, orchestrator/controllers, backends/service-contra
 ```pso-example
 pso create workspace demo
 cd demo
-pso create orchestrator gateway
+pso create orchestrator gateway --runtime pso
 pso create service catalog
 pso make:resource customer --service catalog --route /customers --scopes customers:read
 pso validate

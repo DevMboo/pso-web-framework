@@ -33,7 +33,7 @@ const pso = (cwd, ...args) => {
 const edit = (rel, fn) => { const f = join(root, ...rel.split("/")); writeFileSync(f, fn(readFileSync(f, "utf8"))); };
 
 pso(parent, "create", "workspace", "pso-reference");
-pso(root, "create", "orchestrator", "gateway");
+pso(root, "create", "orchestrator", "gateway", "--runtime", "pso");
 pso(root, "create", "service", "catalog", "--db", "postgres");
 pso(root, "create", "service", "accounts");
 pso(root, "infra:init", "--identity", "keycloak", "--runtime", "docker", "--users", "ana,bob");

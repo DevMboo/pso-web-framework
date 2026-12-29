@@ -14,7 +14,7 @@ You need a workspace with an orchestrator, because a frontend talks only to it.
 ```bash tech="react"
 pso create workspace shop
 cd shop
-pso create orchestrator shop-gateway
+pso create orchestrator shop-gateway --runtime pso
 pso create fei shop --install
 pso create mei customers --register --install        # a microfrontend uses its shell's framework unless --framework says otherwise
 pso create mei catalog --register --install
@@ -24,7 +24,7 @@ pso frontend:graph
 ```bash tech="angular"
 pso create workspace shop
 cd shop
-pso create orchestrator shop-gateway
+pso create orchestrator shop-gateway --runtime pso
 pso create fei shop --framework angular --install
 pso create mei customers --register --install        # a microfrontend uses its shell's framework unless --framework says otherwise
 pso create mei catalog --register --install
@@ -34,7 +34,7 @@ pso frontend:graph
 ```bash tech="vue"
 pso create workspace shop
 cd shop
-pso create orchestrator shop-gateway
+pso create orchestrator shop-gateway --runtime pso
 pso create fei shop --framework vue --install
 pso create mei customers --register --install        # a microfrontend uses its shell's framework unless --framework says otherwise
 pso create mei catalog --register --install

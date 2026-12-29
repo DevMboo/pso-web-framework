@@ -56,7 +56,7 @@ try {
   const projects = join(work, "Projects"); mkdirSync(projects, { recursive: true });
   r = term(projects, "create", "workspace", "keep-me"); const ws = join(projects, "keep-me");
   check("0.1.x creates a workspace outside the installation", r.status === 0 && existsSync(join(ws, "pso.workspace.json")), r.out);
-  term(ws, "create", "orchestrator", "gateway");
+  term(ws, "create", "orchestrator", "gateway", "--runtime", "pso");
   const wsBefore = treeHash(ws);
 
   // 2. the 0.2.0 installer over the 0.1.x installation (upgrade)

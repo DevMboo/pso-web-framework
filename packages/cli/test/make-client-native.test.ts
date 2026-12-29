@@ -222,7 +222,7 @@ const workspace = (): Promise<Ws> => (built ??= (async () => {
   assert.equal((await pso(base, "create", "workspace", "w", "--layout", "flat")).code, 0);
   const root = join(base, "w");
   const ok = async (...argv: string[]): Promise<string> => { const r = await pso(root, ...argv); assert.equal(r.code, 0, `pso ${argv.join(" ")}\n${r.out}${r.err}`); return r.out; };
-  await ok("create", "orchestrator", "gw");
+  await ok("create", "orchestrator", "gw", "--runtime", "pso");
   for (const [name, runtime] of [["billing", "dotnet"], ["shop", "laravel"], ["api", "fastapi"], ["site", "django"]] as const) await ok("create", "service", name, "--runtime", runtime, "--no-lock");
   await ok("create", "service", "ledger", "--runtime", "rust", "--experimental", "--no-lock");
   const d = join(root, "gw", "src", ".app", "contracts");

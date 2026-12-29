@@ -46,11 +46,11 @@ It writes the same set of files for the new resource, the next Flyway migration,
 }
 
 /** docs/reference-crud.md of the orchestrator. */
-export function orchestratorCrudDoc(r: ResourceSpec, o: { orchestrator: string; module: string; service: string; files: string[] }): string {
+export function orchestratorCrudDoc(r: ResourceSpec, o: { runtime: string; orchestrator: string; module: string; service: string; files: string[] }): string {
   const n = names(r);
   return `# Reference CRUD: ${n.Resources} (orchestrator module)
 
-\`pso create orchestrator ${o.orchestrator}\` generated the \`${o.module}\` module: the public ${n.resource} API of the workspace, bound to the
+\`pso create orchestrator ${o.orchestrator}${o.runtime === "nestjs" ? "" : ` --runtime ${o.runtime}`}\` generated the \`${o.module}\` module: the public ${n.resource} API of the workspace, bound to the
 microservice **${o.service}** (the binding is \`${n.kebab.replace(/-/g, "_").toUpperCase()}_SERVICE\` in \`contracts/${n.kebab}.contract.ts\` and
 \`metadata.services\` in \`routes/ROUTES.pso.ts\`; \`pso crud:bind ${o.module} --to <service>\` changes both).
 

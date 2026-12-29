@@ -13,7 +13,7 @@ test("make:resource writes both contract copies, drift is detected and --force r
   const base = tmp("pso-contracts-"); dirs.push(base);
   assert.equal((await pso(base, "create", "workspace", "shop")).code, 0);
   const ws = join(base, "shop");
-  assert.equal((await pso(ws, "create", "orchestrator", "gateway", "--template", "empty")).code, 0);
+  assert.equal((await pso(ws, "create", "orchestrator", "gateway", "--runtime", "pso", "--template", "empty")).code, 0);
   assert.equal((await pso(ws, "create", "service", "catalog", "--template", "empty")).code, 0);
   const made = await pso(ws, "make:resource", "customer", "--service", "catalog", "--route", "/customers", "--scopes", "customers:read");
   assert.equal(made.code, 0);

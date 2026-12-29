@@ -13,7 +13,7 @@ test("every start-up refusal on the page is what the orchestrator logs", { timeo
   const base = tmp("pso-startup-doc-"); dirs.push(base);
   assert.equal((await pso(base, "create", "workspace", "lab", "--layout", "flat")).code, 0);
   const ws = join(base, "lab");
-  assert.equal((await pso(ws, "create", "orchestrator", "gateway", "--template", "empty")).code, 0);
+  assert.equal((await pso(ws, "create", "orchestrator", "gateway", "--runtime", "pso", "--template", "empty")).code, 0);
   assert.equal((await pso(ws, "create", "service", "catalog", "--template", "empty", "--port", "8081")).code, 0);
   assert.equal((await pso(ws, "security:keys", "--generate")).code, 0);
   for (const a of [["make:module", "orders"], ["make:controller", "orders"]]) assert.equal((await pso(ws, ...a, "--service", "gateway")).code, 0);

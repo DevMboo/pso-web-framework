@@ -10,7 +10,8 @@ import { makeFiles } from "./generators.ts";
 import { emptyPlan, modulePaths, reader, type Plan } from "./http-gen.ts";
 import { addNamedImport, addToArrayProperty } from "./ts-edit.ts";
 import { runPlan } from "./commands-http.ts";
-import { orchestratorComponentDir, requireConsistent, springStructure } from "./project-structure.ts";
+import { orchestratorComponentDir, orchestratorRuntimeAt, requireConsistent, springStructure } from "./project-structure.ts";
+import { nestInjectable } from "./nestjs-source.ts";
 import { isNativeClientRuntime, nativeClientPlan } from "./client-gen-native.ts";
 
 /**
@@ -112,7 +113,7 @@ function tsType(t: TypeRef | undefined): string {
 }
 const doc = (text: string | undefined, indent: string): string => (text ? `${indent}/** ${text.replace(/\*\//g, "* /").replace(/\s+/g, " ").trim()} */\n` : "");
 
-export function tsClientFiles(c: ServiceContract, P: ReturnType<typeof modulePaths>, mod: string): { types: { rel: string; text: string }; client: { rel: string; text: string; cls: string } } {
+export function tsClientFiles(c: ServiceContract, P: ReturnType<typeof modulePaths>, mod: string, nestjs = false): { types: { rel: string; text: string }; client: { rel: string; text: string; cls: string } } {
   const base = `${c.service}-client`;
   const typesRel = P.contract(mod, base), clientRel = P.provider(mod, base);
   const cls = `${pascal(c.service)}Client`;
@@ -183,7 +184,7 @@ export function tsClientFiles(c: ServiceContract, P: ReturnType<typeof modulePat
   ];
   return {
     types: { rel: typesRel, text: stamp(types.filter((l, i, a) => !(l === "" && a[i - 1] === "")).join("\n").replace(/\n*$/, "\n"), c, "//") },
-    client: { rel: clientRel, text: stamp(client.join("\n"), c, "//"), cls },
+    client: { rel: clientRel, text: stamp(nestjs ? nestInjectable(client.join("\n")) : client.join("\n"), c, "//"), cls },
   };
 }
 
@@ -373,7 +374,7 @@ export function makeClientCommand(): Command {
         const mod = str(ctx.flags["module"]);
         if (!mod) throw new CliError("In the orchestrator a client belongs to a module", `pso make:client ${target} --module <module>`);
         if (!NAME_PATTERNS.kebab.test(mod)) throw new CliError(`Invalid module name "${mod}"`);
-        const g = tsClientFiles(c, P, mod);
+        const g = tsClientFiles(c, P, mod, orchestratorRuntimeAt(p.root) === "nestjs");
         guard(p.root, { [g.types.rel]: g.types.text, [g.client.rel]: g.client.text }, force);
         const plan = emptyPlan();
         for (const f of [g.types, g.client]) { const prev = reader(p.root, plan)(f.rel); plan[prev === undefined ? "create" : "update"][f.rel] = f.text; }

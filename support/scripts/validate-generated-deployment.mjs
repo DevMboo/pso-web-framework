@@ -174,7 +174,7 @@ async function main() {
   let t0 = Date.now();
   gwPort = await freePort(); idpPort = await freePort();
   let ok = pso(base, "create", "workspace", "shop", "--layout", "flat").status === 0;
-  ok &&= pso(ws, "create", "orchestrator", "gw", "--port", String(gwPort), "--structure", "legacy").status === 0;
+  ok &&= pso(ws, "create", "orchestrator", "gw", "--runtime", "pso", "--port", String(gwPort), "--structure", "legacy").status === 0;
   ok &&= pso(ws, "create", "service", "catalog", "--runtime", "spring-boot", "--port", "8081", "--db", "postgres", "--structure", "legacy").status === 0;
   ok &&= pso(ws, "create", "service", "orders", "--runtime", "spring-boot", "--port", "8082", "--structure", "legacy").status === 0;
   ok &&= pso(ws, "make:resource", "products", "--service", "catalog", "--scopes", "catalog:read").status === 0;                               // GET  /products        -> catalog

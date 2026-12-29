@@ -16,7 +16,7 @@ test("route scopes reach the identity provider, and --users name:scope+scope kee
   assert.equal((await pso(base, "create", "workspace", "shop", "--layout", "flat")).code, 0);
   const ws = join(base, "shop");
   assert.equal((await pso(ws, "create", "service", "catalog")).code, 0);
-  assert.equal((await pso(ws, "create", "orchestrator", "gateway")).code, 0);
+  assert.equal((await pso(ws, "create", "orchestrator", "gateway", "--runtime", "pso")).code, 0);
   const { config } = loadWorkspace(ws);
   assert.deepEqual(INFRA_HOOKS.frontends!(ws, config!).scopes, ["products:read", "products:write"], "a workspace without a frontend still declares its API scopes");
   const init = await pso(ws, "infra:init", "--identity", "keycloak", "--runtime", "docker", "--users", "ana,bob:products:read,cy:products:read+products:write");

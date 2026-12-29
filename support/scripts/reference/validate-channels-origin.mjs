@@ -42,7 +42,7 @@ const record = { cli, project, ports: {} };
 let browser;
 try {
   check("create workspace", pso(base, ["create", "workspace", "shop"]).code === 0);
-  for (const c of [["orchestrator", "gateway"], ["fei", "shop"], ["fei", "admin"]]) check(`create ${c.join(" ")}`, pso(ws, ["create", ...c]).code === 0);
+  for (const c of [["orchestrator", "gateway", "--runtime", "pso"], ["fei", "shop"], ["fei", "admin"]]) check(`create ${c.join(" ")}`, pso(ws, ["create", ...c]).code === 0);
   const refused = pso(ws, ["channels:enable", "--service", "gateway"]);
   check("channels:enable before Dispatch is refused and names the command (nothing written)", refused.code !== 0 && /pso dispatch:install/.test(refused.out));
   for (const c of [["dispatch:install", "redis", "--service", "gateway"], ["channels:enable", "--service", "gateway"], ["make:channel", "products", "products", "--pattern", "products", "--service", "gateway"]]) check(`pso ${c.join(" ")}`, pso(ws, c).code === 0);

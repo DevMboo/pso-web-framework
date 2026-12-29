@@ -19,9 +19,9 @@ const config = () => loadWorkspace(ws).config!;
 
 test("several orchestrators", { timeout: 240_000 }, async (t) => {
   assert.equal((await pso(base, "create", "workspace", "shop")).code, 0);
-  await ok("create", "orchestrator", "gateway");
-  await ok("create", "orchestrator", "backoffice");
-  await ok("create", "orchestrator", "partners", "--template", "empty");
+  await ok("create", "orchestrator", "gateway", "--runtime", "pso");
+  await ok("create", "orchestrator", "backoffice", "--runtime", "pso");
+  await ok("create", "orchestrator", "partners", "--runtime", "pso", "--template", "empty");
   await ok("create", "service", "catalog");
 
   await t.test("each is registered on its own port and the workspace is valid; a new CRUD service is bound in every one that waited for it", async () => {

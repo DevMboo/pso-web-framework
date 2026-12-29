@@ -34,7 +34,7 @@ test("create workspace: the standard directories exist at once, .infra/ holds on
 test("generators place every project in its directory and register that path; several FEIs and MEIs; pso validate passes", async () => {
   const base = tmp("pso-layout-");
   await pso(base, "create", "workspace", "shop"); const root = join(base, "shop");
-  for (const a of [["service", "catalog"], ["service", "orders", "--template", "empty"], ["orchestrator", "gateway"], ["fei", "shop"], ["fei", "admin"], ["mei", "customers", "--host", "shop", "--register"], ["mei", "products", "--host", "shop", "--register"], ["mei", "users", "--host", "admin", "--register"]]) {
+  for (const a of [["service", "catalog"], ["service", "orders", "--template", "empty"], ["orchestrator", "gateway", "--runtime", "pso"], ["fei", "shop"], ["fei", "admin"], ["mei", "customers", "--host", "shop", "--register"], ["mei", "products", "--host", "shop", "--register"], ["mei", "users", "--host", "admin", "--register"]]) {
     const r = await pso(root, "create", ...a); assert.equal(r.code, 0, `${a.join(" ")}: ${r.err}${r.out}`);
   }
   const c = ws(root);
@@ -61,7 +61,7 @@ test("a flat (0.1) workspace keeps its layout: new projects go where the existin
   const root = join(base, "old"); mkdirSync(root, { recursive: true });
   writeFileSync(join(root, "pso.workspace.json"), JSON.stringify({ schemaVersion: 1, name: "old", services: [] }, null, 2));
   assert.equal(workspaceLayout(ws(root), root), "flat", "no standard directories: an older empty workspace stays flat");
-  assert.equal((await pso(root, "create", "orchestrator", "gateway")).code, 0);
+  assert.equal((await pso(root, "create", "orchestrator", "gateway", "--runtime", "pso")).code, 0);
   assert.equal((await pso(root, "create", "service", "catalog")).code, 0);
   assert.equal((await pso(root, "create", "fei", "shop")).code, 0);
   assert.equal((await pso(root, "create", "mei", "customers", "--register")).code, 0);

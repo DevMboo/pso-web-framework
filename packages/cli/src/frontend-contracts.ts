@@ -46,6 +46,8 @@ type ContractFact = { kind: "dto"; name: string; fields: DtoField[] } | { kind: 
 function contractFacts(file: string, text: string): ContractFact[] {
   const out: ContractFact[] = [];
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.ES2023, true, ts.ScriptKind.TS);
+  // @Body() of NestJS names no class: the DTO is the type of the parameter
+  const nest = /import\s*\{[^}]*\bBody\b[^}]*\}\s*from\s*["']@nestjs\/common["']/.test(text);
   const visit = (n: ts.Node): void => {
     if (ts.isClassDeclaration(n) && n.name) {
       if (decoratorNames(n).includes("Dto")) {
@@ -60,6 +62,7 @@ function contractFacts(file: string, text: string): ContractFact[] {
       for (const m of n.members) if (ts.isMethodDeclaration(m) && ts.isIdentifier(m.name)) for (const p of m.parameters) for (const d of ts.canHaveDecorators(p) ? (ts.getDecorators(p) ?? []) : []) {
         const e = d.expression;
         if (ts.isCallExpression(e) && e.expression.getText() === "Body" && e.arguments[0] && ts.isIdentifier(e.arguments[0])) out.push({ kind: "body", key: `${n.name.text}.${m.name.text}`, dto: e.arguments[0].text });
+        else if (nest && ts.isCallExpression(e) && e.expression.getText() === "Body" && !e.arguments.length && p.type && ts.isTypeReferenceNode(p.type)) out.push({ kind: "body", key: `${n.name.text}.${m.name.text}`, dto: p.type.typeName.getText() });
       }
     }
     ts.forEachChild(n, visit);
@@ -82,7 +85,7 @@ export function buildContract(root: string, config: WorkspaceConfig, orch: Servi
   const src = join(dir, "src");
   for (const file of existsSync(src) ? walk(src) : []) {
     // what a file declares is a pure function of its text: memoized per file (incremental discovery), applied in the same order as before
-    const facts = memoFile("frontend.contract-classes@1", file, (text) => contractFacts(file, text));
+    const facts = memoFile("frontend.contract-classes@2", file, (text) => contractFacts(file, text));
     for (const step of facts) {
       if (step.kind === "dto") dtos[step.name] = step.fields;
       else if (step.kind === "optional") { const set = optionalDecorated.get(step.dto) ?? new Set<string>(); set.add(step.field); optionalDecorated.set(step.dto, set); }

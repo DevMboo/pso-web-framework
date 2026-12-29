@@ -49,7 +49,7 @@ if (!reuse || !existsSync(join(root, "pso.workspace.json"))) {
   must(root, ["create", "service", "inventory", "--runtime", "laravel"]);
   must(root, ["create", "service", "intel", "--runtime", "fastapi"]);
   must(root, ["create", "service", "reports", "--runtime", "django"]);
-  must(root, ["create", "orchestrator", "gateway"]);
+  must(root, ["create", "orchestrator", "gateway", "--runtime", "pso"]);
   must(root, ["create", "fei", "re"]);
   must(root, ["create", "fei", "vu", "--framework", "vue"]);
   must(root, ["create", "fei", "ng", "--framework", "angular"]);

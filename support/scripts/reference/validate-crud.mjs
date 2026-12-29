@@ -45,7 +45,7 @@ try {
   // ---------------------------------------------------------------- generation
   must(base, "create", "workspace", PROJECT);
   timings.createServiceMs = must(ws, "create", "service", "catalog", "--port", "18581").ms;
-  timings.createOrchestratorMs = must(ws, "create", "orchestrator", "gateway", "--port", "13500").ms;
+  timings.createOrchestratorMs = must(ws, "create", "orchestrator", "gateway", "--runtime", "pso", "--port", "13500").ms;
   must(ws, "infra:init", "--identity", "keycloak", "--runtime", "docker", "--users", "ana,bob:products:read");
   const v = pso(ws, "validate");
   check("pso validate accepts the generated workspace", v.code === 0, v.out.split("\n").slice(-3).join(" | "));

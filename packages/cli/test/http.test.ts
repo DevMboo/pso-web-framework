@@ -20,7 +20,7 @@ async function fixture(withUsers = true): Promise<Fx> {
   const base = tmp("pso-http-"); dirs.push(base);
   await pso(base, "create", "workspace", "w", "--layout", "flat");
   const root = join(base, "w");
-  await pso(root, "create", "orchestrator", "gw", "--template", "empty");
+  await pso(root, "create", "orchestrator", "gw", "--runtime", "pso", "--template", "empty");
   const gw = join(root, "gw");
   const mod = join(gw, "src/modules/users");
   const write = (rel: string, text: string) => { mkdirSync(join(gw, rel, ".."), { recursive: true }); writeFileSync(join(gw, rel), text); };

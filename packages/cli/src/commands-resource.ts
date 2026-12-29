@@ -1,7 +1,7 @@
 import { pickOrchestrator } from "./orchestrators.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { NAME_PATTERNS, normalizePath, formatDiagnostic, servicePrefix } from "@pso/core";
+import { NAME_PATTERNS, normalizePath, formatDiagnostic, orchestratorRuntimeOf, servicePrefix } from "@pso/core";
 import { CliError, writeFiles, type WriteResult } from "./fsx.ts";
 import { str } from "./args.ts";
 import { camel, pascal } from "./templates.ts";
@@ -125,6 +125,7 @@ export const RESOURCE_COMMANDS: Record<string, Command> = {
       const svcDir = join(root, ...svc.path.split("/"));
       const pkg = findJavaPackage(svcDir);
       const cls = pascal(name);
+      if (method === "POST" && orchestratorRuntimeOf(orch) === "nestjs") throw new CliError("A NestJS orchestrator validates every body with a DTO, which make:resource does not know", `Use pso make:crud ${name} --service ${svc.name} --orchestrator, or make:dto and make:route --upstream ${svc.name} --dto <name>`);
       const contract = contractFor(name, svc.name, method, route);
       const effScopes = isPublic ? [] : scopes;
       const pkgPath = pkg.split(".").join("/");

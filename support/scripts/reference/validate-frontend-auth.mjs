@@ -31,7 +31,7 @@ const cfgOf = (fei) => JSON.parse(readFileSync(join(ws, ".infra", "sites", "loca
 let up = false, browser;
 try {
   pso(base, "create", "workspace", "shop");
-  for (const c of [["service", "catalog"], ["orchestrator", "gateway"], ["fei", "shop"], ["fei", "admin"], ["mei", "catalog", "--host", "shop", "--register", "--public"], ["mei", "orders", "--host", "shop", "--register"], ["mei", "users", "--host", "admin", "--register"]]) check(`pso create ${c.join(" ")}`, pso(ws, "create", ...c).code === 0);
+  for (const c of [["service", "catalog"], ["orchestrator", "gateway", "--runtime", "pso"], ["fei", "shop"], ["fei", "admin"], ["mei", "catalog", "--host", "shop", "--register", "--public"], ["mei", "orders", "--host", "shop", "--register"], ["mei", "users", "--host", "admin", "--register"]]) check(`pso create ${c.join(" ")}`, pso(ws, "create", ...c).code === 0);
   check("pso infra:init --identity keycloak --runtime docker --users ana", pso(ws, "infra:init", "--identity", "keycloak", "--runtime", "docker", "--users", "ana").code === 0);
   check("pso infra:apply --yes", pso(ws, "infra:apply", "--yes").code === 0);
   check("before: both shells sign in with OIDC", cfgOf("fei-shop").auth.kind === "oidc" && cfgOf("fei-admin").auth.kind === "oidc");

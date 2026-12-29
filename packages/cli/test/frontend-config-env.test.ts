@@ -16,7 +16,7 @@ async function workspace(): Promise<string> {
   const base = tmp("pso-fecfg-");
   assert.equal((await pso(base, "create", "workspace", "shop")).code, 0);
   const root = join(base, "shop");
-  for (const a of [["service", "catalog"], ["orchestrator", "gateway"], ["fei", "shop"], ["fei", "admin"], ["mei", "catalog", "--host", "shop", "--register"], ["mei", "users", "--host", "admin", "--register"]]) {
+  for (const a of [["service", "catalog"], ["orchestrator", "gateway", "--runtime", "pso"], ["fei", "shop"], ["fei", "admin"], ["mei", "catalog", "--host", "shop", "--register"], ["mei", "users", "--host", "admin", "--register"]]) {
     const r = await pso(root, "create", ...a); assert.equal(r.code, 0, `${a.join(" ")}: ${r.err}${r.out}`);
   }
   const init = await pso(root, "infra:init", "--identity", "keycloak", "--runtime", "docker"); assert.equal(init.code, 0, init.err + init.out);

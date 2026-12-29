@@ -1,5 +1,7 @@
+import type { OrchestratorRuntime } from "@pso/core";
 import { names, sortFields, type FieldSpec, type ResourceSpec } from "./crud-spec.ts";
 import { MODULAR_PATHS, type ModulePaths } from "./http-gen.ts";
+import { nestController, nestInjectable } from "./nestjs-source.ts";
 
 /**
  * The modular orchestrator module of one CRUD resource (official structure, 0.2.0):
@@ -21,6 +23,8 @@ export interface OrchestratorCrudOptions {
   module: string;
   reference: boolean;
   paths?: ModulePaths;
+  /** what runs the controllers (default: the PSO orchestrator) */
+  runtime?: OrchestratorRuntime;
 }
 
 const UUID_RE = "/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/";
@@ -397,11 +401,15 @@ export default defineModule({
   exports: [],
 });
 `;
+  if (o.runtime === "nestjs") {
+    files[f.controller] = nestController(files[f.controller]!);
+    for (const x of [f.service, f.provider]) files[x] = nestInjectable(files[x]!);
+  }
   return files;
 }
 
 /** Unit tests of the module's pure parts (the mapper), runnable with `npm test` in the orchestrator. */
-export function orchestratorCrudTests(r: ResourceSpec, o: { module: string }): Record<string, string> {
+export function orchestratorCrudTests(r: ResourceSpec, o: { module: string; runtime?: OrchestratorRuntime }): Record<string, string> {
   const n = names(r), R = n.Resource;
   const sampleRec = `{ id: "7b7b0c39-0f3b-4b52-8c6b-1d7b4ce9f001", ${r.fields.map((x) => `${x.name}: ${x.type === "boolean" ? "true" : x.type === "integer" || x.type === "long" ? "1" : JSON.stringify(x.type === "decimal" ? "12.50" : "KB-100")}`).join(", ")}, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" }`;
   return {
@@ -453,7 +461,48 @@ test("a 409 problem of the service (a duplicate) becomes this API's 409", async 
   assertMatches(e as Record<string, unknown>, { status: 409 });
 });
 `,
+    ...(o.runtime === "nestjs" ? { [`tests/${o.module}/${n.kebab}.api.test.ts`]: apiTest(r, sampleRec, o.module) } : {}),
   };
+}
+
+/** The module through HTTP: the real NestJS orchestrator with a test identity provider and a test double of the microservice. */
+function apiTest(r: ResourceSpec, sample: string, module: string): string {
+  const n = names(r), SERVICE = `${n.kebab.replace(/-/g, "_").toUpperCase()}_SERVICE`;
+  return `import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { UpstreamClient } from "@pso/http";
+import { createTestOrchestrator, type TestOrchestrator } from "@pso/nestjs/testing";
+import { assertProblem, fakeUpstreams } from "@pso/testing/http";
+import { TestIssuer } from "@pso/testing/security";
+import { ${SERVICE} } from "../../src/modules/${module}/contracts/${n.kebab}.contract";
+
+const issuer = new TestIssuer();
+const record = ${sample};
+let app: TestOrchestrator | undefined;
+before(async () => {
+  await issuer.serve();
+  const upstream = fakeUpstreams().on(${SERVICE}, "GET", "${n.path}/:id").reply(200, record);
+  app = await createTestOrchestrator({ env: { ...process.env, ...issuer.env() }, replace: [[UpstreamClient, upstream]] });
+});
+after(async () => { await app?.close(); await issuer.close(); });
+const reader = () => issuer.token({ sub: "ana", scopes: ["${n.readScope}"] });
+
+test("GET ${n.path}/:id answers the record to a caller with ${n.readScope}", async () => {
+  const r = await app!.request("GET", \`${n.path}/\${record.id}\`, { token: reader() });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), record);
+});
+
+test("no token is 401; a token without the scope is 403; an invalid body is 400", async () => {
+  await assertProblem(await app!.request("GET", "${n.path}"), { status: 401 });
+  await assertProblem(await app!.request("POST", "${n.path}", { token: reader(), body: {} }), { status: 403 });
+  await assertProblem(await app!.request("POST", "${n.path}", { token: issuer.token({ sub: "ana", scopes: ["${n.writeScope}"] }), body: { unknown: true } }), { status: 400 });
+});
+
+test("GET ${n.path}/options is public", async () => {
+  assert.equal((await app!.request("GET", "${n.path}/options")).status, 200);
+});
+`;
 }
 
 /**

@@ -12,6 +12,7 @@ export const NOT_IMPLEMENTED: readonly string[] = [];
  */
 export const MISSING_CAPABILITIES: ReadonlyArray<{ capability: string; page: string }> = [
   { capability: "Rust (experimental): the ES512 algorithm", page: "backends/rust/security" },
+  { capability: "NestJS orchestrator: PSO Channels, file uploads and downloads, and PSO Dispatch (the PSO orchestrator, --runtime pso, has them)", page: "orchestrator/nestjs/overview" },
 ];
 
 /**

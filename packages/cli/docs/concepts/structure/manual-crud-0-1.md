@@ -11,7 +11,7 @@ By the end of this page you will have a **products API** running on your machine
 
 > [!NOTE]
 > This tutorial builds the CRUD **by hand, piece by piece**, in the 0.1 layout (`--structure legacy --template empty`), to show what each
-> file does. New projects get a complete CRUD generated in the official structure: `pso create service` and `pso create orchestrator`
+> file does. New projects get a complete CRUD generated in the official structure: `pso create service` and `pso create orchestrator --runtime pso`
 > ([the reference CRUD](/concepts/structure/reference-crud)), or `pso make:crud` for another resource.
 
 Everything here was run, in this order, on an empty folder. Output marked **Verified output** is copied from that run. Where a block is not from the run, it says so.

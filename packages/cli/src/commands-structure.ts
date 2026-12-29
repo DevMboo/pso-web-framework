@@ -1,7 +1,7 @@
 import { orchestratorDir, pickOrchestrator, selectOrchestrators } from "./orchestrators.ts";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { NAME_PATTERNS, WORKSPACE_DIRS, derivePrefix, layoutMoves, servicePrefix, workspaceLayout, type ServiceDecl } from "@pso/core";
+import { NAME_PATTERNS, WORKSPACE_DIRS, derivePrefix, layoutMoves, orchestratorRuntimeOf, servicePrefix, workspaceLayout, type ServiceDecl } from "@pso/core";
 import { CliError, writeFiles } from "./fsx.ts";
 import { str } from "./args.ts";
 import { camel, pascal } from "./templates.ts";
@@ -79,7 +79,7 @@ export const STRUCTURE_COMMANDS: Record<string, Command> = {
         const plan = emptyPlan();
         const toDecl = config.services.find((s) => s.name === to)!;
         const toPrefix = servicePrefix(toDecl);
-        Object.assign(plan.create, orchestratorCrudFiles(r, { service: to, module, reference: false, paths: P }), orchestratorCrudTests(r, { module }), { [`docs/api/${r.plural}.collection.json`]: orchestratorCrudCollection(r, { service: to, servicePrefix: toPrefix === "/" ? "" : toPrefix }) });
+        Object.assign(plan.create, orchestratorCrudFiles(r, { service: to, module, reference: false, paths: P, runtime: orchestratorRuntimeOf(orch) }), orchestratorCrudTests(r, { module, runtime: orchestratorRuntimeOf(orch) }), { [`docs/api/${r.plural}.collection.json`]: orchestratorCrudCollection(r, { service: to, servicePrefix: toPrefix === "/" ? "" : toPrefix }) });
         // runPlan re-validates the whole orchestrator and rolls everything back if the new module would leave it inconsistent
         const code = runPlan({ ...ctx, print: () => {} }, orchDir, plan);
         if (code !== 0) return code;

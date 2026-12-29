@@ -13,7 +13,7 @@ test("the diagnostics catalog shows exactly what pso validate prints for each mi
   const base = tmp("pso-diag-"); dirs.push(base);
   assert.equal((await pso(base, "create", "workspace", "lab", "--layout", "flat")).code, 0);
   const ws = join(base, "lab");
-  assert.equal((await pso(ws, "create", "orchestrator", "gateway", "--template", "empty")).code, 0);
+  assert.equal((await pso(ws, "create", "orchestrator", "gateway", "--runtime", "pso", "--template", "empty")).code, 0);
   assert.equal((await pso(ws, "create", "service", "catalog", "--template", "empty", "--port", "8081")).code, 0);
   for (const a of [["make:module", "orders"], ["make:controller", "orders"]]) assert.equal((await pso(ws, ...a, "--service", "gateway")).code, 0);
   assert.equal((await pso(ws, "make:route", "orders", "list", "--method", "GET", "--path", "/", "--guard", "jwt", "--scopes", "orders:read", "--upstream", "catalog", "--service", "gateway")).code, 0);
@@ -79,7 +79,7 @@ test("pso validate parses a controller that would throw and write a file if it w
   const base = tmp("pso-noexec-"); dirs.push(base);
   assert.equal((await pso(base, "create", "workspace", "lab", "--layout", "flat")).code, 0);
   const ws = join(base, "lab");
-  assert.equal((await pso(ws, "create", "orchestrator", "gateway", "--template", "empty")).code, 0);
+  assert.equal((await pso(ws, "create", "orchestrator", "gateway", "--runtime", "pso", "--template", "empty")).code, 0);
   assert.equal((await pso(ws, "create", "service", "catalog", "--template", "empty", "--port", "8081")).code, 0);
   for (const a of [["make:module", "orders"], ["make:controller", "orders"]]) assert.equal((await pso(ws, ...a, "--service", "gateway")).code, 0);
   assert.equal((await pso(ws, "make:route", "orders", "list", "--method", "GET", "--path", "/", "--guard", "jwt", "--scopes", "orders:read", "--upstream", "catalog", "--service", "gateway")).code, 0);

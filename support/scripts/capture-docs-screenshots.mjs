@@ -53,7 +53,7 @@ try {
   await command(scratch, "create", "workspace", "demo");
   const workspace = join(scratch, "demo");
   await command(workspace, "create", "service", "catalog");
-  await command(workspace, "create", "orchestrator", "gateway");
+  await command(workspace, "create", "orchestrator", "gateway", "--runtime", "pso");
   // the service and orchestrator templates already carry the reference Product CRUD (its routes appear in the overview)
   studio = await startStudio({ root: workspace });
   await capture(studio.url, "studio-overview.png", "viewport"); // the whole window: an element shot of #main scrolls it under the sticky top bar

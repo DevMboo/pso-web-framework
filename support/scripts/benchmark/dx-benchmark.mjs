@@ -47,7 +47,7 @@ const timings = { installCliMs: Math.round(installMs) };
 const ws = join(base, "bench");
 timings.scaffoldMs = phase("scaffold (workspace, 2 services, 2 FEIs, 3 MEIs, routes, contract)", () => {
   pso("scaffold", base, "create", "workspace", "bench");
-  pso("scaffold", ws, "create", "orchestrator", "gateway", "--port", "13000");
+  pso("scaffold", ws, "create", "orchestrator", "gateway", "--runtime", "pso", "--port", "13000");
   pso("scaffold", ws, "create", "service", "catalog", "--db", "postgres", "--port", "18081");
   pso("scaffold", ws, "create", "service", "accounts", "--port", "18082");
   pso("scaffold", ws, "infra:init", "--identity", "keycloak", "--runtime", "docker", "--users", "ana,bob:catalog:read+cart:write", "--mtls", "accounts");

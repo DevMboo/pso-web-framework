@@ -17,7 +17,7 @@ test("code shown on the CRUD and architecture pages is the generated code", { ti
   assert.equal((await pso(base, "create", "workspace", "shop")).code, 0);
   const ws = join(base, "shop");
   assert.equal((await pso(ws, "create", "service", "catalog")).code, 0);
-  assert.equal((await pso(ws, "create", "orchestrator", "gateway")).code, 0);
+  assert.equal((await pso(ws, "create", "orchestrator", "gateway", "--runtime", "pso")).code, 0);
   let checked = 0;
   const problems: string[] = [];
   for (const id of PAGES) {

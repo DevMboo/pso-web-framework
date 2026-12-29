@@ -1,7 +1,7 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import {
-  detectNodeStructure, detectSpringStructure, nodeLayout, springBasePackageDir, springLayout, findWorkspaceRoot, loadWorkspace,
+  detectNodeStructure, detectSpringStructure, nodeLayout, springBasePackageDir, springLayout, findWorkspaceRoot, loadWorkspace, orchestratorRuntimeOf, type OrchestratorRuntime, type ServiceDecl,
   type NodeLayout, type NodeStructure, type SpringLayout, type SpringStructure, type StructureFinding,
 } from "@pso/core";
 import { CliError } from "./fsx.ts";
@@ -11,14 +11,23 @@ import { CliError } from "./fsx.ts";
  * (`structure`). Every generator and analyser asks this once, so a project is never written to with the wrong convention.
  */
 
-/** The `structure` declared for the project at `projectDir` in its workspace, if any. */
-export function declaredStructure(projectDir: string): string | undefined {
+/** The declaration of the project at `projectDir` in its workspace, if any. */
+function declarationOf(projectDir: string): ServiceDecl | undefined {
   const root = findWorkspaceRoot(projectDir);
   if (!root) return undefined;
   try {
     const ws = loadWorkspace(root).config;
-    return ws?.services.find((s) => resolve(root, ...s.path.split("/")) === resolve(projectDir))?.structure;
+    return ws?.services.find((s) => resolve(root, ...s.path.split("/")) === resolve(projectDir));
   } catch { return undefined; }
+}
+/** The `structure` declared for the project at `projectDir` in its workspace, if any. */
+export const declaredStructure = (projectDir: string): string | undefined => declarationOf(projectDir)?.structure;
+
+/** What runs the controllers of the orchestrator at `dir`: its declaration says it; a project of no workspace, its dependencies. */
+export function orchestratorRuntimeAt(dir: string): OrchestratorRuntime {
+  const declared = declarationOf(dir);
+  if (declared) return orchestratorRuntimeOf(declared);
+  try { return (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { dependencies?: Record<string, string> }).dependencies?.["@pso/nestjs"] ? "nestjs" : "pso"; } catch { return "pso"; }
 }
 
 export interface OrchestratorStructure { finding: StructureFinding<NodeStructure>; layout: NodeLayout; src: string }

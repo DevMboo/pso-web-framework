@@ -5,7 +5,7 @@ import {
   validateModules, normalizePath, joinPaths, nodeLayout, type ActionModel, type ControllerModel, type Diagnostic, type ModuleModel, type ProviderModel,
   type RouteDecl, type ModelContext, type WorkspaceConfig, type NodeLayout, memoFile,
 } from "@pso/core";
-import { orchestratorStructure } from "./project-structure.ts";
+import { orchestratorRuntimeAt, orchestratorStructure } from "./project-structure.ts";
 import { crudModules } from "./crud-binding.ts";
 
 /**
@@ -68,12 +68,19 @@ const HTTP = new Set(["Get", "Post", "Put", "Patch", "Delete"]);
 interface ClassInfo { name: string; file: string; controller: ControllerModel; provider: ProviderModel }
 
 /** the classes of a source file; a pure function of its text, memoized per file (incremental discovery) */
-const classesOf = (file: string): ClassInfo[] => memoFile("http.classes@2", file, (text) => extractClasses(file, text)).map((c) => ({ ...c, file }));
+const classesOf = (file: string): ClassInfo[] => memoFile("http.classes@3", file, (text) => extractClasses(file, text)).map((c) => ({ ...c, file }));
 
 /** the cached part holds no path: a workspace that moves keeps its cache */
 function extractClasses(file: string, text: string): Array<Omit<ClassInfo, "file">> {
   const sf = parseText(file, text);
   const out: Array<Omit<ClassInfo, "file">> = [];
+  // @Controller of NestJS carries the path itself: @Controller(), @Controller("products"), @Controller({ path: "products" })
+  const nest = importMap(sf).get("Controller") === "@nestjs/common";
+  const nestPrefix = (a: ts.Expression | undefined): string | undefined => {
+    if (!a) return "/";
+    const p = ts.isObjectLiteralExpression(a) ? props(a, [], "").get("path") : a;
+    return p ? str(p) : "/";
+  };
   for (const st of sf.statements) {
     if (!ts.isClassDeclaration(st) || !st.name) continue;
     let decorated = false, hasController = false, prefix: string | undefined, isPublic = false;
@@ -81,7 +88,7 @@ function extractClasses(file: string, text: string): Array<Omit<ClassInfo, "file
     for (const d of ts.canHaveDecorators(st) ? (ts.getDecorators(st) ?? []) : []) {
       const dn = decoName(d);
       if (!dn) continue;
-      if (dn.name === "Controller") hasController = true;
+      if (dn.name === "Controller") { hasController = true; if (nest) prefix = nestPrefix(dn.args[0]); }
       else if (dn.name === "RestController") prefix = str(dn.args[0]) ?? "/";
       else if (dn.name === "Public") isPublic = true;
       else if (dn.name === "UseGuards") guards.push(...dn.args.map((a) => str(a)).filter((x): x is string => !!x));
@@ -265,7 +272,8 @@ export function analyzeOrchestrator(orchDir: string): Analysis {
   };
   const context: ModelContext = {
     guards: kind("guards", ".guard.ts"), middleware: kind("middlewares", ".middleware.ts"), filters: kind("filters", ".filter.ts"), interceptors: kind("interceptors", ".interceptor.ts"),
-    builtins: new Set(["Upstream", "UpstreamClient", "Dispatch", "ChannelPublisher"]), // the same built-ins the runtime provides (http/src/runtime.ts)
+    // the same built-ins the runtime provides (http/src/runtime.ts; nestjs/src/model.ts)
+    ...(orchestratorRuntimeAt(orchDir) === "nestjs" ? { controllerDecorator: "Controller" as const, builtins: new Set(["UpstreamClient", "Reflector", "ModuleRef"]) } : { builtins: new Set(["Upstream", "UpstreamClient", "Dispatch", "ChannelPublisher"]) }),
   };
   // framework-owned health module is part of the model the runtime validates; it has no source to analyse
   const v = validateModules([...models, healthModel()], context);

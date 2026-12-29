@@ -40,7 +40,7 @@ try {
   r = term(projects, "create", "workspace", "shop"); const ws = join(projects, "shop");
   check("the starting release creates a workspace", r.status === 0 && existsSync(join(ws, "pso.workspace.json")), r.out);
   r = term(ws, "create", "service", "catalog", "--runtime", "spring-boot", "--db", "postgres"); check("the starting release adds a Spring Boot service", r.status === 0, r.out.slice(-300));
-  r = term(ws, "create", "orchestrator", "gateway", "--crud-service", "catalog"); check("the starting release adds an orchestrator", r.status === 0, r.out.slice(-300));
+  r = term(ws, "create", "orchestrator", "gateway", "--runtime", "node", "--crud-service", "catalog"); check("the starting release adds an orchestrator", r.status === 0, r.out.slice(-300));
   const wsBefore = treeHash(ws);
 
   // update with the signed 0.3.0 package, verified by the installed rc.8

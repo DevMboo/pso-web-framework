@@ -14,7 +14,7 @@ test("the manifest is byte-identical across runs, changes with the structure and
   const base = tmp("pso-manifest-"); dirs.push(base);
   assert.equal((await pso(base, "create", "workspace", "shop", "--layout", "flat")).code, 0);
   const ws = join(base, "shop");
-  assert.equal((await pso(ws, "create", "orchestrator", "gateway", "--template", "empty")).code, 0);
+  assert.equal((await pso(ws, "create", "orchestrator", "gateway", "--runtime", "pso", "--template", "empty")).code, 0);
   assert.equal((await pso(ws, "create", "service", "catalog", "--template", "empty")).code, 0);
   for (const a of [["make:module", "product"], ["make:controller", "product"]]) assert.equal((await pso(ws, ...a, "--service", "gateway")).code, 0);
   assert.equal((await pso(ws, "make:route", "product", "findAll", "--method", "GET", "--path", "/", "--guard", "jwt", "--scopes", "products:read", "--upstream", "catalog", "--service", "gateway")).code, 0);

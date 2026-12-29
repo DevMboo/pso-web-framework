@@ -10,7 +10,8 @@ import { emit, resolveProject, type Command, type Ctx, type Project } from "./co
 import { emptyPlan, modulePaths, reader, type Plan } from "./http-gen.ts";
 import { addNamedImport, addToArrayProperty } from "./ts-edit.ts";
 import { runPlan } from "./commands-http.ts";
-import { requireConsistent, springStructure } from "./project-structure.ts";
+import { orchestratorRuntimeAt, requireConsistent, springStructure } from "./project-structure.ts";
+import { nestInjectable } from "./nestjs-source.ts";
 import { makeClientCommand } from "./client-gen.ts";
 import { discoverDispatch } from "./dispatch-static.ts";
 
@@ -121,7 +122,7 @@ function moduleArtifact(kind: "provider" | "hook", dir: string, source: (cls: st
       const rel = P.modular ? (kind === "provider" ? P.provider(mod!, id) : `${P.dir(mod!)}/hooks/${id}.hook.ts`) : `src/${dir}/${id}.${kind}.ts`;
       const plan = emptyPlan();
       const existing = reader(root, plan)(rel);
-      if (existing === undefined) plan.create[rel] = source(cls, id);
+      if (existing === undefined) plan.create[rel] = orchestratorRuntimeAt(root) === "nestjs" ? nestInjectable(source(cls, id)) : source(cls, id);
       else if (!new RegExp(`export\\s+class\\s+${cls}\\b`).test(existing)) throw new CliError(`${rel} already exists and does not export a class named ${cls}`, "Existing code is never overwritten; choose another name");
       if (mod !== undefined) registerProvider(root, plan, mod, cls, P.importOf(P.module(mod), rel));
       const code = runPlan(ctx, root, plan);

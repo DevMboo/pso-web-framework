@@ -7,6 +7,8 @@ related: [orchestrator/bootstrap, orchestrator/module, orchestrator/requests/req
 ---
 The orchestrator is the public entry point of a workspace: services are reached only through it. Most workspaces have one; [several](#several-orchestrators-in-one-workspace) are possible. It validates tokens, applies route policy and forwards to services. It holds **no domain logic**; that belongs in the microservices.
 
+This page and the ones beside it show the original PSO orchestrator (`--runtime pso`). `pso create orchestrator` without that option creates a [NestJS orchestrator](/orchestrator/nestjs/overview), which follows the same rules.
+
 New projects use the [official modular structure](/concepts/structure/typescript-orchestrator). Existing 0.1 projects keep their `src/routes/` layout; [structure inspection](/concepts/structure/structure-migration) plans a migration without moving files.
 
 ```tree title="The orchestrator source layout"
@@ -87,8 +89,8 @@ Every stage that can refuse a request has its own status and code; see [Request 
 A workspace may declare any number of orchestrators, for example a public API and a back office with other routes, scopes and limits. Several *instances* of one orchestrator are a different thing: they are replicas of the same API and need no second project.
 
 ```bash
-pso create orchestrator gateway
-pso create orchestrator backoffice
+pso create orchestrator gateway --runtime pso
+pso create orchestrator backoffice --runtime pso
 pso create fei admin --orchestrator backoffice
 ```
 

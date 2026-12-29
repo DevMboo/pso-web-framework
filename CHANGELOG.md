@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- **`pso create orchestrator <name>` creates a NestJS orchestrator.** The orchestrator PSO always had is `--runtime pso` (`--runtime node`
+  is still accepted and means the same, and `--structure legacy` still creates the 0.1 layout of it). Scripts that create an orchestrator
+  and count on Channels, Dispatch or file uploads in it must add `--runtime pso`. Existing workspaces and projects do not change.
+
+### Added
+- **NestJS orchestrator**, package `@pso/nestjs` (NestJS 12.7.6). NestJS runs the controllers and injects the providers;
+  `MODULE.pso.ts` and `ROUTES.pso.ts` still decide what exists and who may call it, checked by the same validator as in the PSO
+  orchestrator. Token validation, scopes, Problem Details, DTO rules, rate limits, TLS and mutual TLS, health, telemetry and calls to
+  services follow the PSO orchestrator. It works with `create`, `dev`, `build`, `test`, `validate`, `routes:list`, `security:check`,
+  `security:policy`, the reference CRUD, the generators (`pso make:*`, `make:crud`, `make:resource`, `make:client`, `crud:bind`) and
+  `frontend:contracts`. `make:route --upstream` generates a call with `relay` of `@pso/nestjs`; a route with a body needs `--dto`.
+  Its container is the one the PSO orchestrator has (`docker:build`, `docker:up`): an unprivileged user, a read-only file system, TLS from
+  the edge, and mutual TLS to the services that require it. Documentation: Orchestrator > NestJS orchestrator. `@pso/nestjs/testing` starts the real orchestrator in a test.
+- An orchestrator in `pso.workspace.json` may declare `"framework": "nestjs"`. Without it, it is the PSO orchestrator.
+
+### Not available in the NestJS orchestrator yet
+- Channels, file uploads and downloads, and Dispatch. The commands refuse and change nothing; an application that uses them does not start.
+  `make:resource --method POST` is refused too (it has no DTO for the body): use `make:crud`.
+
 ## 0.3.2 — Level 0: create a workspace and start developing
 
 First release since `0.3.0-rc.1`; it also contains everything listed under 0.3.1, which was not released on its own. The npm packages

@@ -59,7 +59,7 @@ try {
   // ------------------------------------------------------------------------------------------- 1. a workspace of the earlier release
   console.log(`${stamp()} workspace ${ws}, compose project ${project}, edge port ${port}`);
   check("rc.7: create workspace", old(base, ["create", "workspace", "shop"]).code === 0);
-  for (const c of [["service", "catalog"], ["orchestrator", "gateway"], ["fei", "shop"], ["fei", "admin"], ["mei", "catalog", "--host", "shop", "--register", "--public"], ["mei", "orders", "--host", "shop", "--register"], ["mei", "users", "--host", "admin", "--register"]]) check(`rc.7: create ${c.join(" ")}`, old(ws, ["create", ...c]).code === 0);
+  for (const c of [["service", "catalog"], ["orchestrator", "gateway", "--runtime", "pso"], ["fei", "shop"], ["fei", "admin"], ["mei", "catalog", "--host", "shop", "--register", "--public"], ["mei", "orders", "--host", "shop", "--register"], ["mei", "users", "--host", "admin", "--register"]]) check(`rc.7: create ${c.join(" ")}`, old(ws, ["create", ...c]).code === 0);
   // PSO Channels (the WebSocket endpoint behind the edge) consumes its events through Dispatch: installed first, on Redis
   check("rc.7: dispatch:install redis --service gateway", old(ws, ["dispatch:install", "redis", "--service", "gateway"]).code === 0);
   check("rc.7: channels:enable --service gateway", old(ws, ["channels:enable", "--service", "gateway"]).code === 0);

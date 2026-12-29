@@ -53,7 +53,7 @@ try {
   // ---------------------------------------------------------------------------------------------------- 1. workspace (earlier release)
   console.log(`${stamp()} workspace ${ws} (compose project ${project}); candidate CLI ${cli}${fromCli ? `; created by ${fromCli}` : ""}`);
   check("create workspace", old(base, ["create", "workspace", "shop"]).code === 0);
-  for (const c of [["service", "catalog", "--db", "postgres"], ["orchestrator", "gateway"], ["fei", "shop"], ["fei", "admin"], ["mei", "catalog", "--host", "shop", "--register"]]) check(`pso create ${c.join(" ")}`, old(ws, ["create", ...c]).code === 0);
+  for (const c of [["service", "catalog", "--db", "postgres"], ["orchestrator", "gateway", "--runtime", "pso"], ["fei", "shop"], ["fei", "admin"], ["mei", "catalog", "--host", "shop", "--register"]]) check(`pso create ${c.join(" ")}`, old(ws, ["create", ...c]).code === 0);
   check("pso infra:init --identity pso-dev --runtime docker", old(ws, ["infra:init", "--identity", "pso-dev", "--runtime", "docker", "--users", "ana:products:read+products:write"]).code === 0);
   edit("pso.infra.json", (t) => { const c = JSON.parse(t); c.environments.local.httpsPort = port; c.docker = { project }; return JSON.stringify(c, null, 2) + "\n"; });
   check("pso infra:apply (earlier release)", old(ws, ["infra:apply", "--yes"]).code === 0);

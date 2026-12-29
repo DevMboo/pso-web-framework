@@ -15,7 +15,7 @@ if (!A || !B) { console.error("usage: node support/scripts/psd/differential.mjs 
 // [relative working directory, argv, "tree" to also record the tree after]
 const SCENARIO = [
   [".", ["create", "workspace", "shop"]],
-  ["shop", ["create", "orchestrator", "gateway"]],
+  ["shop", ["create", "orchestrator", "gateway", "--runtime", "pso"]],
   ["shop", ["create", "service", "catalog", "--port", "8081"]],
   ["shop", ["create", "service", "orders", "--port", "8082"]],
   ["shop", ["make:module", "products", "--service", "gateway"]],

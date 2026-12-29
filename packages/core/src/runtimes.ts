@@ -8,6 +8,31 @@
 export const SERVICE_RUNTIMES = ["node", "spring-boot", "dotnet", "laravel", "fastapi", "django", "rust"] as const;
 export type ServiceRuntime = (typeof SERVICE_RUNTIMES)[number];
 
+/**
+ * The orchestrators PSO creates (`pso create orchestrator --runtime`). Each one is a project of the runtime "node" that follows the same
+ * PSO rules: MODULE.pso.ts and ROUTES.pso.ts decide what exists and who may call it. They differ in what runs the controllers.
+ * A new one is an entry here, a template and an integration in the CLI.
+ */
+export const ORCHESTRATOR_RUNTIMES = ["nestjs", "pso"] as const;
+export type OrchestratorRuntime = (typeof ORCHESTRATOR_RUNTIMES)[number];
+export const DEFAULT_ORCHESTRATOR_RUNTIME: OrchestratorRuntime = "nestjs";
+export interface OrchestratorFacts {
+  id: OrchestratorRuntime;
+  framework: string;
+  /** the project template in the CLI */
+  template: string;
+  structures: readonly string[];
+  /** Dispatch, Channels and file uploads: the commands that write or read their code are refused for an orchestrator without them */
+  messaging: boolean;
+}
+export const ORCHESTRATORS: Readonly<Record<OrchestratorRuntime, OrchestratorFacts>> = {
+  nestjs: { id: "nestjs", framework: "NestJS", template: "orchestrator-nestjs", structures: ["modular"], messaging: false },
+  pso: { id: "pso", framework: "PSO orchestrator (Node.js)", template: "orchestrator-modular", structures: ["modular", "legacy"], messaging: true },
+};
+export const isOrchestratorRuntime = (v: unknown): v is OrchestratorRuntime => typeof v === "string" && (ORCHESTRATOR_RUNTIMES as readonly string[]).includes(v);
+/** The orchestrator a declaration names; without `framework` it is the PSO one (every workspace before NestJS). */
+export const orchestratorRuntimeOf = (s: { framework?: unknown }): OrchestratorRuntime => (isOrchestratorRuntime(s.framework) ? s.framework : "pso");
+
 /** The runtimes a microservice (role "service") can use; the orchestrator is always node. */
 export const BACKEND_RUNTIMES = ["spring-boot", "dotnet", "laravel", "fastapi", "django", "rust"] as const satisfies readonly ServiceRuntime[];
 export type BackendRuntime = (typeof BACKEND_RUNTIMES)[number];

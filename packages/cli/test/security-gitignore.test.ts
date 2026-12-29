@@ -45,7 +45,7 @@ test("pso security:check: the development key of level 0 is not SEC001, and SEC0
   const base = tmp("pso-sec-level0-");
   assert.equal((await pso(base, "create", "workspace", "loja")).code, 0);
   const root = join(base, "loja");
-  assert.equal((await pso(root, "create", "orchestrator", "gateway")).code, 0);
+  assert.equal((await pso(root, "create", "orchestrator", "gateway", "--runtime", "pso")).code, 0);
   assert.equal((await pso(root, "dev:token")).code, 0); // creates .infra/identity/dev/signing-key.pem, as the first pso dev does
   const saved = { ...process.env };
   for (const k of Object.keys(process.env)) if (/^PSO_/.test(k)) delete process.env[k];

@@ -44,7 +44,7 @@ pso(root, "create", "service", "catalog", "--db", "postgres");
 pso(root, "create", "service", "intelligence", "--runtime", "fastapi");
 pso(root, "create", "service", "reports", "--runtime", "django");
 pso(root, "create", "service", "inventory", "--runtime", "laravel");
-pso(root, "create", "orchestrator", "gateway", "--crud-service", "billing");
+pso(root, "create", "orchestrator", "gateway", "--runtime", "pso", "--crud-service", "billing");
 for (const s of ["billing", "catalog", "intelligence", "reports", "inventory", "gateway"]) pso(root, "dispatch:install", "redis", "--service", s);
 pso(root, "channels:enable", "--service", "gateway");
 pso(root, "channels:enable", "--service", "billing"); // the .NET service publishes to browsers with its SDK (channels.publish)

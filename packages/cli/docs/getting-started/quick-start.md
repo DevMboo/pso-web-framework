@@ -13,9 +13,12 @@ Four commands, nothing to configure: no keys, no certificates, no identity provi
 ```bash
 pso create workspace shop
 cd shop
-pso create orchestrator gateway --install
+pso create orchestrator gateway --runtime pso --install
 pso dev
 ```
+
+> [!NOTE]
+> `--runtime pso` chooses the original PSO orchestrator, which this page shows. Without it, the command creates a [NestJS orchestrator](/orchestrator/nestjs/overview) with the same modules, routes, commands and rules.
 
 The orchestrator's `products` routes are protected from the start, and they stay protected. `pso dev` creates a development signing key in `.infra/identity/dev/` (never committed) and gives its public keys to every service it starts. In a second terminal, `TOKEN=$(pso dev:token)` signs a token with every scope the routes require; see [Running the environment](/getting-started/running#4-make-a-first-authenticated-request).
 
@@ -36,7 +39,7 @@ public route of your own, `GET /reports/summary`.
 pso create workspace shop
 cd shop
 pso create service catalog
-pso create orchestrator gateway
+pso create orchestrator gateway --runtime pso
 pso make:module reports --service gateway
 pso make:controller reports --service gateway
 pso make:route reports summary --method GET --path /summary --public --service gateway
@@ -89,7 +92,7 @@ created    src/test/java/com/pso/catalog/application/rest/ProductControllerTests
 ...
 registered "catalog" in pso.workspace.json (port 8081)
 
-$ pso create orchestrator gateway
+$ pso create orchestrator gateway --runtime pso
 created    docs/api/products.collection.json
 created    src/.app/guards/jwt.guard.ts
 created    src/main.ts

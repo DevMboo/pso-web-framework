@@ -49,7 +49,7 @@ try {
   check("the standard directories exist right after creation", std.every((d) => existsSync(join(ws, d))), std.filter((d) => !existsSync(join(ws, d))).join(", "));
   check(".infra/ exists before infra:init and holds only its ignore rule (no credential or certificate)", existsSync(join(ws, ".infra")) && readdirSync(join(ws, ".infra")).join(",") === ".gitignore", existsSync(join(ws, ".infra")) ? readdirSync(join(ws, ".infra")).join(",") : "missing");
   check("pso create service catalog", pso(ws, "create", "service", "catalog").code === 0);
-  check("pso create orchestrator gateway", pso(ws, "create", "orchestrator", "gateway").code === 0);
+  check("pso create orchestrator gateway", pso(ws, "create", "orchestrator", "gateway", "--runtime", "pso").code === 0);
   check("pso create fei shop", pso(ws, "create", "fei", "shop").code === 0);
   check("pso create fei admin", pso(ws, "create", "fei", "admin").code === 0);
   check("pso create mei catalog --host shop --register", pso(ws, "create", "mei", "catalog", "--host", "shop", "--register").code === 0);

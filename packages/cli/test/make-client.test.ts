@@ -47,7 +47,7 @@ const workspace = (): Promise<Ws> => (built ??= (async () => {
   assert.equal((await pso(base, "create", "workspace", "w", "--layout", "flat")).code, 0);
   const root = join(base, "w");
   const ok = async (...argv: string[]): Promise<string> => { const r = await pso(root, ...argv); assert.equal(r.code, 0, `pso ${argv.join(" ")}\n${r.out}${r.err}`); return r.out; };
-  await ok("create", "orchestrator", "gw");
+  await ok("create", "orchestrator", "gw", "--runtime", "pso");
   await ok("create", "service", "orders", "--port", String(await unusedPort()));
   const gw = join(root, "gw"), orders = join(root, "orders");
   const writeContract = (c: object): void => {
