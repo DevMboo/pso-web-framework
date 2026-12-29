@@ -63,10 +63,14 @@ export interface ServiceDecl {
   start?: string[];
   port?: number | "auto";
   portEnv?: string;
-  health?: { path?: string; readyPath?: string; expectStatus?: number; timeoutSeconds?: number; intervalSeconds?: number; consecutive?: number };
+  health?: { path?: string; readyPath?: string; expectStatus?: number; timeoutSeconds?: number; intervalSeconds?: number; consecutive?: number;
+    /** Kubernetes: "https" when the service itself serves HTTPS on its port (default "http"). The kubelet does not verify the certificate and presents none */
+    scheme?: "http" | "https" };
   env?: Record<string, string>;
   /** ENV_NAME -> name of a secret held by the target environment (never the value) */
   secrets?: Record<string, string>;
+  /** Kubernetes: file under /run/pso/ -> name of a secret held by the target environment, whose value is the content of the file (certificates and keys) */
+  files?: Record<string, string>;
   /** seconds the service gets to stop after SIGTERM; it must match the application's own shutdown time */
   shutdownGraceSeconds?: number;
   instances?: number;
@@ -153,7 +157,7 @@ export const ENV_NAME = /^[a-z][a-z0-9-]{0,30}$/;
 const KNOWN_ENVS = ["local", "development", "testing", "staging", "production"];
 
 /** Rejects credentials written into a declaration: a value that looks like a secret, or a secret-named key holding a literal. */
-function scanSecrets(v: unknown, path: string, out: DeclDiagnostic[]): void {
+function scanSecrets(v: unknown, path: string, out: DeclDiagnostic[], mounted: ReadonlySet<string> = new Set()): void {
   if (typeof v === "string") { if (looksSecret(v)) out.push(err("PSO-DEC-SECRET", path, "this value looks like a credential; declarations hold references only (store the value with `pso environment:secret` and name it)")); return; }
   if (Array.isArray(v)) { v.forEach((x, i) => scanSecrets(x, `${path}[${i}]`, out)); return; }
   if (!isObj(v)) return;
@@ -163,7 +167,10 @@ function scanSecrets(v: unknown, path: string, out: DeclDiagnostic[]): void {
       continue;
     }
     if (k === "credentials") continue; // a reference name; checked by shape elsewhere
-    if (SECRET_KEY.test(k) && typeof x === "string") out.push(err("PSO-DEC-SECRET", `${path}.${k}`, `\`${k}\` holds a literal: declarations hold references only`));
+    if (k === "files" && isObj(x)) { scanSecrets(Object.values(x), `${path}.files`, out); continue; } // path -> name of a secret; the shapes are checked elsewhere
+    // the variable that names a file this same service declares in `files` holds a path, not a secret (SERVER_SSL_CERTIFICATE_PRIVATE_KEY)
+    if (k === "env" && isObj(v["files"]) && !mounted.size) { scanSecrets(x, `${path}.env`, out, new Set(Object.keys(v["files"]).flatMap((f) => [f, `file:${f}`]))); continue; }
+    if (SECRET_KEY.test(k) && typeof x === "string" && !mounted.has(x)) out.push(err("PSO-DEC-SECRET", `${path}.${k}`, `\`${k}\` holds a literal: declarations hold references only`));
     scanSecrets(x, `${path}.${k}`, out);
   }
 }
@@ -250,6 +257,7 @@ export function validateDeployment(raw: unknown): DeclDiagnostic[] {
     if (sv.port !== undefined && sv.port !== "auto" && !(Number.isInteger(sv.port) && sv.port >= 1024 && sv.port <= 65535)) out.push(err("PSO-DEC-PORT", `${p}.port`, 'port is "auto" or 1024-65535'));
     if (sv.internalPort !== undefined && !(Number.isInteger(sv.internalPort) && sv.internalPort >= 1024 && sv.internalPort <= 65535)) out.push(err("PSO-DEC-PORT", `${p}.internalPort`, "internalPort is 1024-65535"));
     if (sv.shutdownGraceSeconds !== undefined && !(sv.shutdownGraceSeconds >= 1 && sv.shutdownGraceSeconds <= 600)) out.push(err("PSO-DEC-GRACE", `${p}.shutdownGraceSeconds`, "1 to 600 seconds"));
+    for (const [k, v] of [["files", sv.files], ["health.scheme", sv.health?.scheme]] as const) if (v !== undefined) out.push(err("PSO-DEC-K8S-ONLY", `${p}.${k}`, `${k} applies to a Kubernetes connection only: on a server the application listens on loopback behind nginx, and a file is already on the server`));
     if (sv.shutdownGraceSeconds === undefined) out.push(warn("PSO-DEC-GRACE-DEFAULT", `${p}.shutdownGraceSeconds`, "not set: the default of 30 seconds is used; set it to the application's real shutdown time"));
     if (sv.env) for (const [k, v] of Object.entries(sv.env)) { if (!/^[A-Z_][A-Z0-9_]*$/.test(k)) out.push(err("PSO-DEC-ENVVAR", `${p}.env.${k}`, "environment variable names are UPPER_SNAKE_CASE")); if (typeof v !== "string") out.push(err("PSO-DEC-ENVVAR", `${p}.env.${k}`, "values are strings")); }
     if (sv.workload !== undefined) {
@@ -327,6 +335,12 @@ export function validateDeployment(raw: unknown): DeclDiagnostic[] {
   return out;
 }
 
+/** Where `files` go: a directory of their own, so a mounted file never hides what the image has. */
+export const FILES_DIR = "/run/pso";
+const FILE_PATH = /^\/run\/pso(\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}){1,5}$/;
+/** The Kubernetes Secret object that holds a named secret of an environment. */
+export const secretObjectName = (ref: string): string => `pso-secret-${ref.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50)}`;
+
 /**
  * A Kubernetes deployment: the release is a signed file of image digests, the cluster runs the pods, traffic enters through the user's Ingress or Gateway.
  * Everything that belongs to the agent on a Linux server (nginx, systemd, build steps, start commands, pipelines, migration commands) is an error
@@ -355,7 +369,15 @@ function validateKubernetes(d: DeploymentDecl, out: DeclDiagnostic[]): void {
     if (sv.health?.timeoutSeconds !== undefined && !(sv.health.timeoutSeconds >= 30 && sv.health.timeoutSeconds <= 3600)) out.push(err(K, `${p}.health.timeoutSeconds`, "on Kubernetes it is the rollout deadline: 30 to 3600 seconds"));
     for (const hp of [sv.health?.path, sv.health?.readyPath]) if (hp !== undefined && !/^\/[A-Za-z0-9_\/.~-]{0,200}$/.test(hp)) out.push(err(K, `${p}.health`, "health paths are URL paths"));
     if (sv.env) for (const [k, v] of Object.entries(sv.env)) { if (!/^[A-Z_][A-Z0-9_]*$/.test(k)) out.push(err("PSO-DEC-ENVVAR", `${p}.env.${k}`, "environment variable names are UPPER_SNAKE_CASE")); if (typeof v !== "string") out.push(err("PSO-DEC-ENVVAR", `${p}.env.${k}`, "values are strings")); }
-    for (const ref of Object.values(sv.secrets ?? {})) if (typeof ref === "string") { const o = "pso-secret-" + ref.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50); const prev = secretObjects.get(o); if (prev && prev !== ref) out.push(err(K, `${p}.secrets`, `secrets "${prev}" and "${ref}" map to the same Kubernetes Secret ${o}: rename one`)); secretObjects.set(o, ref); }
+    if (sv.health?.scheme !== undefined && !["http", "https"].includes(sv.health.scheme)) out.push(err(K, `${p}.health.scheme`, 'scheme is "http" or "https" (the service serves HTTPS itself on its port)'));
+    if (sv.files !== undefined && !isObj(sv.files)) out.push(err(K, `${p}.files`, 'files is an object: { "/run/pso/tls/tls.key": "<secret name>" }'));
+    const files = isObj(sv.files) ? Object.entries(sv.files) : [];
+    for (const [path, ref] of files) {
+      if (!FILE_PATH.test(path)) out.push(err(K, `${p}.files`, `"${path}" is not a file under ${FILES_DIR}/ (letters, digits . _ -): files get a directory of their own, so they never hide what the image has`));
+      if (typeof ref !== "string" || !/^[A-Za-z][A-Za-z0-9._-]{0,63}$/.test(ref)) out.push(err(K, `${p}.files`, `"${path}" names a secret of the environment (pso environment:secret), never the content`));
+      if (files.some(([x]) => x.startsWith(`${path}/`))) out.push(err(K, `${p}.files`, `"${path}" is a file and also the directory of another file`));
+    }
+    for (const ref of [...Object.values(sv.secrets ?? {}), ...files.map(([, r]) => r)]) if (typeof ref === "string") { const o = secretObjectName(ref); const prev = secretObjects.get(o); if (prev && prev !== ref) out.push(err(K, `${p}.secrets`, `secrets "${prev}" and "${ref}" map to the same Kubernetes Secret ${o}: rename one`)); secretObjects.set(o, ref); }
     for (const dep of sv.dependsOn ?? []) if (!services.some((x) => x?.name === dep)) out.push(err("PSO-DEC-DEPENDS", `${p}.dependsOn`, `unknown service "${dep}"`));
     const w = sv.workload;
     if (d.strategy?.type === "rolling" && w && (w.scheduledJobs === "singleton" || w.orderedConsumption === true)) out.push(err(K, `${p}.workload`, "a rolling update runs old and new pods side by side: singleton scheduled jobs or ordered consumption need strategy recreate (or leader election in the application)"));

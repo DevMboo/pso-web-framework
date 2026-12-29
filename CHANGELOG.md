@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- A Kubernetes connection publishes a service that serves HTTPS itself. `health.scheme: "https"` makes the probes use HTTPS, and `files` gives
+  the service its certificate and key as files under `/run/pso/`, from secrets stored with `pso environment:secret`. Before, that service never
+  became ready and had to be published with the generated manifests. Declarations without them do not change, and no new permission is needed.
+
 ## 0.3.2 — Level 0: create a workspace and start developing
 
 First release since `0.3.0-rc.1`; it also contains everything listed under 0.3.1, which was not released on its own. The npm packages

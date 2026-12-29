@@ -678,7 +678,7 @@ var isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 var isArgv = (v) => Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string" && x.length > 0);
 var ENV_NAME = /^[a-z][a-z0-9-]{0,30}$/;
 var KNOWN_ENVS = ["local", "development", "testing", "staging", "production"];
-function scanSecrets(v, path, out2) {
+function scanSecrets(v, path, out2, mounted = /* @__PURE__ */ new Set()) {
   if (typeof v === "string") {
     if (looksSecret(v)) out2.push(err("PSO-DEC-SECRET", path, "this value looks like a credential; declarations hold references only (store the value with `pso environment:secret` and name it)"));
     return;
@@ -696,7 +696,15 @@ function scanSecrets(v, path, out2) {
       continue;
     }
     if (k === "credentials") continue;
-    if (SECRET_KEY.test(k) && typeof x === "string") out2.push(err("PSO-DEC-SECRET", `${path}.${k}`, `\`${k}\` holds a literal: declarations hold references only`));
+    if (k === "files" && isObj(x)) {
+      scanSecrets(Object.values(x), `${path}.files`, out2);
+      continue;
+    }
+    if (k === "env" && isObj(v["files"]) && !mounted.size) {
+      scanSecrets(x, `${path}.env`, out2, new Set(Object.keys(v["files"]).flatMap((f) => [f, `file:${f}`])));
+      continue;
+    }
+    if (SECRET_KEY.test(k) && typeof x === "string" && !mounted.has(x)) out2.push(err("PSO-DEC-SECRET", `${path}.${k}`, `\`${k}\` holds a literal: declarations hold references only`));
     scanSecrets(x, `${path}.${k}`, out2);
   }
 }
@@ -795,6 +803,7 @@ function validateDeployment(raw) {
     if (sv.port !== void 0 && sv.port !== "auto" && !(Number.isInteger(sv.port) && sv.port >= 1024 && sv.port <= 65535)) out2.push(err("PSO-DEC-PORT", `${p}.port`, 'port is "auto" or 1024-65535'));
     if (sv.internalPort !== void 0 && !(Number.isInteger(sv.internalPort) && sv.internalPort >= 1024 && sv.internalPort <= 65535)) out2.push(err("PSO-DEC-PORT", `${p}.internalPort`, "internalPort is 1024-65535"));
     if (sv.shutdownGraceSeconds !== void 0 && !(sv.shutdownGraceSeconds >= 1 && sv.shutdownGraceSeconds <= 600)) out2.push(err("PSO-DEC-GRACE", `${p}.shutdownGraceSeconds`, "1 to 600 seconds"));
+    for (const [k, v] of [["files", sv.files], ["health.scheme", sv.health?.scheme]]) if (v !== void 0) out2.push(err("PSO-DEC-K8S-ONLY", `${p}.${k}`, `${k} applies to a Kubernetes connection only: on a server the application listens on loopback behind nginx, and a file is already on the server`));
     if (sv.shutdownGraceSeconds === void 0) out2.push(warn("PSO-DEC-GRACE-DEFAULT", `${p}.shutdownGraceSeconds`, "not set: the default of 30 seconds is used; set it to the application's real shutdown time"));
     if (sv.env) for (const [k, v] of Object.entries(sv.env)) {
       if (!/^[A-Z_][A-Z0-9_]*$/.test(k)) out2.push(err("PSO-DEC-ENVVAR", `${p}.env.${k}`, "environment variable names are UPPER_SNAKE_CASE"));
@@ -871,6 +880,9 @@ function validateDeployment(raw) {
   if (d.ports && !(d.ports.from >= 1024 && d.ports.to <= 65535 && d.ports.from < d.ports.to)) out2.push(err("PSO-DEC-PORT", "$.ports", "ports is a range inside 1024-65535"));
   return out2;
 }
+var FILES_DIR = "/run/pso";
+var FILE_PATH = /^\/run\/pso(\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}){1,5}$/;
+var secretObjectName = (ref) => `pso-secret-${ref.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50)}`;
 function validateKubernetes(d, out2) {
   const K = "PSO-DEC-K8S";
   const raw = d;
@@ -903,8 +915,16 @@ function validateKubernetes(d, out2) {
       if (!/^[A-Z_][A-Z0-9_]*$/.test(k)) out2.push(err("PSO-DEC-ENVVAR", `${p}.env.${k}`, "environment variable names are UPPER_SNAKE_CASE"));
       if (typeof v !== "string") out2.push(err("PSO-DEC-ENVVAR", `${p}.env.${k}`, "values are strings"));
     }
-    for (const ref of Object.values(sv.secrets ?? {})) if (typeof ref === "string") {
-      const o = "pso-secret-" + ref.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50);
+    if (sv.health?.scheme !== void 0 && !["http", "https"].includes(sv.health.scheme)) out2.push(err(K, `${p}.health.scheme`, 'scheme is "http" or "https" (the service serves HTTPS itself on its port)'));
+    if (sv.files !== void 0 && !isObj(sv.files)) out2.push(err(K, `${p}.files`, 'files is an object: { "/run/pso/tls/tls.key": "<secret name>" }'));
+    const files = isObj(sv.files) ? Object.entries(sv.files) : [];
+    for (const [path, ref] of files) {
+      if (!FILE_PATH.test(path)) out2.push(err(K, `${p}.files`, `"${path}" is not a file under ${FILES_DIR}/ (letters, digits . _ -): files get a directory of their own, so they never hide what the image has`));
+      if (typeof ref !== "string" || !/^[A-Za-z][A-Za-z0-9._-]{0,63}$/.test(ref)) out2.push(err(K, `${p}.files`, `"${path}" names a secret of the environment (pso environment:secret), never the content`));
+      if (files.some(([x]) => x.startsWith(`${path}/`))) out2.push(err(K, `${p}.files`, `"${path}" is a file and also the directory of another file`));
+    }
+    for (const ref of [...Object.values(sv.secrets ?? {}), ...files.map(([, r]) => r)]) if (typeof ref === "string") {
+      const o = secretObjectName(ref);
       const prev = secretObjects.get(o);
       if (prev && prev !== ref) out2.push(err(K, `${p}.secrets`, `secrets "${prev}" and "${ref}" map to the same Kubernetes Secret ${o}: rename one`));
       secretObjects.set(o, ref);

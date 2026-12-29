@@ -40,7 +40,7 @@ Importing a TypeScript file runs it. If merely *inspecting* a project executed i
 | Field | Purpose |
 |---|---|
 | `source` | `git` (url plus exactly one of `branch`, `tag`, 40-character `commit`; `credentials` names a server secret) or `artifact` (a path, optional `sha256`) |
-| `service` / `services` | `runtime` (`node`, `java`, `command`), `dir` inside the source, `build`, `start`, `port`, `internalPort`, `health`, `env`, `secrets`, `shutdownGraceSeconds`, `instances`, `resources`, `requires`, `dependsOn`, `consumes`/`contract` |
+| `service` / `services` | `runtime` (`node`, `java`, `command`), `dir` inside the source, `build`, `start`, `port`, `internalPort`, `health`, `env`, `secrets`, `files` (Kubernetes only), `shutdownGraceSeconds`, `instances`, `resources`, `requires`, `dependsOn`, `consumes`/`contract` |
 | `strategy` | `blue-green`, `rolling` or `recreate`; proxy, rollback, drain, retention |
 | `proxy.nginx` | domains, layout, listen ports, TLS file paths, WebSocket |
 | `migrations` | `none` or `expand-contract` with an owner service, a command, and an explicit destructive flag |

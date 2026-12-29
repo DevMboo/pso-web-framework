@@ -141,19 +141,59 @@ What PSO renders for each service is the same hardened posture as [`pso deploy:i
 | `strategy: recreate` (`downtimeAcknowledged: true`) | Recreate: the old pods stop first |
 | `instances` | `replicas` |
 | `health.readyPath` / `health.path` | readiness / liveness probe paths |
+| `health.scheme: "https"` | both probes use HTTPS, for a service that serves HTTPS itself |
 | `health.timeoutSeconds` | the rollout deadline (`progressDeadlineSeconds`), 30 to 3600 seconds, default 300 |
 | `shutdownGraceSeconds` | the time the application has to stop. `terminationGracePeriodSeconds` is this plus the 5-second pause below |
 | `resources.memoryMb`, `resources.cpus` | memory limit, CPU limit |
 | `strategy.retention.keep` | `revisionHistoryLimit`: how many releases a rollback can reach |
-| `secrets` | Kubernetes Secrets created with `pso environment:secret` |
+| `secrets` | Kubernetes Secrets created with `pso environment:secret`, received as environment variables |
+| `files` | the same Secrets, received as read-only files under `/run/pso/` (certificates and keys) |
 
 A pod that is being replaced keeps serving for 5 seconds before it stops (`preStop`), because the cluster still sends it connections for a moment. The pause runs `sleep` in the container: in an image without it, the pod stops at once and a few connections can be refused. A release published before this pause existed gets it with its next release; a rollback returns to the pod exactly as it was published.
 
 What does not map is an **error with the reason**, never ignored: `blue-green`, `static`, `proxy`/nginx, `runtime`/systemd, `pipeline`, `start`, `build`, `test`, `dir`, `internalPort`, `ports`, `infrastructure` and migration commands. Commands that need the PSO agent (`agent:*`, `release:approve`, `release:cancel`, `release:recover`, `release:service`, `release:nginx`, `release:url`, `environment:policy`, `environment:access`, `environment:provision`...) fail with guidance on the Kubernetes way to do the same thing.
 
+### HTTPS between the orchestrator and a service
+
+The orchestrator sends the user's token to another pod only over HTTPS, so a service with guarded routes serves HTTPS itself. You bring the certificate: it must be valid for the name the orchestrator calls, which is the name of the service (`catalog`). PSO issues none for a cluster.
+
+Store the certificate, its key and the certificate of the authority as secrets of the environment. Each value is a whole PEM file, from standard input:
+
+```bash
+pso environment:secret production catalog-tls-crt < catalog.crt
+pso environment:secret production catalog-tls-key < catalog.key
+pso environment:secret production shop-ca < ca.crt
+```
+
+Windows PowerShell has no `<`: use `Get-Content -Raw catalog.crt | pso environment:secret production catalog-tls-crt`.
+
+Then declare the files and the HTTPS probe:
+
+```ts title="deploy/production.deployment.pso.ts (the services)"
+services: [
+  { name: "catalog", runtime: "java", port: 8081, instances: 2,
+    health: { readyPath: "/actuator/health", scheme: "https", timeoutSeconds: 300 },
+    files: { "/run/pso/tls/tls.crt": "catalog-tls-crt", "/run/pso/tls/tls.key": "catalog-tls-key" },
+    env: { SERVER_SSL_CERTIFICATE: "file:/run/pso/tls/tls.crt", SERVER_SSL_CERTIFICATE_PRIVATE_KEY: "file:/run/pso/tls/tls.key" } },
+  { name: "gateway", runtime: "node", port: 3000, instances: 2, route: { path: "/" }, dependsOn: ["catalog"],
+    health: { readyPath: "/health/ready", timeoutSeconds: 120 },
+    files: { "/run/pso/tls/ca.crt": "shop-ca" },
+    env: { PSO_UPSTREAM_CATALOG: "catalog:8081", PSO_UPSTREAM_CATALOG_PREFIX: "/catalog", PSO_UPSTREAM_CATALOG_TLS: "true",
+      PSO_UPSTREAM_CATALOG_TLS_CA_FILE: "/run/pso/tls/ca.crt" } },
+],
+```
+
+Those variables are the ones of Spring Boot. A .NET, Laravel, Python or Rust service reads `PSO_TLS_CERT_FILE` and `PSO_TLS_KEY_FILE`.
+
+- A file is always under `/run/pso/`, so it never hides what the image has, and only the user of the pod can read it.
+- The plan stops when a secret that a file names does not exist. Nothing is applied.
+- The kubelet does not verify the certificate of a probe. The orchestrator does verify it, with the authority you give it.
+- To renew a certificate, store it again under the same names and restart the pods: `kubectl rollout restart deployment/catalog`. A rollback uses the stored certificate, not the one of that time.
+
 ### Limits of a connection today
 
-- **HTTPS services.** The probes use plain HTTP and no file can be mounted, so a service that serves HTTPS itself never becomes ready. The orchestrator does not send the user's token over plain HTTP to another pod, so a guarded route needs an HTTPS service: publish that service with the [generated manifests](/operations/servers/cloud-descriptors).
+- **Mutual TLS.** A probe presents no certificate. A service that requires one from every client never becomes ready.
+- **Certificates from cert-manager.** `files` reads only secrets stored with `pso environment:secret`, not a Secret that another tool created.
 - **Logs.** `release:logs` reads one pod of each service, not every replica. A failed rollout shows the last three lines of the pod; for the rest, use `kubectl logs --previous`.
 
 ## 4. Trust, sign, plan, deploy

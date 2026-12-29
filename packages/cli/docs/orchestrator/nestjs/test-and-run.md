@@ -108,7 +108,7 @@ PSO_UPSTREAM_CATALOG_TLS=true                           # the user's token is ne
 PSO_UPSTREAM_CATALOG_TLS_CA_FILE=/run/pso/tls/ca.crt    # for a private certificate authority
 ```
 
-A service that uses HTTPS needs an `HTTPS` probe and its certificate as a file, and a Kubernetes connection can declare neither. Publish that service with the manifests and the orchestrator with the connection. A connection mounts no file, so a private certificate authority goes into the orchestrator's image (its public certificate only).
+The service serves HTTPS itself. In a connection, `health.scheme: "https"` and `files` give it the HTTPS probe and its certificate, and give the orchestrator the certificate of the authority: [HTTPS between the orchestrator and a service](/operations/servers/kubernetes#https-between-the-orchestrator-and-a-service). In the manifests, both go into your overlay.
 
 ## Configuration
 

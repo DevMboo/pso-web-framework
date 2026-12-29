@@ -99,6 +99,36 @@ test("rendered objects keep the hardened posture of `pso deploy:init --target ku
   const rbac = rbacManifests("shop"); assert.doesNotMatch(rbac, /kind: ClusterRole|kind: Namespace|"\*"/); assert.match(rbac, /resourceNames: \["pso-trust"\]/);
 });
 
+test("an HTTPS service: the probes use HTTPS and its certificate arrives as files, for that service only", () => {
+  const imgs = { orchestrator: `r.example/shop/o@sha256:${"a".repeat(64)}`, catalog: `r.example/shop/c@sha256:${"b".repeat(64)}` }, meta = { release: "s1-x", sequence: 1, signerKeyId: "k", manifestSha256: "m", highestSequence: 1, knownGood: [] };
+  const plain = decl("prod"), [orchestrator, catalog] = plain.services!;
+  const files = { "/run/pso/tls/tls.key": "catalog-tls-key", "/run/pso/tls/tls.crt": "catalog-tls-crt", "/run/pso/ca.crt": "shop-ca" };
+  const https = decl("prod", { services: [orchestrator!, { ...catalog!, runtime: "java", files, health: { ...catalog!.health, scheme: "https" } }] });
+  assert.deepEqual(validateDeployment(https).filter((x) => x.level === "error"), []);
+  const pod = (d: DeploymentDecl, name: string) => (renderRelease(d, imgs, meta, "shop").find((o) => o.kind === "Deployment" && o.metadata.name === name) as any).spec.template.spec;
+  const spec = pod(https, "catalog"), c = spec.containers[0];
+  assert.equal(c.readinessProbe.httpGet.scheme, "HTTPS"); assert.equal(c.livenessProbe.httpGet.scheme, "HTTPS"); assert.equal(spec.securityContext.fsGroup, 10001);
+  assert.deepEqual(c.volumeMounts.at(-1), { name: "files", mountPath: "/run/pso", readOnly: true });
+  assert.deepEqual(spec.volumes.at(-1), { name: "files", projected: { defaultMode: 0o440, sources: [["shop-ca", "ca.crt"], ["catalog-tls-crt", "tls/tls.crt"], ["catalog-tls-key", "tls/tls.key"]].map(([n, path]) => ({ secret: { name: `pso-secret-${n}`, items: [{ key: "value", path }] } })) } });
+  assert.deepEqual(checkDescriptor("kubernetes", "catalog.yaml", toYaml(renderRelease(https, imgs, meta, "shop").find((o) => o.kind === "Deployment" && o.metadata.name === "catalog"))), []);
+  assert.deepEqual(pod(https, "orchestrator"), pod(plain, "orchestrator"), "nothing changes for a service that declares neither");
+  assert.ok(!JSON.stringify(pod(plain, "catalog")).match(/scheme|fsGroup|projected/));
+
+  const errs = (extra: object) => validateDeployment(decl("prod", { services: [orchestrator!, { ...catalog!, ...extra } as never] })).filter((x) => x.level === "error").map((x) => `${x.path} ${x.message}`).join("\n");
+  // the variable with the path of the key is accepted only as the path of a file the same service declares
+  const key = "SERVER_SSL_CERTIFICATE_PRIVATE_KEY";
+  for (const v of ["file:/run/pso/tls/tls.key", "/run/pso/tls/tls.key"]) assert.equal(errs({ files, env: { [key]: v } }), "");
+  for (const extra of [{ env: { [key]: "file:/run/pso/tls/tls.key" } }, { files, env: { [key]: "file:/run/pso/other.key" } }, { files, env: { [key]: "s3cret-value" } }, { files, env: { DB_PASSWORD: "x /run/pso/tls/tls.key" } }]) assert.match(errs(extra), /holds a literal/, JSON.stringify(extra));
+  assert.equal(errs({ files: { "/run/pso/db_password": "shop-db-password" } }), "");
+  assert.match(errs({ health: { scheme: "ftp" } }), /health\.scheme/);
+  for (const path of ["/app/ca.crt", "/run/pso", "/run/pso/../../etc/passwd", "/run/pso/tls/", "/run/pso/.hidden", "run/pso/x"]) assert.match(errs({ files: { [path]: "x" } }), /is not a file under \/run\/pso\//, path);
+  assert.match(errs({ files: { "/run/pso/tls": "a", "/run/pso/tls/ca.crt": "b" } }), /also the directory of another file/);
+  assert.match(errs({ files: { "/run/pso/k": "-----BEGIN CERTIFICATE-----" } }), /never the content/); assert.match(errs({ files: ["x"] }), /files is an object/);
+  assert.match(errs({ files: { "/run/pso/a": "shop.ca", "/run/pso/b": "shop-ca" } }), /map to the same Kubernetes Secret/);
+  const ssh = validateDeployment({ name: "shop", environment: "production", connection: { provider: "ssh", credentials: "vps" }, source: { provider: "artifact", path: "x.tgz" }, service: { name: "app", runtime: "node", start: ["node", "x.js"], files: { "/run/pso/a": "b" }, health: { scheme: "https" } }, strategy: { type: "recreate", downtimeAcknowledged: true } });
+  assert.equal(ssh.filter((x) => x.code === "PSO-DEC-K8S-ONLY").length, 2, "never ignored on a server");
+});
+
 test("release:logs reads a pod of the running release, not one that is still being stopped", () => {
   const pod = (name: string, at: string, ready: string, extra: object = {}) => ({ metadata: { name, creationTimestamp: at, ...extra }, status: { conditions: [{ type: "Ready", status: ready }] } });
   const read = (items: object[]): string => {

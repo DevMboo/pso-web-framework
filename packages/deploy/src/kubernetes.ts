@@ -4,7 +4,7 @@ import { userInfo } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 import { CloudError } from "./client.ts";
 import { canonical, fingerprint, sha256 } from "./crypto.ts";
-import { servicesOf, type DeploymentDecl, type ServiceDecl } from "./declare.ts";
+import { FILES_DIR, secretObjectName, servicesOf, type DeploymentDecl, type ServiceDecl } from "./declare.ts";
 import { redactText, redactValue, registerSecret } from "./redact.ts";
 import { verifySigned, type Provenance, type ReleaseManifest, type SignedManifest, type TrustedSigner } from "./signing.ts";
 
@@ -93,8 +93,7 @@ export function kubeManifest(app: string, images: LoadedImages, sequence: number
 export const releaseId = (sequence: number, imagesSha: string): string => `s${sequence}-${imagesSha.slice(0, 12)}`;
 
 // ------------------------------------------------------------------ rendering (the same hardened posture as `pso deploy:init --target kubernetes`)
-const dns = (n: string): string => n.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50);
-export const secretObjectName = (ref: string): string => `pso-secret-${dns(ref)}`;
+export { secretObjectName };
 const uidOf = (s: ServiceDecl): number => (s.runtime === "node" ? 1000 : 10001);
 /**
  * How long a pod keeps serving after Kubernetes decided to stop it. The cluster takes a moment to stop sending it connections, and a process
@@ -117,7 +116,10 @@ export function renderRelease(decl: DeploymentDecl, images: Record<string, strin
     const env: Array<Record<string, unknown>> = [{ name: "PORT", value: String(port) }, { name: "HOST", value: "0.0.0.0" }, ...Object.entries(s.env ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, value]) => ({ name, value }))];
     for (const [envName, ref] of Object.entries(s.secrets ?? {}).sort(([a], [b]) => a.localeCompare(b))) env.push({ name: envName, valueFrom: { secretKeyRef: { name: secretObjectName(ref), key: "value" } } });
     const memory = s.resources?.memoryMb ?? 512; const cpu = s.resources?.cpus;
-    const timeout = rolloutTimeoutOf(s);
+    const timeout = rolloutTimeoutOf(s); const scheme = s.health?.scheme === "https" ? { scheme: "HTTPS" } : {};
+    const files = Object.entries(s.files ?? {}).sort(([a], [b]) => a.localeCompare(b));
+    // one read-only volume with every file; the group of the pod's user may read it and nobody else
+    const filesVolume = files.length ? [{ name: "files", projected: { defaultMode: 0o440, sources: files.map(([path, ref]) => ({ secret: { name: secretObjectName(ref), items: [{ key: "value", path: path.slice(FILES_DIR.length + 1) }] } })) } }] : [];
     out.push({
       apiVersion: "apps/v1", kind: "Deployment",
       metadata: { name: s.name, namespace, labels: common(s.name), annotations: { [ANN.highest]: String(meta.highestSequence), [ANN.environment]: decl.environment, [ANN.knownGood]: meta.knownGood.join(",") } },
@@ -129,18 +131,18 @@ export function renderRelease(decl: DeploymentDecl, images: Record<string, strin
           metadata: { labels: common(s.name), annotations: { [ANN.release]: meta.release, [ANN.sequence]: String(meta.sequence), [ANN.signer]: meta.signerKeyId, [ANN.manifest]: meta.manifestSha256 } },
           spec: {
             automountServiceAccountToken: false, enableServiceLinks: false, terminationGracePeriodSeconds: (s.shutdownGraceSeconds ?? 30) + STOP_PAUSE_SECONDS,
-            securityContext: { runAsNonRoot: true, runAsUser: uidOf(s), runAsGroup: uidOf(s), seccompProfile: { type: "RuntimeDefault" } },
+            securityContext: { runAsNonRoot: true, runAsUser: uidOf(s), runAsGroup: uidOf(s), ...(files.length ? { fsGroup: uidOf(s) } : {}), seccompProfile: { type: "RuntimeDefault" } },
             containers: [{
               name: s.name, image: images[s.name], imagePullPolicy: "IfNotPresent",
               ports: [{ name: "http", containerPort: port, protocol: "TCP" }], env,
               lifecycle: { preStop: { exec: { command: ["sleep", String(STOP_PAUSE_SECONDS)] } } },
-              readinessProbe: { httpGet: { path: readyPath, port: "http" }, periodSeconds: 5, failureThreshold: 6 },
-              livenessProbe: { httpGet: { path: livePath, port: "http" }, initialDelaySeconds: 30, periodSeconds: 20 },
+              readinessProbe: { httpGet: { path: readyPath, port: "http", ...scheme }, periodSeconds: 5, failureThreshold: 6 },
+              livenessProbe: { httpGet: { path: livePath, port: "http", ...scheme }, initialDelaySeconds: 30, periodSeconds: 20 },
               resources: { requests: { cpu: "100m", memory: `${Math.min(256, memory)}Mi` }, limits: { memory: `${memory}Mi`, ...(cpu ? { cpu: String(cpu) } : {}) } },
               securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
-              volumeMounts: [{ name: "tmp", mountPath: "/tmp" }],
+              volumeMounts: [{ name: "tmp", mountPath: "/tmp" }, ...(files.length ? [{ name: "files", mountPath: FILES_DIR, readOnly: true }] : [])],
             }],
-            volumes: [{ name: "tmp", emptyDir: { sizeLimit: "64Mi" } }],
+            volumes: [{ name: "tmp", emptyDir: { sizeLimit: "64Mi" } }, ...filesVolume],
           },
         },
       },
@@ -343,7 +345,7 @@ export class KubernetesProvider {
       if (live.metadata?.labels?.[MANAGED_BY] !== "pso") blockers.push(`${obj.kind}/${obj.metadata.name} already exists in ${this.target.namespace} and is not managed by PSO (no label ${MANAGED_BY}=pso): PSO never takes over objects it did not create. Rename the service or remove that object yourself`);
       else if (live.metadata?.labels?.[PART_OF] !== app) blockers.push(`${obj.kind}/${obj.metadata.name} belongs to the PSO application "${live.metadata?.labels?.[PART_OF]}", not to ${app}`);
     }
-    for (const s of servicesOf(decl)) for (const ref of Object.values(s.secrets ?? {})) {
+    for (const s of servicesOf(decl)) for (const ref of new Set([...Object.values(s.secrets ?? {}), ...Object.values(s.files ?? {})])) {
       const sec = this.getObject("Secret", secretObjectName(ref));
       if (!sec) blockers.push(`secret "${ref}" (Secret ${secretObjectName(ref)}) does not exist: store it with pso environment:secret ${decl.environment} ${ref}`);
       else if (sec.metadata?.labels?.[MANAGED_BY] !== "pso") blockers.push(`Secret ${secretObjectName(ref)} is not managed by PSO`);
