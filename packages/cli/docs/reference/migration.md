@@ -39,9 +39,9 @@ Nothing below changes the behavior of existing code without you opting in, excep
 | Configuration | `logging.level` is a schema key; `PSO_LOG_FORMAT`/`PSO_LOG_COLOR` are variables | none |
 | Telemetry | OTLP export defaults to protobuf; exporter packages were updated | see [observability](/operations/observability/observability) |
 
-## Since the 0.3.2 release
+## The 0.3.2 files of 2026-12-29
 
-Existing workspaces and orchestrators do not change. What to know after updating the CLI:
+Existing workspaces and orchestrators do not change. The files of 0.3.2 were replaced on 2026-12-29 with the same number ([how to get them](/downloads/index#install-update-and-roll-back)). What to know:
 
 1. `pso create orchestrator <name>` now creates a [NestJS orchestrator](/orchestrator/nestjs/overview). For the orchestrator of PSO, which has Channels, Dispatch and file uploads, add `--runtime pso`. Check scripts and CI jobs that create orchestrators. Both kinds may live in the same workspace.
 2. Nothing converts a PSO orchestrator into a NestJS one. It is not needed: both are supported.

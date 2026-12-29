@@ -1,13 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.3.2 — Level 0: create a workspace and start developing
 
-### Changed
+First release since `0.3.0-rc.1`; it also contains everything listed under 0.3.1, which was not released on its own. The npm packages
+are `0.3.2` and PSO Java is `0.3.2`, because its libraries changed since `0.3.0-rc.1`. The native development kits keep the number
+`0.3.0` with rebuilt packages: a service created by `0.3.0-rc.1` resolves its lock file again
+([migration](https://devmboo.github.io/pso-web-docs/reference/migration.html)).
+
+### Republished on 2026-12-29, with the NestJS orchestrator
+
+The files of this release were replaced on 2026-12-29 and the version number stayed the same. The first files (2026-12-26) do not have what
+this section lists. `pso update install` refuses a version that is already installed, so an installation made from them is replaced by
+extracting the new ZIP into a new folder. The Java libraries and the native development kits did not change.
+
+#### Changed
 - **`pso create orchestrator <name>` creates a NestJS orchestrator.** The orchestrator PSO always had is `--runtime pso` (`--runtime node`
   is still accepted and means the same, and `--structure legacy` still creates the 0.1 layout of it). Scripts that create an orchestrator
   and count on Channels, Dispatch or file uploads in it must add `--runtime pso`. Existing workspaces and projects do not change.
 
-### Added
+#### Added
 - **NestJS orchestrator**, package `@pso/nestjs` (NestJS 12.7.6). NestJS runs the controllers and injects the providers;
   `MODULE.pso.ts` and `ROUTES.pso.ts` still decide what exists and who may call it, checked by the same validator as in the PSO
   orchestrator. Token validation, scopes, Problem Details, DTO rules, rate limits, TLS and mutual TLS, health, telemetry and calls to
@@ -20,7 +31,7 @@
 - The documentation has an Orchestrator selector (NestJS or PSO), like the Backend one: controllers, services, dependency injection, DTOs,
   guards, calls to services and the tutorials show both. New page: Orchestrator > PSO orchestrator.
 
-### Fixed
+#### Fixed
 - A generated microfrontend (React, Angular and Vue) lists the records of the reference CRUD. It expected a plain list, got a page
   (`{ items, totalItems }`) and showed an empty screen. It accepts both now, says "Showing 20 of 57." when more records exist, and shows an
   error for any other answer. Microfrontends created before keep their code: copy `findAll` from a new one.
@@ -34,16 +45,9 @@
 - The npm packages in `vendor/pso` are compared with the release of the CLI, no longer with the version of the Java libraries, so a
   release that does not change the Java libraries still refreshes them.
 
-### Not available in the NestJS orchestrator yet
+#### Not available in the NestJS orchestrator yet
 - Channels, file uploads and downloads, and Dispatch. The commands refuse and change nothing; an application that uses them does not start.
   `make:resource --method POST` is refused too (it has no DTO for the body): use `make:crud`.
-
-## 0.3.2 — Level 0: create a workspace and start developing
-
-First release since `0.3.0-rc.1`; it also contains everything listed under 0.3.1, which was not released on its own. The npm packages
-are `0.3.2` and PSO Java is `0.3.2`, because its libraries changed since `0.3.0-rc.1`. The native development kits keep the number
-`0.3.0` with rebuilt packages: a service created by `0.3.0-rc.1` resolves its lock file again
-([migration](https://devmboo.github.io/pso-web-docs/reference/migration.html)).
 
 ### Added
 - A workspace may declare any number of orchestrators: `pso create orchestrator <name>` no longer refuses a second one. The first one

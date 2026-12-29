@@ -18,7 +18,7 @@ PSO Web Framework is free and open-source software, licensed under the [Apache L
 > [!NOTE]
 > **The current release is PSO Web `0.3.2`** (GitHub prerelease of the source repository, because its Windows files are unsigned; `0.2.0-rc.4`
 > was the first public release). It is the release this documentation describes: the official application structures, the reference Product CRUD, the
-> infrastructure engine, FEI/MEI with React, Angular and Vue, the Spring Boot, ASP.NET Core, Laravel, FastAPI, Django and Rust runtimes, and the cloud engine. Its Java libraries are `com.pso:*:0.3.2`
+> infrastructure engine, the NestJS and PSO orchestrators, FEI/MEI with React, Angular and Vue, the Spring Boot, ASP.NET Core, Laravel, FastAPI, Django and Rust runtimes, and the cloud engine. Its Java libraries are `com.pso:*:0.3.2`
 > and are included.
 
 > [!WARNING]
@@ -38,7 +38,7 @@ signed, how each signing request is approved and who approves it are described i
 | Platform | Windows 10/11 x64 |
 | Recommended asset | `PSO-Web-0.3.2-win-x64-portable.zip` |
 | Experimental asset | `PSO-Web-0.3.2-win-x64.exe`, **Authenticode-unsigned** |
-| Also on the release page | the npm tarballs of the 16 `@pso/*` packages (0.3.2) and the `com.pso:*:0.3.2` Maven file repository, with their SBOMs |
+| Also on the release page | the npm tarballs of the 17 `@pso/*` packages (0.3.2) and the `com.pso:*:0.3.2` Maven file repository, with their SBOMs |
 | Node.js requirement | Bundled private runtime; no system Node.js installation |
 | Java | JDK 21 or newer for Spring services; the matching `com.pso` Maven repository is included (`pso java:install`) |
 | Access | public: no GitHub account needed |
@@ -90,6 +90,7 @@ transfers over the network (nothing unless you ask for it).
   [Installation](/getting-started/installation).
 - **Update an existing portable installation** that trusts the same key: `pso update install --package <extracted-zip>\.pso-install\packages\0.3.2.psopkg`,
   then `pso integrity check --full` and `pso java:install`. The previous version is kept side by side.
+- **You installed 0.3.2 before 2026-12-29:** its files were replaced on that day, with the same number, to include the NestJS orchestrator. `pso update install` refuses a version that is already installed (`INSTALL_EXISTS`): extract the new ZIP into a new folder and use that one. In the old files, `pso create orchestrator` creates the PSO orchestrator and does not know `--runtime pso`.
 - **Roll back:** `pso update rollback` returns to the previous version; `pso update list` shows the installed versions and `pso update rollback --to <version>` selects one of them (checked against its recorded hashes first). Workspaces live outside the installation and are not touched
   by an update, a rollback or removal of the folder; migrate them separately ([migration](/reference/migration)).
 
