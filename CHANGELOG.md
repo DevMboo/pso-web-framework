@@ -1,12 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Added
-- A Kubernetes connection publishes a service that serves HTTPS itself. `health.scheme: "https"` makes the probes use HTTPS, and `files` gives
-  the service its certificate and key as files under `/run/pso/`, from secrets stored with `pso environment:secret`. Before, that service never
-  became ready and had to be published with the generated manifests. Declarations without them do not change, and no new permission is needed.
-
 ## 0.3.2 — Level 0: create a workspace and start developing
 
 First release since `0.3.0-rc.1`; it also contains everything listed under 0.3.1, which was not released on its own. The npm packages
@@ -19,8 +12,8 @@ are `0.3.2` and PSO Java is `0.3.2`, because its libraries changed since `0.3.0-
 The files of this release were replaced on 2026-12-29 and the version number stayed the same. The first files (2026-12-26) do not have what
 this section lists. `pso update install` refuses a version that is already installed, so an installation made from them is replaced by
 extracting the new ZIP into a new folder. The Java libraries and the native development kits did not change.
-They were replaced two more times on the same day: for the correction of `pso release:logs`, and for the corrections of `pso deploy:init` and
-of Kubernetes updates, all below. Compare the SHA-256 with the release page.
+They were replaced three more times on the same day: for the correction of `pso release:logs`, for the corrections of `pso deploy:init` and of
+Kubernetes updates, and for HTTPS services on a Kubernetes connection, all below. Compare the SHA-256 with the release page.
 
 #### Changed
 - **`pso create orchestrator <name>` creates a NestJS orchestrator.** The orchestrator PSO always had is `--runtime pso` (`--runtime node`
@@ -28,6 +21,9 @@ of Kubernetes updates, all below. Compare the SHA-256 with the release page.
   and count on Channels, Dispatch or file uploads in it must add `--runtime pso`. Existing workspaces and projects do not change.
 
 #### Added
+- A Kubernetes connection publishes a service that serves HTTPS itself. `health.scheme: "https"` makes the probes use HTTPS, and `files` gives
+  the service its certificate and key as files under `/run/pso/`, from secrets stored with `pso environment:secret`. Before, that service never
+  became ready and had to be published with the generated manifests. Declarations without them do not change, and no new permission is needed.
 - **NestJS orchestrator**, package `@pso/nestjs` (NestJS 12.7.6). NestJS runs the controllers and injects the providers;
   `MODULE.pso.ts` and `ROUTES.pso.ts` still decide what exists and who may call it, checked by the same validator as in the PSO
   orchestrator. Token validation, scopes, Problem Details, DTO rules, rate limits, TLS and mutual TLS, health, telemetry and calls to
@@ -42,7 +38,7 @@ of Kubernetes updates, all below. Compare the SHA-256 with the release page.
 
 #### Tested
 - The NestJS orchestrator on a Linux server: published over SSH with a Spring service and PostgreSQL, updated and rolled back under traffic.
-- The NestJS orchestrator on a local Kubernetes cluster (kind), with the generated manifests and with signed releases. The limits found are in the
+- The NestJS orchestrator and a Spring service on a local Kubernetes cluster (kind), with the generated manifests and with signed releases. The limits found are in the
   documentation: Operations > Kubernetes.
 
 #### Fixed
