@@ -27,14 +27,14 @@ Each entry supports: `method`, `path` (the full public path), `controller`, `act
 
 ## What is validated
 
-The same validator runs in `pso validate` (on the AST, executing nothing) and in `bootstrap()` (on decorator metadata). Any error stops start-up and **no route is activated**:
+The same validator runs in `pso validate` (on the AST, executing nothing) and at start-up (on decorator metadata). Any error stops start-up and **no route is activated**:
 
 1. the controller is declared in `MODULE.pso.ts`;
 2. the route is declared in `ROUTES.pso.ts`;
 3. the controller action exists;
 4. the action has an HTTP decorator;
 5. the declared method matches the decorator;
-6. the declared path equals the `@RestController` prefix plus the action path;
+6. the declared path equals the controller prefix (`@Controller("/users")` in NestJS, `@RestController("/users")` in PSO) plus the action path;
 7. constructor dependencies resolve;
 8. the security policy is satisfied (deny by default; a declaration can never weaken a guard);
 9. there are no duplicate or conflicting routes (`/users/:id` and `/users/:userId` collide);
@@ -88,7 +88,7 @@ contract: present
 handlers: services/catalog/src/main/java/com/pso/catalog/application/rest/ProductController.java
 ```
 
-Note that the public route's path is the **controller prefix plus the action path**: a module whose controller has `@RestController("/reports")` and an action `@Get("/summary")` is served at `/reports/summary`, and `make:route --path /summary` is relative to the prefix.
+Note that the public route's path is the **controller prefix plus the action path**: a module whose controller has the prefix `/reports` and an action `@Get("/summary")` is served at `/reports/summary`, and `make:route --path /summary` is relative to the prefix.
 
 How each kind of request is answered (expected; full bodies on [First endpoint](/getting-started/first-endpoint)):
 
@@ -113,7 +113,7 @@ How each kind of request is answered (expected; full bodies on [First endpoint](
 | several guards (all must pass) | `guards: ["jwt", "orders-key"]` |
 | middleware or a filter for one route | `middleware: ["audit"]`, `filters: ["conflict"]` ([guide](/orchestrator/requests/middleware-and-filters)) |
 | a versioned path | `version` ("served under /v<version>", as documented in the route entry type; confirm with `pso routes:list` for your route) |
-| the gateway to forward | `metadata: { service: "catalog" }` and an action that calls `Upstream.forward` |
+| the gateway to forward | `metadata: { service: "catalog" }` and an action that calls it ([controllers](/orchestrator/controllers)) |
 
 ## Troubleshooting
 
@@ -133,7 +133,7 @@ How each kind of request is answered (expected; full bodies on [First endpoint](
 A route that forwards names one service; a route whose action builds its response from several services names all of them:
 
 ```ts
-metadata: { service: "catalog" }                              // Upstream.forward
+metadata: { service: "catalog" }                              // relay(), or Upstream.forward
 metadata: { services: ["customers", "orders", "catalog"] }    // UpstreamClient
 ```
 

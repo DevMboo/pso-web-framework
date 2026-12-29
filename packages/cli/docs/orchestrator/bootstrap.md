@@ -5,29 +5,37 @@ order: 2
 keywords: [bootstrap, main.ts, startup, environment, StartupError, dryRun]
 related: [orchestrator/architecture, concepts/why/why-minimal-bootstrap, operations/observability/logging, concepts/runtime-lifecycle]
 ---
-```typescript title="src/main.ts"
+```typescript tech="nestjs" title="src/main.ts"
+import { startOrchestrator } from "@pso/nestjs";
+
+void startOrchestrator({ appDir: __dirname, port: 3000 });
+```
+
+```typescript tech="pso" title="src/main.ts"
 import "reflect-metadata";
 import { bootstrap } from "@pso/http";
 
 bootstrap({ appDir: __dirname });
 ```
 
-That is the essential entry point (the generated file also wires a workspace file path and shutdown handling, see [First orchestrator](/getting-started/first-orchestrator)).
+That is the essential entry point (the generated PSO file also wires a workspace file path and shutdown handling; `startOrchestrator` does that itself. See [First orchestrator](/getting-started/first-orchestrator)).
 
-## What `bootstrap()` does
+## What happens at start-up
 
-The steps, in the order the framework performs and logs them (security and telemetry initialisation are reported by their own log lines before the listener line):
+`startOrchestrator()` and `bootstrap()` take the same steps, in the order the framework performs and logs them (security and telemetry initialisation are reported by their own log lines before the listener line):
 
 1. Reads the effective configuration (variables, `PSO_CFG_*`, `pso.config*.json`), including logging and HTTP limits. An invalid value stops start-up.
 2. Loads the named guards, middleware, filters and interceptors from the compiled app directory (`.app/guards/`, `.app/middlewares/`, `.app/filters/`, `.app/interceptors/`), including module-local ones (`modules/<module>/guards/`).
 3. Loads every `modules/<module>/MODULE.pso.js` and its `routes/ROUTES.pso.js`. Controller files (`modules/<module>/controllers/`) are reached only through a module's `controllers`; an undeclared controller is never loaded. A 0.1 project keeps `routes/<module>/` ([compatibility](/concepts/structure/structure-migration)).
 4. Builds the neutral model and runs the **same validator** as `pso validate`. Any error aborts start-up with a `StartupError` and nothing listens.
 5. Initialises security (JWT keys, JWKS); a configuration problem stops start-up.
-6. Constructs providers and controllers through the dependency container, and registers the business validators of DTOs.
+6. Constructs providers and controllers through the dependency container (that of NestJS, or that of `@pso/http`), and registers the business validators of DTOs.
 7. Registers only the validated routes, plus the framework `health` module.
-8. Starts rate limiting, telemetry and, if enabled, Dispatch; then listens on `HOST:PORT` with request timeouts and a connection limit.
+8. Starts rate limiting, telemetry and, in the PSO orchestrator and if enabled, Dispatch; then listens on `HOST:PORT` with request timeouts and a connection limit.
 
-## Options
+## Options of `bootstrap()`
+
+The NestJS `startOrchestrator()` takes `appDir`, `port` (the default when `PORT` is not set), `projectDir` and `workspaceFile`.
 
 | Option | Meaning |
 |---|---|

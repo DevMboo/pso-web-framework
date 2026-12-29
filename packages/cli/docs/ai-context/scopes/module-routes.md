@@ -56,7 +56,21 @@ export class UsersController {
 }
 ```
 
-The declared `path` must equal the `@RestController` prefix plus the action path, and `method` must equal the decorator.
+This is the form of the PSO orchestrator. When `pso.workspace.json` says `"framework": "nestjs"`, the controller is a NestJS one:
+
+```typescript
+import { Body, Controller, Get, Param, Post } from "@nestjs/common";
+import { check, uuid } from "@pso/nestjs";
+
+@Controller("/users")
+export class UsersController {
+  constructor(private readonly usersService: UsersService) {}
+  @Get("/:id") async findById(@Param("id", uuid()) id: string) { /* ... */ }
+  @Post("/")   async create(@Body() body: CreateUserDto) { /* body: a @Dto class, never a type import */ }
+}
+```
+
+The declared `path` must equal the controller prefix (`@RestController`, or `@Controller` in NestJS) plus the action path, and `method` must equal the decorator.
 
 ### Validation (all must hold)
 

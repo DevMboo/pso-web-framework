@@ -8,7 +8,17 @@ related: [orchestrator/routes, orchestrator/controllers, backends/service-contra
 ---
 ## 1. Command
 
-```pso-example
+```pso-example tech="nestjs"
+pso create workspace demo
+cd demo
+pso create orchestrator gateway
+pso create service catalog
+pso make:resource customer --service catalog --route /customers --scopes customers:read
+pso validate
+pso routes:list
+```
+
+```pso-example tech="pso"
 pso create workspace demo
 cd demo
 pso create orchestrator gateway --runtime pso
@@ -60,7 +70,23 @@ export default defineRoutes({
 });
 ```
 
-```typescript title="orchestrators/gateway/src/modules/customer/controllers/customer.controller.ts"
+```typescript tech="nestjs" title="orchestrators/gateway/src/modules/customer/controllers/customer.controller.ts"
+import { Controller, Get, Query } from "@nestjs/common";
+import { relay } from "@pso/nestjs";
+import { UpstreamClient } from "@pso/http";
+
+@Controller("/customers")
+export class CustomerController {
+  constructor(private readonly services: UpstreamClient) {}
+
+  @Get("/")
+  async findAll(@Query() query: Record<string, unknown>) {
+    return relay(this.services, "catalog", "GET", "/customers", { query, credentials: "caller" });
+  }
+}
+```
+
+```typescript tech="pso" title="orchestrators/gateway/src/modules/customer/controllers/customer.controller.ts"
 import { Controller, RestController, Get, Req, Res, Upstream } from "@pso/http";
 import { IncomingMessage, ServerResponse } from "node:http";
 
@@ -124,7 +150,7 @@ class CustomerViewSet(viewsets.ViewSet):
         return Response([])
 ```
 
-The three orchestrator files cooperate: the controller implements, `ROUTES.pso.ts` exposes, `MODULE.pso.ts` composes. The action forwards to the `catalog` service through the injected `Upstream` provider, and `metadata.service` must match the service it forwards to. The service's controller enforces the same scope again, so bypassing the orchestrator gains nothing.
+The three orchestrator files cooperate: the controller implements, `ROUTES.pso.ts` exposes, `MODULE.pso.ts` composes. The action forwards to the `catalog` service through the injected client (`relay()` in NestJS, `Upstream` in PSO) provider, and `metadata.service` must match the service it forwards to. The service's controller enforces the same scope again, so bypassing the orchestrator gains nothing.
 
 ## 4. Call it, and read every answer
 
@@ -206,7 +232,7 @@ Read it from the top: a `WARN` line says **why** a request was refused (`reason=
 
 1. The route registry matched `GET /customers`.
 2. The JWT was verified and the scope `customers:read` found.
-3. `CustomerController.findAll` ran and called `Upstream.forward(req, res, "catalog")`.
+3. `CustomerController.findAll` ran and called `catalog`: `relay(...)` in NestJS, `Upstream.forward(req, res, "catalog")` in PSO.
 4. `catalog` is declared in the workspace at its declared port, but nothing answered: the connection was refused, so the framework answered `503` with the stable code `PSO_UPSTREAM_UNAVAILABLE`.
 
 For the full order of stages see [Request and response lifecycle](/orchestrator/requests/request-lifecycle).

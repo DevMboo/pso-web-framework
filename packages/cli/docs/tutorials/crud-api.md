@@ -29,41 +29,44 @@ client (client)
 pso create workspace shop
 cd shop
 pso create service catalog
-pso create orchestrator gateway --runtime pso
 ```
 
 ```bash tech="dotnet"
 pso create workspace shop
 cd shop
 pso create service catalog --runtime dotnet
-pso create orchestrator gateway --runtime pso
 ```
 
 ```bash tech="laravel"
 pso create workspace shop
 cd shop
 pso create service catalog --runtime laravel
-pso create orchestrator gateway --runtime pso
 ```
 
 ```bash tech="fastapi"
 pso create workspace shop
 cd shop
 pso create service catalog --runtime fastapi
-pso create orchestrator gateway --runtime pso
 ```
 
 ```bash tech="django"
 pso create workspace shop
 cd shop
 pso create service catalog --runtime django
+```
+
+```bash tech="nestjs"
+pso create orchestrator gateway
+```
+
+```bash tech="pso"
 pso create orchestrator gateway --runtime pso
 ```
 
 ## 2. One request, layer by layer
 
 Follow `POST /products` with a token that holds `products:write`. The first four layers are the orchestrator, the same for every
-backend; the last four are your service.
+backend and almost the same in NestJS and PSO; the last four are your service.
 
 ### The orchestrator
 
@@ -80,7 +83,15 @@ missing token is `401`, a missing scope `403`, before any code of the module run
 **2. The controller** validates the body against its DTO (unknown properties, types, lengths, the money format: a `400` lists every
 field at fault) and answers `201` with a `Location` header:
 
-```ts title="orchestrators/gateway/src/modules/products/controllers/product.controller.ts"
+```ts tech="nestjs" title="orchestrators/gateway/src/modules/products/controllers/product.controller.ts"
+  @Post("/")
+  async create(@Body() body: CreateProductDto) {
+    const product = await this.products.create(body);
+    return created(product, `/products/${product.id}`);
+  }
+```
+
+```ts tech="pso" title="orchestrators/gateway/src/modules/products/controllers/product.controller.ts"
   @Post("/")
   async create(@Body(CreateProductDto) body: CreateProductDto) {
     const product = await this.products.create(body);
@@ -700,7 +711,7 @@ scopes declared; add the model, the business rules and the queries by following 
 | editing a migration after it ran | Flyway refuses to start (checksum mismatch); EF Core, Laravel, Alembic and Django do not run it again, so the change never reaches the database | add the next migration with `pso make:migration` |
 | checking uniqueness only in code | two simultaneous requests both pass the check | keep the unique constraint and translate its violation, as step 6 does |
 | calling `catalog` directly from a client | `401` without a token; the public API is the orchestrator | call the orchestrator; Studio labels direct requests as diagnostics |
-| a second service also created with the reference CRUD | `pso create orchestrator --runtime pso` asks which one with `--crud-service` | create it with `--template empty`, or remove its example |
+| a second service also created with the reference CRUD | `pso create orchestrator` asks which one with `--crud-service` | create it with `--template empty`, or remove its example |
 | `curl -k` to get past TLS | it works, and hides a real certificate problem | `--cacert .infra/ca/local/ca.crt` (and `--ssl-no-revoke` with Windows `curl.exe`) |
 
 ## Next steps

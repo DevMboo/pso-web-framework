@@ -14,20 +14,26 @@ pso make:dto users create-user --fields "name:string:min=3:max=80,email:email,ag
 
 creates `src/modules/users/dto/request/create-user.dto.ts` with a `@Dto()` class like the one above. Without `--fields` the class is empty and accepts only `{}`. Field syntax: `name[?]:type[:min=N][:max=N]` with the types `string`, `integer`, `number`, `boolean`, `email`, `date`, `enum=a|b` and an optional `[]` suffix for arrays; `?` makes the field optional.
 
-## What the runtime does with `@Body()` and `@Body(Dto)`
+## What the runtime does with a body
 
-| Declaration | What the action receives |
+In NestJS, `@Body() dto: CreateUserDto` is enough: the class itself carries the rules, and a body that is not a `@Dto` class stops start-up (`PSO_DTO_REQUIRED`). In the PSO orchestrator the decorator receives the class:
+
+| Declaration (PSO) | What the action receives |
 |---|---|
 | `@Body()` | the parsed JSON as it came (after size limit, content type and JSON parsing) |
 | `@Body(CreateUserDto)` | an instance of `CreateUserDto` holding only declared, valid fields; invalid input is a `400` problem and the action is not called |
 
-A class in the parameter type alone (`@Body() dto: CreateUserDto`) validates nothing: TypeScript types are erased at run time. The rules are the decorators. The complete guide, with nested objects, business validators, query/path parameters, limits and security notes, is [Validate request bodies with DTOs](/orchestrator/requests/dto-validation).
+There, a class in the parameter type alone (`@Body() dto: CreateUserDto`) validates nothing: TypeScript types are erased at run time. The rules are the decorators. The complete guide, with nested objects, business validators, query/path parameters, limits and security notes, is [Validate request bodies with DTOs](/orchestrator/requests/dto-validation).
 
 ## The manual alternative
 
-For a body whose shape is genuinely free-form, accept `unknown` with `@Body()` and check what you need yourself:
+For a body whose shape is genuinely free-form, the PSO orchestrator accepts `unknown` with `@Body()`, and you check what you need yourself:
 
-```typescript title="src/modules/users/controllers/users.controller.ts"
+```typescript tech="nestjs" unavailable
+A NestJS orchestrator accepts only bodies described by a @Dto class. Describe the fields you know, or use the PSO orchestrator.
+```
+
+```typescript tech="pso" title="src/modules/users/controllers/users.controller.ts"
 import { Body, Controller, HttpError, Post, RestController } from "@pso/http";
 import { UsersService } from "../services/users.service";
 
@@ -73,7 +79,7 @@ The class it writes is shown in full on [Validate request bodies](/orchestrator/
 
 ## Common mistakes
 
-- Using the DTO class as a type only (`@Body() dto: CreateUserDto`): no validation happens.
+- In the PSO orchestrator, using the DTO class as a type only (`@Body() dto: CreateUserDto`): no validation happens.
 - Reusing one DTO for create and update.
 - Putting secrets in a DTO that is logged elsewhere (the framework does not log bodies).
 
@@ -81,7 +87,7 @@ The class it writes is shown in full on [Validate request bodies](/orchestrator/
 
 | Symptom | Cause | Check | Fix |
 |---|---|---|---|
-| a request with a wrong field is accepted | the action does not use `@Body(Dto)`, so the gateway only parses JSON | the controller source | declare a `@Dto` class and use `@Body(Dto)` ([DTO validation](/orchestrator/requests/dto-validation)) |
+| a request with a wrong field is accepted | (PSO orchestrator) the action does not use `@Body(Dto)`, so the gateway only parses JSON | the controller source | declare a `@Dto` class and use `@Body(Dto)` ([DTO validation](/orchestrator/requests/dto-validation)) |
 | `400` with `PSO_VALIDATION_FAILED` and an `errors` list | the body violates the DTO | the `errors[].field` values in the answer | fix the client, or the DTO if it is too strict |
 | the gateway accepts but the service answers `400` | the gateway validates early, the service always validates for itself | the service's own record annotations | keep both in step; the service is authoritative |
 | unknown properties are rejected | strict mode is the default | the `is not allowed` entries | add the field to the DTO, or stop sending it |

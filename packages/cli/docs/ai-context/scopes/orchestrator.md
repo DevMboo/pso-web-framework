@@ -28,11 +28,20 @@ keywords: [ai, orchestrator, node]
 | hook | `src/modules/<module>/hooks/`, `src/.app/hooks/` | `*.hook.ts` |
 | dispatch | `src/dispatch/`, `src/dispatch/.../` | `*.dispatch.ts` |
 
-Mandatory for new orchestrators (`pso create orchestrator --runtime pso`). `src/main.ts` only calls `bootstrap()`; `src/shared/` holds code of no single module. A 0.1 orchestrator (`src/routes/<module>/`) keeps its layout: see the structure migration guide.
+Mandatory for new orchestrators (`pso create orchestrator`). `src/main.ts` only calls `bootstrap()`; `src/shared/` holds code of no single module. A 0.1 orchestrator (`src/routes/<module>/`) keeps its layout: see the structure migration guide.
 
 - Entry point `src/main.ts` calls `bootstrap({ appDir: __dirname })` from `@pso/http`. Do not put routing logic there.
 - The project is **compiled** with `tsc` (CommonJS, `experimentalDecorators`, `emitDecoratorMetadata`) and runs from `dist/`. Use `npm run build`, `npm run dev` or `pso dev`.
 - Relative imports in module files are extensionless (`./users.service`).
+
+## Which orchestrator
+
+Read `framework` of the orchestrator in `pso.workspace.json`. Absent: the PSO orchestrator, described below. `"nestjs"` (what `pso create orchestrator` writes): the modules, routes, DTOs, guards, middleware and filters below are the same, with these differences:
+
+- `src/main.ts` calls `startOrchestrator({ appDir: __dirname, port })` of `@pso/nestjs`.
+- `Controller`, `Get`, `Post`, `Put`, `Patch`, `Delete`, `Body`, `Param`, `Query` and `Injectable` come from `@nestjs/common`; there is no `@RestController`. `check()`, `uuid()`, `relay()` and `CurrentPrincipal` come from `@pso/nestjs`.
+- A body is `@Body() body: MyDto`, with a `@Dto` class of `@pso/http`. To pass a request on, use `relay(client, service, method, path, options)`; there is no `Upstream`.
+- Never add an `AppModule`, `nest-cli.json` or a database. Channels, Dispatch and file uploads are not available: use an orchestrator created with `--runtime pso`.
 
 ## API (from `@pso/http` and `@pso/core`)
 

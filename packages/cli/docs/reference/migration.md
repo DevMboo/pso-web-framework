@@ -39,6 +39,16 @@ Nothing below changes the behavior of existing code without you opting in, excep
 | Configuration | `logging.level` is a schema key; `PSO_LOG_FORMAT`/`PSO_LOG_COLOR` are variables | none |
 | Telemetry | OTLP export defaults to protobuf; exporter packages were updated | see [observability](/operations/observability/observability) |
 
+## Since the 0.3.2 release
+
+Existing workspaces and orchestrators do not change. What to know after updating the CLI:
+
+1. `pso create orchestrator <name>` now creates a [NestJS orchestrator](/orchestrator/nestjs/overview). For the orchestrator of PSO, which has Channels, Dispatch and file uploads, add `--runtime pso`. Check scripts and CI jobs that create orchestrators. Both kinds may live in the same workspace.
+2. Nothing converts a PSO orchestrator into a NestJS one. It is not needed: both are supported.
+3. Spring services: change nothing. The Java libraries are the same and stay at `0.3.2`.
+4. A project with framework packages in `vendor/pso`: run `pso docker:init --vendor` once, or `pso docker:up --vendor`. It replaces the copy when its content changed.
+5. Microfrontends created before show an empty list with the reference CRUD, which answers a page. Create one in a scratch workspace and copy its `findAll`.
+
 ## From 0.3.0-rc.1 to 0.3.2
 
 After updating the CLI and running `pso java:install`:

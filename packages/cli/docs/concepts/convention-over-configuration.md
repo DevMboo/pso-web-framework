@@ -37,9 +37,9 @@ HTTP code lives in modules, `src/modules/<module>/`. Every module needs both `MO
 | hook | `src/modules/<module>/hooks/`, `src/.app/hooks/` | `*.hook.ts` |
 | dispatch | `src/dispatch/`, `src/dispatch/.../` | `*.dispatch.ts` |
 
-Mandatory for new orchestrators (`pso create orchestrator --runtime pso`). `src/main.ts` only calls `bootstrap()`; `src/shared/` holds code of no single module. A 0.1 orchestrator (`src/routes/<module>/`) keeps its layout: see the structure migration guide.
+Mandatory for new orchestrators (`pso create orchestrator`). `src/main.ts` only calls `bootstrap()`; `src/shared/` holds code of no single module. A 0.1 orchestrator (`src/routes/<module>/`) keeps its layout: see the structure migration guide.
 
-A generated orchestrator already has every directory of the structure (`pso create orchestrator gateway --runtime pso --template empty`; the
+A generated orchestrator already has every directory of the structure (`pso create orchestrator gateway --template empty`; the
 default template adds the `products` module):
 
 ```text evidence="expected"

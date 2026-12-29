@@ -18,12 +18,17 @@ test("code shown on the CRUD and architecture pages is the generated code", { ti
   const ws = join(base, "shop");
   assert.equal((await pso(ws, "create", "service", "catalog")).code, 0);
   assert.equal((await pso(ws, "create", "orchestrator", "gateway", "--runtime", "pso")).code, 0);
+  // the blocks marked tech="nestjs" show the files of the default orchestrator
+  assert.equal((await pso(base, "create", "workspace", "shop-nestjs")).code, 0);
+  const nest = join(base, "shop-nestjs");
+  assert.equal((await pso(nest, "create", "service", "catalog")).code, 0);
+  assert.equal((await pso(nest, "create", "orchestrator", "gateway")).code, 0);
   let checked = 0;
   const problems: string[] = [];
   for (const id of PAGES) {
-    for (const m of doc(id).matchAll(/```[a-z]+ title="((?:services\/catalog|orchestrators\/gateway)\/[^" ]+)[^"]*"[^\n]*\n([\s\S]*?)\n```/g)) {
-      const [, file, body] = m as unknown as [string, string, string];
-      const path = join(ws, ...file.split("/"));
+    for (const m of doc(id).matchAll(/```[a-z]+ (?:tech="(nestjs|pso)" )?title="((?:services\/catalog|orchestrators\/gateway)\/[^" ]+)[^"]*"[^\n]*\n([\s\S]*?)\n```/g)) {
+      const [, tech, file, body] = m as unknown as [string, string | undefined, string, string];
+      const path = join(tech === "nestjs" ? nest : ws, ...file.split("/"));
       if (!existsSync(path)) { problems.push(`${id}: ${file} is not a generated file`); continue; }
       const real = readFileSync(path, "utf8").replaceAll("\r\n", "\n").split("\n").map(norm);
       let at = 0;

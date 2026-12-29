@@ -95,7 +95,7 @@
   // ---------------------------------------------------------------- technology preference (backend, frontend)
   // The choice lives in this browser (localStorage) and in the address (?backend=dotnet&frontend=angular) so a link shows the same
   // examples to whoever opens it. A tab inside one example only changes that example; "Use X on every page" makes it the choice.
-  var TECH_AXES = ["backend", "frontend"];
+  var TECH_AXES = ["orchestrator", "backend", "frontend"];
   var techPref = {};
   (function () {
     var q = new URLSearchParams(location.search);

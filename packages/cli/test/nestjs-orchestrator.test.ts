@@ -1,6 +1,6 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { tmpdir } from "node:os";
@@ -115,6 +115,13 @@ test("every generator writes the NestJS form; what it cannot write is refused an
   assert.ok(!existsSync(join(gw, "src/modules/notes")));
   const v = await pso(root, "validate");
   assert.equal(v.code, 0, v.out);
+});
+
+test("the NestJS example of the documentation is a valid module", async () => {
+  const examples = new URL("../docs/examples/", import.meta.url), users = join(gw, "src/modules/users");
+  for (const from of ["users", "users-nestjs"]) cpSync(new URL(from, examples), users, { recursive: true });
+  const v = await pso(root, "validate");
+  assert.equal(v.code, 0, v.out); // the next test compiles it with the rest of the project
 });
 
 test("the generated project compiles and its own tests pass", async () => {

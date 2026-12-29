@@ -7,7 +7,15 @@ related: [concepts/dependency-injection, orchestrator/services-and-providers, or
 ---
 The `users` module injects `UsersService` into `UsersController` through the constructor:
 
-```typescript {4}
+```typescript tech="nestjs" {3}
+@Controller("/users")
+export class UsersController {
+  constructor(private readonly usersService: UsersService) {}
+  // ...
+}
+```
+
+```typescript tech="pso" {4}
 @Controller()
 @RestController("/users")
 export class UsersController {
@@ -75,13 +83,14 @@ Both in `providers` (or one exported by an imported module), `@Injectable()` on 
 
 - Constructor types are the contract. An interface or `any` becomes `Object` and is unresolvable.
 - Providers are singletons per process.
-- `Upstream` is built in: inject it anywhere without declaring it.
+- `UpstreamClient` is built in (and `Upstream` in the PSO orchestrator): inject it anywhere without declaring it.
+- In the NestJS orchestrator the container is that of NestJS, and `MODULE.pso.ts` still decides what is in it: the checks and codes on this page are the same. There is no `AppModule` to edit.
 - Cycles (`A` needs `B` needs `A`) fail with `PSO_MODULE_007` before start-up.
 - Spring Boot services use Spring's own container; none of this applies there.
 
 ## Alternatives when you need an abstraction
 
-The container has no token-based or optional injection. Common ways to get the same effect:
+`MODULE.pso.ts` lists classes, so there is no token-based or optional injection. Common ways to get the same effect:
 
 | Need | Approach |
 |---|---|

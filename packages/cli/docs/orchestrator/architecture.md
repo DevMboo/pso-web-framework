@@ -7,8 +7,6 @@ related: [orchestrator/bootstrap, orchestrator/module, orchestrator/requests/req
 ---
 The orchestrator is the public entry point of a workspace: services are reached only through it. Most workspaces have one; [several](#several-orchestrators-in-one-workspace) are possible. It validates tokens, applies route policy and forwards to services. It holds **no domain logic**; that belongs in the microservices.
 
-This page and the ones beside it show the original PSO orchestrator (`--runtime pso`). `pso create orchestrator` without that option creates a [NestJS orchestrator](/orchestrator/nestjs/overview), which follows the same rules.
-
 New projects use the [official modular structure](/concepts/structure/typescript-orchestrator). Existing 0.1 projects keep their `src/routes/` layout; [structure inspection](/concepts/structure/structure-migration) plans a migration without moving files.
 
 ```tree title="The orchestrator source layout"
@@ -37,6 +35,29 @@ gateway/
   dist/  # generated: compiled output, what actually runs
 ```
 
+## Which orchestrator
+
+There are two, and the reader's selector at the top of the page chooses which one the examples of this documentation show:
+
+```bash tech="nestjs"
+pso create orchestrator gateway
+```
+
+```bash tech="pso"
+pso create orchestrator gateway --runtime pso
+```
+
+| | [NestJS](/orchestrator/nestjs/overview) (default) | [PSO](/orchestrator/pso/overview) (`--runtime pso`) |
+|---|---|---|
+| controllers and injection | NestJS 12, `@nestjs/common` | `@pso/http` |
+| modules, routes, scopes, DTOs, problems, limits | the same: `MODULE.pso.ts`, `ROUTES.pso.ts`, `@pso/security`, `@pso/http` | the same |
+| generators, reference CRUD, frontend types | yes | yes |
+| `pso dev`, tests, container, mutual TLS | yes | yes |
+| [Channels](/orchestrator/connections/channels), [file uploads](/orchestrator/requests/file-uploads), [Dispatch](/dispatch/overview) in the orchestrator | not yet | yes |
+| the 0.1 layout (`--structure legacy`) | no | yes |
+
+Choose NestJS when your team knows it or wants its controllers and injection. Choose PSO when the orchestrator itself needs real-time channels, file transfer or events. A workspace may have both kinds.
+
 ## What it is responsible for
 
 | Responsibility | How |
@@ -44,10 +65,10 @@ gateway/
 | deciding what is reachable | the `ROUTES.pso.ts` registries; anything else is `404` |
 | authenticating and authorising | JWT guard, scopes and roles per route |
 | protecting itself and the services | body, header and connection limits, rate limiting, request timeouts |
-| forwarding | `Upstream.forward` or `UpstreamClient` to a declared service, with header hygiene and caller credentials only when requested |
+| forwarding | `UpstreamClient` (and `Upstream.forward` in the PSO orchestrator) to a declared service, with header hygiene and caller credentials only when requested |
 | answering consistently | RFC 9457 problems with stable codes and a correlation id |
 | being observable | logs, metrics, traces ([logging](/operations/observability/logging), [observability](/operations/observability/observability)) |
-| validating the bodies it owns | `@Body(Dto)` ([DTO validation](/orchestrator/requests/dto-validation)) |
+| validating the bodies it owns | `@Dto` classes ([DTO validation](/orchestrator/requests/dto-validation)) |
 
 ## What it is not responsible for
 
@@ -57,7 +78,7 @@ Business rules, persistence, and anything that must survive a restart. If you fi
 
 - **Compiled TypeScript.** Decorators and constructor metadata cannot run directly in Node, so the orchestrator is built with `tsc` (CommonJS, `experimentalDecorators`, `emitDecoratorMetadata`). `npm run dev` and `pso dev` compile and then start `dist/main.js`.
 - **Declared exposure.** Only routes declared in `ROUTES.pso.ts` of a valid module exist ([Routing](/orchestrator/routes)).
-- **Framework-owned runtime.** `@pso/http` provides decorators, `defineRoutes`, dependency injection, the HTTP server, the proxy, rate limiting and logging. `@pso/core` provides `defineModule`, validation and discovery.
+- **Framework-owned runtime.** `@pso/http` provides `defineRoutes`, DTO rules, calls to services, rate limiting and logging. Controllers and dependency injection come from NestJS or from `@pso/http` itself. `@pso/core` provides `defineModule`, validation and discovery.
 - **Declared upstreams.** Services come from `pso.workspace.json` in development and from `PSO_UPSTREAM_<NAME>=host:port` in production; there is no port scanning.
 - **Secure service connections.** The infrastructure engine configures TLS and optional mutual TLS from declarations; the orchestrator and Spring services check identity and access independently ([security and certificates](/operations/engine/security-and-certificates)).
 - **Stateless.** Any instance can serve any request, which is what lets you run several behind a load balancer.
@@ -89,8 +110,8 @@ Every stage that can refuse a request has its own status and code; see [Request 
 A workspace may declare any number of orchestrators, for example a public API and a back office with other routes, scopes and limits. Several *instances* of one orchestrator are a different thing: they are replicas of the same API and need no second project.
 
 ```bash
-pso create orchestrator gateway --runtime pso
-pso create orchestrator backoffice --runtime pso
+pso create orchestrator gateway
+pso create orchestrator backoffice --runtime pso   # each one is NestJS or PSO, as you need
 pso create fei admin --orchestrator backoffice
 ```
 

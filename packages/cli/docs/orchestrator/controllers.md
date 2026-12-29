@@ -5,23 +5,28 @@ order: 5
 keywords: [controller, decorators, HttpError, Param, Query, Body, return value, status codes]
 related: [orchestrator/routes, orchestrator/requests/dto-validation, orchestrator/services-and-providers, concepts/choices/controller-or-service, reference/error-standard]
 ---
-:::include file="examples/users/controllers/users.controller.ts" title="src/modules/users/controllers/users.controller.ts"
+:::include file="examples/users-nestjs/controllers/users.controller.ts" tech="nestjs" title="src/modules/users/controllers/users.controller.ts"
 
-| Decorator | Where | Meaning |
+:::include file="examples/users/controllers/users.controller.ts" tech="pso" title="src/modules/users/controllers/users.controller.ts"
+
+| | NestJS (`@nestjs/common`) | PSO (`@pso/http`) |
 |---|---|---|
-| `@Controller()` | class | marks the class as a controller; **exposes nothing** |
-| `@RestController("/users")` | class | path prefix of every action |
-| `@Get("/")`, `@Post("/")`, `@Put`, `@Patch`, `@Delete` | method | HTTP method and path relative to the prefix |
-| `@Param("id")`, `@Query("page")` | parameter | path / query value (a string; add a second argument such as `{ type: "integer", min: 1 }` to convert and check it) |
-| `@Body()` | parameter | JSON body as parsed (size-limited, no schema validation) |
-| `@Body(CreateUserDto)` | parameter | JSON body validated against a `@Dto` class before the action runs ([guide](/orchestrator/requests/dto-validation)) |
-| `@Req()`, `@Res()` | parameter | Node request / response (used with `Upstream.forward`) |
+| class and path prefix (**exposes nothing**) | `@Controller("/users")` | `@Controller()` and `@RestController("/users")` |
+| method and path | `@Get("/")`, `@Post`, `@Put`, `@Patch`, `@Delete` | the same names |
+| path or query value, as text | `@Param("id")`, `@Query("page")` | the same |
+| the same, converted and checked | `@Query("page", check({ type: "integer", min: 1 }))` | `@Query("page", { type: "integer", min: 1 })` |
+| JSON body, checked against a `@Dto` class | `@Body() body: CreateUserDto` | `@Body(CreateUserDto) body: CreateUserDto` |
+| JSON body without rules | refused at start-up (`PSO_DTO_REQUIRED`) | `@Body()` |
+| the verified caller | `@CurrentPrincipal()` of `@pso/nestjs` | `@CurrentPrincipal()` of `@pso/security` |
+| pass the request on to a service | `relay()` of `@pso/nestjs` | `Upstream.forward` with `@Req()` and `@Res()` |
+
+More about the NestJS form: [NestJS controllers and providers](/orchestrator/nestjs/controllers). The rules of a body: [DTO validation](/orchestrator/requests/dto-validation).
 
 A controller **describes** actions. Whether one is reachable is decided by `ROUTES.pso.ts` ([why](/concepts/why/why-routes-pso-mandatory)).
 
 ## What an action returns, and what the client gets
 
-The runtime serializes the return value as JSON: `201` for `POST`, `200` otherwise. An action can also throw. Verified answers from a real run (a controller with these actions, called with a valid token):
+The runtime serializes the return value as JSON: `201` for `POST`, `200` otherwise. An action can also throw. The answers are the same in both orchestrators, verified in a real run of each (a controller with these actions, called with a valid token):
 
 | The action does | The client gets |
 |---|---|
@@ -39,7 +44,7 @@ HTTP 418 application/problem+json; charset=utf-8
 {"type":"urn:pso:problem:http-418","title":"HTTP 418","status":418,"detail":"I am a teapot","code":"PSO_HTTP_ERROR_418","error":"I am a teapot","instance":"/orders/teapot/now","correlationId":"doc-ctl-0001"}
 ```
 
-Two rules follow. **The text of an `HttpError` is returned to the client**, so write it for them and never put internal information in it. **An unexpected error is hidden from the client** (the `500` above), and in this version it is **not logged with its message or stack either**: the log has the `request ... status=500` line only. Log the cause yourself where you can add context.
+Two rules follow. **The text of an `HttpError` is returned to the client**, so write it for them and never put internal information in it. **An unexpected error is hidden from the client** (the `500` above), and it is **not logged with its message either**: the PSO orchestrator logs the `request ... status=500` line only, and the NestJS one adds the type of the error and the line of your code it came from. Log the cause yourself where you can add context.
 
 ## Body errors
 
@@ -56,16 +61,14 @@ Two rules follow. **The text of an `HttpError` is returned to the client**, so w
 
 ## Forwarding to a service
 
-Inject `Upstream` and forward; the service must equal the route's `metadata.service`. The action does not consume the body when it forwards. See [Remote service clients](/orchestrator/connections/upstream-clients).
+Use `relay()` in NestJS, or inject `Upstream` and forward in PSO; the service must equal the route's `metadata.service`. See [Remote service clients](/orchestrator/connections/upstream-clients).
 
 ## Variations
 
 | You want | Write |
 |---|---|
-| an action that forwards | `this.upstream.forward(req, res, "catalog")` with `@Req()`/`@Res()` |
-| an action that answers by itself with a validated body | `@Body(CreateOrderDto) body: CreateOrderDto` |
-| typed query parameters | `@Query("page", { type: "integer", min: 1, default: 1 }) page: number` |
-| the verified caller | `@CurrentPrincipal()` from `@pso/security` |
+| an action that forwards | `pso make:route ... --upstream catalog` writes it |
+| an action that composes several services | `pso make:route ... --compose customers,orders` |
 | a specific error status | `throw new HttpError(409, "duplicate")` (or let a [filter](/orchestrator/requests/middleware-and-filters) shape it) |
 
 The method decorators `@Put`, `@Patch` and `@Delete` use the same registration rule as `@Get` and `@Post`. A write action must be listed in `ROUTES.pso.ts` with its full path, method, action name and security policy. To activate the example `remove()` above, add its route with `pso make:route users remove --method DELETE --path /:id` (guarded by default).
@@ -78,7 +81,7 @@ If an action answers `404`, run `pso routes:list` before debugging its body. If 
 
 - Putting business logic in the controller ([controller or service?](/concepts/choices/controller-or-service)).
 - Throwing `HttpError` with an internal message.
-- Expecting `@Body() dto: CreateUserDto` to validate: pass the class to the decorator.
+- In the PSO orchestrator, expecting `@Body() dto: CreateUserDto` to validate: pass the class to the decorator. In NestJS, importing the DTO with `import type`: the rules are lost and start-up refuses the route.
 - Adding `@Get` and expecting the endpoint to exist.
 
 ## Generate

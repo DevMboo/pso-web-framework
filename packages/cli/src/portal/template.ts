@@ -1,7 +1,8 @@
+import { PSO_RELEASE } from "../specs.ts";
 import { GROUPS, SECTIONS, type DocPage, type Status } from "./content.ts";
 import { useIcon } from "./icons.ts";
 import { techIcon } from "./tech-icons.ts";
-import { esc, TECHS, TECH_DEFAULT } from "./render.ts";
+import { esc, TECHS, TECH_DEFAULT, TECH_LABEL, type TechAxis } from "./render.ts";
 
 // A fresh tag per static export prevents Pages/CDN caches from mixing old scripts
 // with newly generated HTML and search data after a same-version docs update.
@@ -33,14 +34,15 @@ function head(m: { title: string; description: string; root: string; version: st
   return `<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(m.title)} · PSO Web ${esc(m.version)}</title><meta name="description" content="${esc(plainText(m.description))}"><meta name="color-scheme" content="dark light"><meta name="pso-docs-version" content="${esc(m.version)}"><link rel="icon" href="${m.root}favicon.svg" type="image/svg+xml"><link rel="icon" href="${m.root}favicon.ico" sizes="any"><link rel="apple-touch-icon" href="${m.root}favicon-180.png"><link rel="stylesheet" href="${m.root}assets/portal.css?v=${ASSET_TAG}"><script src="${m.root}assets/theme-init.js?v=${ASSET_TAG}"></script></head>`;
 }
 
-/** The reader's technologies: they choose the variant of every adaptive example (persisted in this browser; ?backend=&frontend= in a link). */
+/** The reader's technologies: they choose the variant of every adaptive example (persisted in this browser; ?orchestrator=&backend=&frontend= in a link). */
 /**
- * The backend and frontend selectors. Each is a button with a listbox (logo, name, language, the active mark); the native select under
+ * The orchestrator, backend and frontend selectors. Each is a button with a listbox (logo, name, language, the active mark); the native select under
  * it stays the single source of the preference (portal.js persists it, links carry it, the variants follow it) and is hidden from
  * assistive technology so the control is announced once. `where` keeps the ids unique (the header and the mobile sidebar).
  */
 function techSelect(where: "top" | "side"): string {
-  const sel = (axis: "backend" | "frontend", label: string) => {
+  const sel = (axis: TechAxis) => {
+    const label = TECH_LABEL[axis];
     const id = `tdd-${where}-${axis}`;
     const def = TECHS[axis].find(([t]) => t === TECH_DEFAULT[axis])!;
     const options = TECHS[axis].map(([t, n, lang]) => `<li role="option" id="${id}-o-${t}" data-tech="${t}" aria-selected="${t === TECH_DEFAULT[axis]}">${techIcon(t)}<span class="tech-dd-name">${esc(n)}</span><span class="tech-dd-lang">${esc(lang)}</span>${useIcon("check", "icon tech-dd-check")}</li>`).join("");
@@ -50,7 +52,7 @@ function techSelect(where: "top" | "side"): string {
       + `<ul class="tech-dd-menu" role="listbox" id="${id}-m" aria-labelledby="${id}-l" tabindex="-1" hidden>${options}</ul>`
       + `<select class="tech-native" data-tech-select="${axis}" aria-hidden="true" tabindex="-1">${TECHS[axis].map(([t, n]) => `<option value="${t}"${t === TECH_DEFAULT[axis] ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></div>`;
   };
-  return `<div class="tech-select" role="group" aria-label="Technologies shown in examples">${sel("backend", "Backend")}${sel("frontend", "Frontend")}</div>`;
+  return `<div class="tech-select" role="group" aria-label="Technologies shown in examples">${sel("orchestrator")}${sel("backend")}${sel("frontend")}</div>`;
 }
 
 function header(root: string, version: string, versions: SiteVersion[], repository?: string): string {
@@ -95,7 +97,7 @@ const scripts = (root: string) => `<script src="${root}search-index.js?v=${ASSET
 export interface HomeModel { root: string; version: string; versions: SiteVersion[]; repository?: string; pages: DocPage[]; codeHtml: string; diagrams: { discovery: string; lifecycle: string; distributed: string } }
 
 /** The release this documentation describes (the CLI and its APIs report the same version). */
-export const RELEASE_LABEL = "0.3.2";
+export const RELEASE_LABEL = PSO_RELEASE;
 
 /**
  * The ecosystem map of the home page: what talks to what, drawn from the implemented architecture. Requests go from a shell or
@@ -104,16 +106,17 @@ export const RELEASE_LABEL = "0.3.2";
  * that technology selected for the examples. The motion is decorative: it stops under prefers-reduced-motion, and the map reads the same.
  */
 function ecosystemMap(r: string): string {
-  const tech = (axis: "backend" | "frontend", id: string, name: string, lang: string, page: string) =>
+  const tech = (axis: TechAxis, id: string, name: string, lang: string, page: string) =>
     `<a class="eco-node eco-tech" href="${r}${page}.html?${axis}=${id}">${techIcon(id, { cls: "eco-mark" })}<span class="eco-text"><strong>${esc(name)}</strong><small>${esc(lang)}</small></span></a>`;
   const fronts = [["react", "React"], ["angular", "Angular"], ["vue", "Vue"]].map(([id, n]) => tech("frontend", id!, n!, "FEI shell and MEIs", "frontend/frameworks")).join("");
+  const orchs = TECHS.orchestrator.map(([id, n]) => tech("orchestrator", id, n, "Node.js, ROUTES.pso.ts", `orchestrator/${id}/overview`)).join("");
   const backs = TECHS.backend.map(([id, n, l]) => tech("backend", id, n, l, "backends/runtimes")).join("");
   const lane = (cls: string, label: string) => `<div class="eco-lane ${cls}" aria-hidden="true"><span class="eco-track"><span class="eco-pulse"></span></span><span class="eco-lane-label">${label}</span></div>`;
   return `<figure class="eco" aria-labelledby="eco-caption">
 <div class="eco-map">
   <div class="eco-col"><p class="eco-col-title">${useIcon("panels-top-left")}Frontends</p>${fronts}</div>
   <div class="eco-links">${lane("eco-req", "HTTP")}${lane("eco-ch", "Channels")}</div>
-  <div class="eco-col eco-mid"><a class="eco-node eco-edge" href="${r}operations/engine/edge-protection.html">${techIcon("pso", { cls: "eco-mark" })}<span class="eco-text"><strong>PSO Edge</strong><small>TLS, routing, security headers</small></span></a><a class="eco-node eco-orch" href="${r}orchestrator/architecture.html">${techIcon("pso", { cls: "eco-mark" })}<span class="eco-text"><strong>PSO orchestrator</strong><small>Node.js, TypeScript, ROUTES.pso.ts</small><span class="eco-runtime">${techIcon("node")}${techIcon("typescript")}</span></span></a></div>
+  <div class="eco-col eco-mid"><a class="eco-node eco-edge" href="${r}operations/engine/edge-protection.html">${techIcon("pso", { cls: "eco-mark" })}<span class="eco-text"><strong>PSO Edge</strong><small>TLS, routing, security headers</small></span></a><p class="eco-col-title">${useIcon("workflow")}Orchestrator</p>${orchs}</div>
   <div class="eco-links">${lane("eco-req", "HTTP, mTLS")}</div>
   <div class="eco-col eco-back"><p class="eco-col-title">${useIcon("server")}Backend services</p>${backs}<div class="eco-bus" aria-hidden="true"><span class="eco-bus-pulse"></span></div></div>
 </div>
@@ -142,7 +145,7 @@ export function homeHtml(h: HomeModel): string {
   const trio = [["MODULE.pso.ts", "Composition", "Which controllers and providers belong together."], ["ROUTES.pso.ts", "Declaration", "Which endpoints exist, and under which security policy."], ["*.controller.ts", "Implementation", "What each endpoint does. Never exposed on its own."]].map(([f, t, d]) => `<div class="trio-item"><code>${f}</code><strong>${t}</strong><span>${d}</span></div>`).join('<span class="trio-plus" aria-hidden="true">+</span>');
   const m = { root: r, version: h.version };
   return `<!doctype html><html lang="en" data-theme="dark">${head({ title: "PSO Web Framework", description: "One ecosystem for distributed web applications: React, Angular and Vue frontends, a declarative TypeScript orchestrator, and Spring Boot, ASP.NET Core, Laravel, FastAPI and Django services.", ...m })}<body class="home">${"__SPRITE__"}${header(r, h.version, h.versions, h.repository)}<main id="main" tabindex="-1">
-<section class="hero hero-eco"><div class="hero-copy"><a class="release-tag" href="${r}downloads/index.html">PSO Web ${RELEASE_LABEL}</a><h1>One ecosystem for every layer</h1><p class="hero-text">Three frontend frameworks, one declarative orchestrator and five backend runtimes, held to one architecture.</p>
+<section class="hero hero-eco"><div class="hero-copy"><a class="release-tag" href="${r}downloads/index.html">PSO Web ${RELEASE_LABEL}</a><h1>One ecosystem for every layer</h1><p class="hero-text">Three frontend frameworks, two orchestrators and five backend runtimes, held to one architecture.</p>
 <div class="hero-actions"><a class="btn btn-primary" href="${r}getting-started/introduction.html">${useIcon("rocket")}Get started</a><a class="btn" href="${r}downloads/index.html">${useIcon("download")}Downloads</a></div></div>
 ${ecosystemMap(r)}</section>
 <section class="block shared-caps" aria-labelledby="caps-title"><h2 id="caps-title">Shared by every runtime</h2><p class="block-lead">The same security, messaging, notifications, testing, infrastructure and edge, whichever backend and frontend you choose.</p><div class="caps">${shared}</div></section>

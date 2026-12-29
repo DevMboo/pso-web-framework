@@ -53,7 +53,6 @@ pso create workspace shop
 cd shop
 pso create service catalog
 pso create service orders --template empty --db postgres
-pso create orchestrator gateway --runtime pso
 ```
 
 ```bash tech="dotnet"
@@ -61,7 +60,6 @@ pso create workspace shop
 cd shop
 pso create service catalog --runtime dotnet
 pso create service orders --runtime dotnet --template empty --db postgres
-pso create orchestrator gateway --runtime pso
 ```
 
 ```bash tech="laravel"
@@ -69,7 +67,6 @@ pso create workspace shop
 cd shop
 pso create service catalog --runtime laravel
 pso create service orders --runtime laravel --template empty --db postgres
-pso create orchestrator gateway --runtime pso
 ```
 
 ```bash tech="fastapi"
@@ -77,7 +74,6 @@ pso create workspace shop
 cd shop
 pso create service catalog --runtime fastapi
 pso create service orders --runtime fastapi --template empty --db postgres
-pso create orchestrator gateway --runtime pso
 ```
 
 ```bash tech="django"
@@ -85,11 +81,18 @@ pso create workspace shop
 cd shop
 pso create service catalog --runtime django
 pso create service orders --runtime django --template empty --db postgres
+```
+
+```bash tech="nestjs"
+pso create orchestrator gateway
+```
+
+```bash tech="pso"
 pso create orchestrator gateway --runtime pso
 ```
 
 `catalog` starts with the reference Product CRUD. `orders` starts empty (`--template empty`) with a PostgreSQL database of its own
-(`--db postgres`). Why empty: two services with the reference CRUD would both serve `/products`, and `pso create orchestrator --runtime pso` would
+(`--db postgres`). Why empty: two services with the reference CRUD would both serve `/products`, and `pso create orchestrator` would
 ask which one its `products` module calls (`--crud-service`) instead of guessing.
 
 Each service gets the next free port, recorded in `pso.workspace.json`:

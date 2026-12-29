@@ -370,6 +370,8 @@ figure.filetree figcaption { display: flex; align-items: center; gap: var(--sp-3
 
 @media (max-width: 1240px) { .shell { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); } .toc { display: none; } }
 @media (max-width: 980px) {
+  .search-btn kbd { display: none; }
+  .top-nav { gap: 0; }
   .hero { grid-template-columns: 1fr; padding-top: var(--sp-6); }
   .diagram-body { grid-template-columns: 1fr; }
   .dg { margin: 0 auto; display: block; }
@@ -440,9 +442,10 @@ figure.filetree figcaption { display: flex; align-items: center; gap: var(--sp-3
 .tech-js .tech-panel-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* without the script there is nothing to switch: every variant is listed with its label */
 html:not(.tech-js) .tech-bar [role="tablist"], html:not(.tech-js) .tech-select { display: none; }
-@media (max-width: 1100px) { .tech-pick-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+@media (max-width: 1600px) { .top-tools .tech-pick-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 .sidebar-tech { display: none; }
-@media (max-width: 860px) { .top-tools > .tech-select { display: none; } .sidebar-tech { display: block; padding: var(--sp-3) var(--sp-3) 0; } .sidebar-tech .tech-select { flex-direction: column; align-items: stretch; } .sidebar-tech .tech-pick { justify-content: space-between; } .sidebar-tech .tech-pick-label { position: static; width: auto; height: auto; clip-path: none; } }
+/* three selectors do not fit beside the navigation on a small laptop: they move to the sidebar */
+@media (max-width: 1340px) { .top-tools > .tech-select { display: none; } .sidebar-tech { display: block; padding: var(--sp-3) var(--sp-3) 0; } .sidebar-tech .tech-select { flex-direction: column; align-items: stretch; } .sidebar-tech .tech-pick { justify-content: space-between; } .sidebar-tech .tech-pick-label { position: static; width: auto; height: auto; clip-path: none; } }
 
 /* ---------------------------------------------------------------- 0.3.0 home: the ecosystem map */
 .hero.hero-eco { grid-template-columns: minmax(0, 1fr); gap: var(--sp-6); padding-top: var(--sp-7); }
@@ -559,8 +562,8 @@ figure.code figcaption .code-mark-generic { color: var(--muted); }
 .tech-dd-menu [role="option"][aria-selected="true"] .tech-dd-check { visibility: visible; }
 .tech-dd-menu [role="option"]:hover, .tech-dd-menu [role="option"].is-active { background: var(--surface-2); box-shadow: inset 2px 0 var(--accent); }
 .tech-dd-menu [role="option"][aria-selected="true"].is-active { background: var(--accent-bg); }
-@media (max-width: 1100px) { .tech-dd-btn { min-width: 0; } }
-@media (max-width: 860px) { .sidebar-tech .tech-dd { display: flex; justify-content: space-between; } .sidebar-tech .tech-dd-btn { min-width: 170px; } }
+@media (max-width: 1600px) { .top-tools .tech-dd-btn { min-width: 0; } .search-btn { min-width: 0; } }
+@media (max-width: 1340px) { .sidebar-tech .tech-dd { display: flex; justify-content: space-between; } .sidebar-tech .tech-dd-btn { min-width: 170px; } }
 
 /* ---------------------------------------------------------------- ecosystem cards: the mark leads, the name and language follow */
 .eco-node { flex-direction: row; align-items: center; gap: 12px; }

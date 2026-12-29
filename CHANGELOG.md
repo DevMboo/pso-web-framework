@@ -17,6 +17,8 @@
   Its container is the one the PSO orchestrator has (`docker:build`, `docker:up`): an unprivileged user, a read-only file system, TLS from
   the edge, and mutual TLS to the services that require it. Documentation: Orchestrator > NestJS orchestrator. `@pso/nestjs/testing` starts the real orchestrator in a test.
 - An orchestrator in `pso.workspace.json` may declare `"framework": "nestjs"`. Without it, it is the PSO orchestrator.
+- The documentation has an Orchestrator selector (NestJS or PSO), like the Backend one: controllers, services, dependency injection, DTOs,
+  guards, calls to services and the tutorials show both. New page: Orchestrator > PSO orchestrator.
 
 ### Fixed
 - A generated microfrontend (React, Angular and Vue) lists the records of the reference CRUD. It expected a plain list, got a page
@@ -27,6 +29,10 @@
   there, unless the project sets it. Staging and production still require `rediss://`, which the Redis container of PSO does not offer.
 - `waitFor` of `@pso/testing/frontend` has the type of what it really returns (never `null`, `undefined` or `false`), so the generated page
   test passes `npm run typecheck`.
+- Documentation: the shortest path ends with `pso dev --install`, which installs the dependencies. It said `pso create orchestrator --install`,
+  which installs nothing, so `pso dev` stopped with `dependencies are not installed`.
+- The npm packages in `vendor/pso` are compared with the release of the CLI, no longer with the version of the Java libraries, so a
+  release that does not change the Java libraries still refreshes them.
 
 ### Not available in the NestJS orchestrator yet
 - Channels, file uploads and downloads, and Dispatch. The commands refuse and change nothing; an application that uses them does not start.

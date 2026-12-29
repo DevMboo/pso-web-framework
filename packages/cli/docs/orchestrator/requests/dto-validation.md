@@ -10,7 +10,12 @@ related: [orchestrator/requests/dtos, orchestrator/controllers, reference/error-
 
 `@Body(CreateOrderDto)` makes the orchestrator check the request body against a class you declared, field by field, **before your action is called**. If anything is wrong, the client gets a `400` `application/problem+json` response that lists every wrong field, and your code never runs.
 
-```typescript
+```typescript tech="nestjs"
+@Post("/")
+create(@Body() body: CreateOrderDto) { /* body is valid here */ }
+```
+
+```typescript tech="pso"
 @Post("/")
 create(@Body(CreateOrderDto) body: CreateOrderDto) { /* body is valid here */ }
 ```
@@ -73,7 +78,21 @@ export class CreateOrderDto {
 
 The generated controller (the action body is yours to write; here it returns what it received):
 
-```typescript title="src/modules/orders/controllers/orders.controller.ts"
+```typescript tech="nestjs" title="src/modules/orders/controllers/orders.controller.ts"
+import { Body, Controller, Post } from "@nestjs/common";
+import { CreateOrderDto } from "../dto/request/create-order.dto";
+
+@Controller("/orders")
+export class OrdersController {
+
+  @Post("/")
+  async create(@Body() body: CreateOrderDto) {
+    return { accepted: true, customer: body.customer, quantity: body.quantity };
+  }
+}
+```
+
+```typescript tech="pso" title="src/modules/orders/controllers/orders.controller.ts"
 import { Controller, RestController, Post, Body } from "@pso/http";
 import { CreateOrderDto } from "../dto/request/create-order.dto";
 
@@ -211,7 +230,21 @@ Errors carry the path: `address.city`, `tags[2]`. For DTOs that refer to each ot
 
 A field rule is **structural** and pure: it needs nothing but the value. A rule such as "this SKU exists" needs a service. Keep it separate:
 
-```typescript title="src/modules/orders/services/sku-rules.service.ts"
+```typescript tech="nestjs" title="src/modules/orders/services/sku-rules.service.ts"
+import { Injectable } from "@nestjs/common";
+import type { FieldValidator } from "@pso/http";
+import { SkuCatalog } from "./sku-catalog.service";
+
+@Injectable()
+export class SkuRules implements FieldValidator {
+  constructor(private readonly catalog: SkuCatalog) {}
+  async validate(value: unknown): Promise<string | undefined> {
+    return (await this.catalog.exists(String(value))) ? undefined : "is not a known SKU";
+  }
+}
+```
+
+```typescript tech="pso" title="src/modules/orders/services/sku-rules.service.ts"
 import { Injectable, type FieldValidator } from "@pso/http";
 import { SkuCatalog } from "./sku-catalog.service";
 
@@ -251,7 +284,20 @@ Properties of this design:
 
 `@Param` and `@Query` accept an optional description. Conversion is explicit and strict (`"12abc"` is an error, never 12; `"012"` is rejected):
 
-```typescript
+```typescript tech="nestjs"
+import { check } from "@pso/nestjs";
+
+@Get("/")
+list(
+  @Query("page", check({ type: "integer", min: 1, default: 1 })) page: number,
+  @Query("sort", check({ oneOf: ["asc", "desc"], default: "asc" })) sort: string,
+) { /* page is a number, sort is "asc" or "desc" */ }
+
+@Get("/:id")
+get(@Param("id", check({ type: "integer", min: 1 })) id: number) { /* ... */ }
+```
+
+```typescript tech="pso"
 @Get("/")
 list(
   @Query("page", { type: "integer", min: 1, default: 1 }) page: number,

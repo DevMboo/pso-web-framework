@@ -10,15 +10,21 @@ related: [getting-started/first-workspace, getting-started/first-endpoint, getti
 
 Four commands, nothing to configure: no keys, no certificates, no identity provider and no Docker.
 
-```bash
+```bash tech="nestjs"
 pso create workspace shop
 cd shop
-pso create orchestrator gateway --runtime pso --install
-pso dev
+pso create orchestrator gateway
+pso dev --install
 ```
 
-> [!NOTE]
-> `--runtime pso` chooses the original PSO orchestrator, which this page shows. Without it, the command creates a [NestJS orchestrator](/orchestrator/nestjs/overview) with the same modules, routes, commands and rules.
+```bash tech="pso"
+pso create workspace shop
+cd shop
+pso create orchestrator gateway --runtime pso
+pso dev --install
+```
+
+The orchestrator runs on **NestJS** by default, or on the original **PSO** runtime. Pick one with the selector at the top of the page ([which one?](/orchestrator/architecture#which-orchestrator)).
 
 The orchestrator's `products` routes are protected from the start, and they stay protected. `pso dev` creates a development signing key in `.infra/identity/dev/` (never committed) and gives its public keys to every service it starts. In a second terminal, `TOKEN=$(pso dev:token)` signs a token with every scope the routes require; see [Running the environment](/getting-started/running#4-make-a-first-authenticated-request).
 
@@ -35,7 +41,24 @@ database or token problem.
 The workspace gets the reference **Product CRUD** (a Spring service with PostgreSQL and the orchestrator module that calls it) and one
 public route of your own, `GET /reports/summary`.
 
-```pso-example
+```pso-example tech="nestjs"
+pso create workspace shop
+cd shop
+pso create service catalog
+pso create orchestrator gateway
+pso make:module reports --service gateway
+pso make:controller reports --service gateway
+pso make:route reports summary --method GET --path /summary --public --service gateway
+pso validate
+pso routes:list
+pso security:policy
+pso security:keys --generate
+pso config:validate
+pso docker:init
+pso deploy:plan --target compose
+```
+
+```pso-example tech="pso"
 pso create workspace shop
 cd shop
 pso create service catalog

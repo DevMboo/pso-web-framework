@@ -389,7 +389,7 @@ test("every ```pso-example block in the documentation really works", { timeout: 
   walk(DOCS_ROOT);
   let blocks = 0;
   for (const file of files) {
-    for (const m of readFileSync(file, "utf8").replaceAll("\r\n", "\n").matchAll(/```pso-example\n([\s\S]*?)```/g)) {
+    for (const m of readFileSync(file, "utf8").replaceAll("\r\n", "\n").matchAll(/```pso-example[^\n]*\n([\s\S]*?)```/g)) {
       blocks++;
       const base = tmp("pso-ex-"); dirs.push(base);
       let cwd = base;

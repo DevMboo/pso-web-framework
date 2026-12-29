@@ -5,7 +5,7 @@ import { cpSync, existsSync, lstatSync, readFileSync, readdirSync, realpathSync,
 import { join } from "node:path";
 import { frameworkSpecs } from "../src/specs.ts";
 import { isMachineBound, machineBoundDeps, vendorFramework, inspectNodeVendor } from "../src/vendor.ts";
-import { PSO_JAVA_VERSION } from "../src/specs.ts";
+import { PSO_RELEASE } from "../src/specs.ts";
 import { pso, tmp, startNode, unusedPort } from "./helpers.ts";
 
 /**
@@ -82,10 +82,15 @@ test("docker:init --vendor: the project carries its framework packages, nothing 
   // the manifest names the framework release and the SHA-256 of every tarball (0.2.0 release candidates share the npm version 0.2.0)
   const manifest = json(join(gw, "vendor", "pso", "pso-vendor.json")) as unknown as { kind: string; version: string; files: Record<string, string> };
   assert.equal(manifest.kind, "npm");
-  assert.equal(manifest.version, PSO_JAVA_VERSION);
+  assert.equal(manifest.version, PSO_RELEASE);
   assert.deepEqual(Object.keys(manifest.files).sort(), [`pso-core-${version}.tgz`, `pso-http-${version}.tgz`, `pso-security-${version}.tgz`, `pso-testing-${version}.tgz`]);
   assert.match(json(join(gw, "package.json")).devDependencies?.["@pso/testing"] ?? "", /^file:vendor\/pso\/pso-testing-/, "@pso/testing is vendored and stays a development dependency");
   assert.equal(inspectNodeVendor(gw).state, "current");
+  // the packages of an earlier release are outdated, also when that release has the same Java libraries
+  const mf = join(gw, "vendor", "pso", "pso-vendor.json"), mfText = readFileSync(mf, "utf8");
+  writeFileSync(mf, mfText.replace(`"version": "${PSO_RELEASE}"`, `"version": "0.3.1"`));
+  assert.equal(inspectNodeVendor(gw).state, "outdated");
+  writeFileSync(mf, mfText);
   assert.deepEqual(machineBoundDeps(gw), []);
   assert.ok(!/[A-Za-z]:[\\/]|\/home\/|\/Users\//.test(readFileSync(join(gw, "package.json"), "utf8")), "no absolute path is left in package.json");
   assert.match(readFileSync(join(gw, "Dockerfile"), "utf8"), /COPY package\*\.json \.\/\nCOPY vendor \.\/vendor\nRUN npm install/, "the image build copies the vendored packages before installing");

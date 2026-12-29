@@ -40,7 +40,7 @@ A guard returns `true` (allow), `false` or `{ allow: false, status: 401 }` (unau
 
 ## Using a guard
 
-In `ROUTES.pso.ts`: `security: { guard: "jwt", scopes: ["users:read"], roles: ["admin"] }`, or `guards: ["a", "b"]` (all must pass). With decorators: `@UseGuards("jwt")`, `@RequireScopes("users:read")`, `@RequireRoles("admin")`, `@Public()` and, for the identity, `@CurrentPrincipal()` ([Authorization](/security/authorization)). Requirements add up across module, controller, action and route; a declaration can never weaken what a decorator demands (`PSO_ROUTE_007`), and an unknown guard name is `PSO_ROUTE_008`. A route with no policy inherits the default `jwt` guard.
+In `ROUTES.pso.ts`: `security: { guard: "jwt", scopes: ["users:read"], roles: ["admin"] }`, or `guards: ["a", "b"]` (all must pass). In the PSO orchestrator, also with decorators: `@UseGuards("jwt")`, `@RequireScopes("users:read")`, `@RequireRoles("admin")`, `@Public()` and, for the identity, `@CurrentPrincipal()` ([Authorization](/security/authorization)). Requirements add up across module, controller, action and route; a declaration can never weaken what a decorator demands (`PSO_ROUTE_007`), and an unknown guard name is `PSO_ROUTE_008`. A route with no policy inherits the default `jwt` guard.
 
 ```bash
 pso make:guard authenticated            # src/.app/guards/authenticated.guard.ts

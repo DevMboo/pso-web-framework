@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { CliError } from "./fsx.ts";
-import { PSO_JAVA_VERSION } from "./specs.ts";
+import { PSO_RELEASE } from "./specs.ts";
 import { TEMPLATES_DIR } from "./templates.ts";
 
 /**
@@ -111,13 +111,13 @@ export interface VendorResult { service: string; packages: Array<{ name: string;
 export function inspectNodeVendor(serviceDir: string): VendorInspection {
   const dir = join(serviceDir, ...VENDOR_DIR.split("/"));
   const tarballs = existsSync(dir) ? readdirSync(dir).filter((f) => /^pso-.*\.tgz$/.test(f)).sort() : [];
-  if (!tarballs.length) return { state: "absent", wanted: PSO_JAVA_VERSION, vendored: [], reasons: [] };
+  if (!tarballs.length) return { state: "absent", wanted: PSO_RELEASE, vendored: [], reasons: [] };
   const m = readManifest(dir, "npm");
-  if (!m) return { state: "unverified", wanted: PSO_JAVA_VERSION, vendored: [], reasons: [`${VENDOR_DIR} has no ${VENDOR_MANIFEST} (written by an earlier PSO): its release and integrity cannot be checked`] };
+  if (!m) return { state: "unverified", wanted: PSO_RELEASE, vendored: [], reasons: [`${VENDOR_DIR} has no ${VENDOR_MANIFEST} (written by an earlier PSO): its release and integrity cannot be checked`] };
   const problems = verifyAgainst(dir, m, tarballs);
-  if (problems.length) return { state: "corrupt", wanted: PSO_JAVA_VERSION, vendored: [m.version], reasons: problems };
-  if (m.version !== PSO_JAVA_VERSION) return { state: "outdated", wanted: PSO_JAVA_VERSION, vendored: [m.version], reasons: [`${VENDOR_DIR} holds the framework packages of ${m.version}; this CLI is ${PSO_JAVA_VERSION}`] };
-  return { state: "current", wanted: PSO_JAVA_VERSION, vendored: [m.version], reasons: [] };
+  if (problems.length) return { state: "corrupt", wanted: PSO_RELEASE, vendored: [m.version], reasons: problems };
+  if (m.version !== PSO_RELEASE) return { state: "outdated", wanted: PSO_RELEASE, vendored: [m.version], reasons: [`${VENDOR_DIR} holds the framework packages of ${m.version}; this CLI is ${PSO_RELEASE}`] };
+  return { state: "current", wanted: PSO_RELEASE, vendored: [m.version], reasons: [] };
 }
 
 /**
@@ -172,7 +172,7 @@ export function vendorFramework(serviceDir: string, o: { dryRun?: boolean } = {}
       if (!existsSync(f)) throw new CliError(`Vendoring ${p.name} did not produce ${p.file}`, "Check that npm is installed and the framework packages are built");
       files[p.file.slice(VENDOR_DIR.length + 1)] = sha256File(f);
     }
-    const manifest: VendorManifest = { schema: 1, kind: "npm", version: PSO_JAVA_VERSION, files };
+    const manifest: VendorManifest = { schema: 1, kind: "npm", version: PSO_RELEASE, files };
     const same = previous.state === "current" && JSON.stringify(readManifest(out, "npm")?.files) === JSON.stringify(files);
     if (same && !changed.length) { rmSync(staged, { recursive: true, force: true }); return { ...result, refreshed: false }; }
     // anything a developer added to vendor/pso that is not a framework tarball is carried over unchanged

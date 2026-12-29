@@ -4,7 +4,7 @@ description: What pso create orchestrator writes by default, which part is NestJ
 order: 1
 status: partial
 keywords: [nestjs, nest, orchestrator, create orchestrator, runtime nestjs, runtime pso, framework]
-related: [orchestrator/nestjs/controllers, orchestrator/nestjs/generators-and-crud, orchestrator/nestjs/test-and-run, orchestrator/architecture, orchestrator/routes]
+related: [orchestrator/pso/overview, orchestrator/nestjs/controllers, orchestrator/nestjs/generators-and-crud, orchestrator/nestjs/test-and-run, orchestrator/architecture, orchestrator/routes]
 prerequisites: [A PSO workspace (pso create workspace), Node.js 24 or newer]
 ---
 > [!STATUS]
@@ -19,9 +19,9 @@ The orchestrator is the public entry point of a workspace. `pso create orchestra
 ```bash
 pso create workspace shop
 cd shop
-pso create orchestrator gateway --install
+pso create orchestrator gateway
 pso create service catalog
-pso dev
+pso dev --install
 ```
 
 `pso.workspace.json` records it as `"runtime": "node"`, `"role": "orchestrator"`, `"framework": "nestjs"`. An orchestrator without `framework` is the original one.
@@ -73,7 +73,7 @@ An orchestrator owns no data: it has no database, entity, repository or migratio
 | Channels, Dispatch or file transfer **in the orchestrator** | `--runtime pso` |
 | the 0.1 project layout | `--runtime pso --structure legacy` |
 
-A workspace may have both kinds ([several orchestrators](/orchestrator/architecture)). The rest of this section, *Orchestrator*, shows code of the original PSO orchestrator. Modules, routes, DTOs, guards, middleware, interceptors and filters are the same in both; [controllers](/orchestrator/nestjs/controllers) are written differently.
+A workspace may have both kinds ([several orchestrators](/orchestrator/architecture#several-orchestrators-in-one-workspace)). The [comparison](/orchestrator/architecture#which-orchestrator) lists every difference. The rest of this section, *Orchestrator*, shows both: choose NestJS or PSO in the selector at the top of the page. Modules, routes, DTOs, guards, middleware, interceptors and filters are the same in both; [controllers](/orchestrator/nestjs/controllers) are written differently.
 
 ## Common mistakes
 

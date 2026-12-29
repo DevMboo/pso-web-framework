@@ -9,7 +9,11 @@ related: [concepts/dependency-injection, orchestrator/dependency-injection, orch
 
 A **provider** is a class the orchestrator creates for you, once, and hands to whoever asks for it in a constructor. "Service" is the usual name for a provider that holds logic. Anything you list in `providers` of `MODULE.pso.ts` is a provider; nothing is discovered by scanning.
 
-:::include file="examples/users/services/users.service.ts" title="src/modules/users/services/users.service.ts"
+:::include file="examples/users-nestjs/services/users.service.ts" tech="nestjs" title="src/modules/users/services/users.service.ts"
+
+:::include file="examples/users/services/users.service.ts" tech="pso" title="src/modules/users/services/users.service.ts"
+
+`@Injectable()` comes from `@nestjs/common` in NestJS and from `@pso/http` in PSO. That import is the only difference between the providers of the two.
 
 ## Why it exists
 
@@ -58,7 +62,17 @@ The new file is an empty class. Add `@Injectable()` once it has constructor depe
 
 ## 2. Inject it into a controller
 
-```typescript title="src/modules/orders/controllers/orders.controller.ts"
+```typescript tech="nestjs" title="src/modules/orders/controllers/orders.controller.ts"
+@Controller("/orders")
+export class OrdersController {
+  constructor(private readonly orders: OrdersService) {}
+
+  @Get("/")
+  async list() { return this.orders.list(); }
+}
+```
+
+```typescript tech="pso" title="src/modules/orders/controllers/orders.controller.ts"
 @Controller()
 @RestController("/orders")
 export class OrdersController {
@@ -101,11 +115,11 @@ Export from the module that owns the provider, import that module from the one t
 export default defineModule({ name: "billing", controllers: [], providers: [], routes: billingRoutes, imports: [ordersModule], exports: [] });
 ```
 
-`BillingController` may now ask for `PricingService` in its constructor. A dependency that is not local, not exported by an imported module and not built in (`Upstream`) stops validation with `PSO_MODULE_006`.
+`BillingController` may now ask for `PricingService` in its constructor. A dependency that is not local, not exported by an imported module and not built in (`UpstreamClient`, `Upstream`) stops validation with `PSO_MODULE_006`.
 
-## 5. The built-in `Upstream`
+## 5. The built-in client of the services
 
-Calling another service is the one dependency you never declare: add `private readonly upstream: Upstream` to a constructor and use `forward(...)`. Unknown services and failures turn into `502`, `503` or `504` problems ([upstream clients](/orchestrator/connections/upstream-clients)).
+Calling another service is the one dependency you never declare: add `private readonly services: UpstreamClient` to a constructor. The PSO orchestrator also has `Upstream`, whose `forward(...)` passes the request on. Unknown services and failures turn into `502`, `503` or `504` problems ([upstream clients](/orchestrator/connections/upstream-clients)).
 
 ## What happens when it starts
 
@@ -175,7 +189,23 @@ export default defineModule({
 
 ### Lifecycle hooks
 
-```ts title="src/modules/users/hooks/audit.hook.ts"
+```ts tech="nestjs" title="src/modules/users/hooks/audit.hook.ts"
+import { Injectable } from "@nestjs/common";
+import { log, type OnReady, type OnShutdown } from "@pso/http";
+
+@Injectable()
+export class AuditHook implements OnReady, OnShutdown {
+  async onReady(): Promise<void> {
+    log("info", "hook ready", { component: "audit" });
+  }
+
+  async onShutdown(): Promise<void> {
+    log("info", "hook stopped", { component: "audit" });
+  }
+}
+```
+
+```ts tech="pso" title="src/modules/users/hooks/audit.hook.ts"
 import { Injectable, log, type OnReady, type OnShutdown } from "@pso/http";
 
 @Injectable()
@@ -195,7 +225,7 @@ export class AuditHook implements OnReady, OnShutdown {
 | `onReady` | once, after every start-up step succeeded and the listener is bound, just before the application reports ready. Hooks run one at a time, in module order and, inside a module, in the order of `providers` | start-up stops (`PSO_HOOK_FAILED`): everything acquired is released, the hooks that had started get `onShutdown`, and the process never reports ready |
 | `onShutdown` | once during shutdown, after the running requests finished (or the grace period ended) and before the framework releases its own resources; reverse order of `onReady` | logged, and the shutdown continues |
 
-A hook's constructor dependencies are injected like any provider's (other providers of the module, `Upstream`, `UpstreamClient`, `Dispatch`). Hooks are for start and stop work (warming a cache, announcing the instance, flushing a buffer): per-request behaviour belongs in a guard, a middleware or a filter. To verify: start the orchestrator and look for `hook ready` and `lifecycle hooks ran` before `orchestrator listening` in the log.
+A hook's constructor dependencies are injected like any provider's (other providers of the module, `UpstreamClient`, and `Upstream` and `Dispatch` in the PSO orchestrator). Hooks are for start and stop work (warming a cache, announcing the instance, flushing a buffer): per-request behaviour belongs in a guard, a middleware or a filter. To verify: start the orchestrator and look for `hook ready` and `lifecycle hooks ran` before `orchestrator listening` in the log.
 
 ### Configuration files
 

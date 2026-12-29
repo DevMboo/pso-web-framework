@@ -42,6 +42,12 @@ export function bundledMavenRepository(): string | undefined {
 export const PSO_JAVA_VERSION = "0.3.2";
 
 /**
+ * The label of this PSO release (with "-rc.N" for a candidate, which package.json does not carry). The npm packages vendored into a
+ * project follow it. It is not PSO_JAVA_VERSION: the Java libraries keep their number in a release that does not change them.
+ */
+export const PSO_RELEASE = "0.3.2";
+
+/**
  * The version of the PSO Java artifacts that generated services depend on: the checkout's (parent pom) when the CLI runs from a
  * framework checkout, where the sources are built together (`pso java:install`); otherwise the release this CLI is bound to.
  */

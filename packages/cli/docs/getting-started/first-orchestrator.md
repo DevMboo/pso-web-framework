@@ -8,21 +8,68 @@ related: [orchestrator/architecture, orchestrator/bootstrap, operations/observab
 ---
 ## 1. Command
 
-```pso-example
+```pso-example tech="nestjs"
+pso create workspace demo
+cd demo
+pso create orchestrator gateway
+pso validate
+```
+
+```pso-example tech="pso"
 pso create workspace demo
 cd demo
 pso create orchestrator gateway --runtime pso
 pso validate
 ```
 
-> [!NOTE]
-> `--runtime pso` chooses the original PSO orchestrator, which this page shows. Without it, the command creates a [NestJS orchestrator](/orchestrator/nestjs/overview) with the same modules, routes, commands and rules.
+The orchestrator runs on **NestJS** by default, or on the original **PSO** runtime. Pick one with the selector at the top of the page ([which one?](/orchestrator/architecture#which-orchestrator)).
 
 ## 2. What was created
 
 Real output (verified), in a workspace that has no service yet:
 
-```text evidence="verified"
+```text evidence="verified" tech="nestjs"
+$ pso create orchestrator gateway
+created    .gitignore
+created    .npmrc
+created    README.md
+created    docs/README.md
+created    docs/api/products.collection.json
+created    docs/reference-crud.md
+created    package.json
+created    src/.app/configs/.gitkeep
+created    src/.app/contracts/.gitkeep
+created    src/.app/decorators/.gitkeep
+created    src/.app/filters/.gitkeep
+created    src/.app/guards/jwt.guard.ts
+created    src/.app/interceptors/.gitkeep
+created    src/.app/middlewares/.gitkeep
+created    src/main.ts
+created    src/modules/.gitkeep
+created    src/modules/products/MODULE.pso.ts
+created    src/modules/products/contracts/product.contract.ts
+created    src/modules/products/controllers/product.controller.ts
+created    src/modules/products/dto/request/create-product.dto.ts
+created    src/modules/products/dto/request/update-product.dto.ts
+created    src/modules/products/dto/response/product-page.dto.ts
+created    src/modules/products/dto/response/product.dto.ts
+created    src/modules/products/mappers/product.mapper.ts
+created    src/modules/products/providers/product.provider.ts
+created    src/modules/products/routes/ROUTES.pso.ts
+created    src/modules/products/services/product.service.ts
+created    src/shared/.gitkeep
+created    tests/app.test.ts
+created    tests/products/product.api.test.ts
+created    tests/products/product.mapper.test.ts
+created    tests/products/product.provider.test.ts
+created    tests/security.test.ts
+created    tests/tsconfig.json
+created    tsconfig.json
+registered "gateway" in pso.workspace.json (port 3000)
+reference CRUD: module "products" bound to service "products" (no service serves /products yet: the first one created with the reference CRUD is bound automatically, or run pso crud:bind products --to <service>)
+```
+
+```text evidence="verified" tech="pso"
 $ pso create orchestrator gateway --runtime pso
 created    .gitignore
 created    README.md
@@ -61,7 +108,7 @@ reference CRUD: module "products" bound to service "products" (no service serves
 
 | Path | Purpose |
 |---|---|
-| `package.json` | scripts `build`, `dev` (build, then start with `.env` loaded if present), `start`, `typecheck`, `test`; dependencies `@pso/core`, `@pso/http`, `@pso/security` and `reflect-metadata`; `engines.node >=24` |
+| `package.json` | scripts `build`, `dev` (build, then start with `.env` loaded if present), `start`, `typecheck`, `test`; dependencies `@pso/core`, `@pso/http`, `@pso/security` and `reflect-metadata`, plus `@pso/nestjs` and the pinned `@nestjs/*` packages in a NestJS one; `engines.node >=24` |
 | `tsconfig.json` | decorators and metadata on, output to `dist`; includes `"src/.app/**/*"` because TypeScript skips dot-directories otherwise |
 | `src/main.ts` | the whole entry point |
 | `src/.app/guards/jwt.guard.ts` | `JwtGuard.create()`; the logic lives in `@pso/security` |
@@ -89,7 +136,15 @@ The first service created with the reference CRUD binds it (`pso create service 
 
 ## 3. The entry point
 
-```typescript title="orchestrators/gateway/src/main.ts"
+```typescript tech="nestjs" title="orchestrators/gateway/src/main.ts"
+import { startOrchestrator } from "@pso/nestjs";
+
+// An endpoint exists only if a module's ROUTES.pso.ts declares it, the module is valid (MODULE.pso.ts) and the controller action matches.
+// startOrchestrator checks that, builds the NestJS application, listens, and stops cleanly on SIGINT / SIGTERM.
+void startOrchestrator({ appDir: __dirname, port: 3000 });
+```
+
+```typescript tech="pso" title="orchestrators/gateway/src/main.ts"
 import "reflect-metadata";
 import { resolve } from "node:path";
 import { bootstrap, log, shutdownOnSignals, StartupError } from "@pso/http";
@@ -104,9 +159,9 @@ bootstrap({ appDir: __dirname, workspaceFile: process.env["PSO_WORKSPACE"] ?? re
   });
 ```
 
-Line by line: `bootstrap()` does everything; the `.then` installs the shutdown handlers (on `SIGINT` or `SIGTERM`: stop accepting connections, let running requests finish within the grace period, release background work, exit 0; if that has not finished after the grace period plus the cleanup time, the process is ended with exit code 1: see [Runtime lifecycle](/concepts/runtime-lifecycle)); the `.catch` turns a start-up failure into one log line and a non-zero exit, so a process manager sees it.
+`startOrchestrator()` (NestJS) and `bootstrap()` (PSO) do the same work. In the PSO file, line by line: `bootstrap()` does everything; the `.then` installs the shutdown handlers (on `SIGINT` or `SIGTERM`: stop accepting connections, let running requests finish within the grace period, release background work, exit 0; if that has not finished after the grace period plus the cleanup time, the process is ended with exit code 1: see [Runtime lifecycle](/concepts/runtime-lifecycle)); the `.catch` turns a start-up failure into one log line and a non-zero exit, so a process manager sees it.
 
-## 4. What `bootstrap()` does
+## 4. What happens at start-up
 
 1. Reads the logging, limits and security configuration; an invalid value stops the start.
 2. Detects the structure of the build (`dist/.app` and `dist/modules`; a build that mixes it with the 0.1 `dist/routes` is refused), discovers the modules and validates them with the same rules as `pso validate`.
@@ -158,12 +213,13 @@ HTTP 200 application/json; charset=utf-8
 
 | You want | Do |
 |---|---|
-| no example module | `pso create orchestrator gateway --runtime pso --template empty` |
+| no example module | add `--template empty` |
+| the original PSO orchestrator | add `--runtime pso` |
 | the module bound to a specific service | `--crud-service <service>`, or later `pso crud:bind products --to <service>` |
 | another port | `PORT=4000 npm run dev` (and update `pso.workspace.json` so other tools agree) |
 | more detail while developing | `PSO_LOG_LEVEL=debug npm run dev` |
 | plain text without colour | `NO_COLOR=1 npm run dev` |
-| the 0.1 layout (`src/routes/`) | `--structure legacy --template empty` |
+| the 0.1 layout (`src/routes/`), PSO orchestrator only | `--structure legacy --template empty` |
 
 ## 8. Common mistakes
 

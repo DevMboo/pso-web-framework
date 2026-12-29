@@ -13,8 +13,9 @@ synchronous HTTP instead ([HTTP or Dispatch?](/concepts/choices/http-or-dispatch
 In this tutorial you build one small flow. `POST /orders` on an orchestrator **publishes** `orders.placed`. A **consumer** in the
 same orchestrator handles it and publishes `orders.confirmed`. Then you make the handler fail on purpose, to see retries and the
 dead-letter channel. Last, a service in **your backend** consumes the same event in its own consumer group. Pick the backend with
-the selector at the top of the page. Steps 1 to 7 are the same for every backend, because the orchestrator is always the same
-TypeScript project.
+the selector at the top of the page. Steps 1 to 7 are the same for every backend. They use the
+[PSO orchestrator](/orchestrator/pso/overview) (`--runtime pso`), because the NestJS one has no Dispatch yet; a service publishes and
+consumes events in either workspace.
 
 ```architecture title="What you will build"
 client (client) # curl with a development token

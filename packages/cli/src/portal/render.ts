@@ -49,15 +49,17 @@ export function splitHighlighted(html: string): string[] {
 interface Info { lang: string; title?: string; highlight: Set<number>; tab?: string; group?: string; evidence?: string; tech?: string; icon?: string; unavailable?: boolean }
 
 /**
- * The technologies a reader can choose in PSO Docs (the global selector). Spring Boot and React are the defaults. The TypeScript
- * orchestrator is the same in every workspace, so it is never a choice.
+ * The technologies a reader can choose in PSO Docs (the global selector). NestJS (what `pso create orchestrator` writes without an
+ * option), Spring Boot and React are the defaults.
  */
 export const TECHS = {
+  orchestrator: [["nestjs", "NestJS", "TypeScript"], ["pso", "PSO", "TypeScript"]],
   backend: [["spring", "Spring Boot", "Java"], ["dotnet", "ASP.NET Core", "C#"], ["laravel", "Laravel", "PHP"], ["fastapi", "FastAPI", "Python"], ["django", "Django", "Python"]],
   frontend: [["react", "React", "TypeScript"], ["angular", "Angular", "TypeScript"], ["vue", "Vue", "TypeScript"]],
 } as const satisfies Record<string, ReadonlyArray<readonly [string, string, string]>>;
 export type TechAxis = keyof typeof TECHS;
-export const TECH_DEFAULT: Record<TechAxis, string> = { backend: "spring", frontend: "react" };
+export const TECH_LABEL: Record<TechAxis, string> = { orchestrator: "Orchestrator", backend: "Backend", frontend: "Frontend" };
+export const TECH_DEFAULT: Record<TechAxis, string> = { orchestrator: "nestjs", backend: "spring", frontend: "react" };
 export function techAxis(id: string): TechAxis | undefined { return (Object.keys(TECHS) as TechAxis[]).find((a) => TECHS[a].some(([t]) => t === id)); }
 const techName = (id: string): string => { for (const a of Object.values(TECHS)) for (const [t, n, l] of a) if (t === id) return `${n} (${l})`; return id; };
 function parseInfo(info: string): Info {
@@ -340,7 +342,8 @@ export interface RenderContext {
 export interface Rendered { assets: string[]; html: string; headings: Array<{ depth: number; id: string; text: string }>; links: Array<{ target: string; anchor?: string }>; text: string }
 
 /**
- * A run of consecutive fences marked tech="<id>" is one example with a variant per technology of one axis (backend or frontend).
+ * A run of consecutive fences marked tech="<id>" is one example with a variant per technology of one axis (orchestrator, backend or frontend).
+ * A `:::include file="..." tech="<id>"` line is a variant too.
  * Every technology of the axis must be present: as code, or as a fence marked `unavailable` whose text says why the example does not
  * apply. The HTML carries every variant with its label (readable without JavaScript, by search and by AI exports); the page script then
  * shows the reader's chosen technology and keeps the others one tab away.
@@ -348,7 +351,7 @@ export interface Rendered { assets: string[]; html: string; headings: Array<{ de
 function techVariants(first: Tokens.Code, at: number, tokens: TokensList, ctx: RenderContext, n: number, advance: (j: number) => void): string {
   const firstTech = parseInfo(first.lang!).tech!;
   const axis = techAxis(firstTech);
-  if (!axis) throw new Error(`${ctx.pageId}: unknown technology "${firstTech}" (backend: ${TECHS.backend.map((x) => x[0]).join(", ")}; frontend: ${TECHS.frontend.map((x) => x[0]).join(", ")})`);
+  if (!axis) throw new Error(`${ctx.pageId}: unknown technology "${firstTech}" (${(Object.keys(TECHS) as TechAxis[]).map((a) => `${a}: ${TECHS[a].map((x) => x[0]).join(", ")}`).join("; ")})`);
   const items: Tokens.Code[] = [first];
   let i = at;
   for (;;) {
@@ -364,7 +367,7 @@ function techVariants(first: Tokens.Code, at: number, tokens: TokensList, ctx: R
   const missing = TECHS[axis].filter(([t]) => !byTech.has(t)).map(([t]) => t);
   if (missing.length) throw new Error(`${ctx.pageId}: a ${axis} example must cover every ${axis} technology; missing ${missing.join(", ")} (add the variant, or a fence marked "unavailable" that says why it does not apply)`);
   const uid = `tech-${slugify(ctx.pageId)}-${n}`;
-  const label = axis === "backend" ? "Backend" : "Frontend";
+  const label = TECH_LABEL[axis];
   const tabs = TECHS[axis].map(([t, name], k) => `<button role="tab" type="button" id="${uid}-t${k}" aria-controls="${uid}-p${k}" data-tech="${t}" aria-selected="${t === TECH_DEFAULT[axis]}" tabindex="${t === TECH_DEFAULT[axis] ? 0 : -1}">${techIcon(t)}<span>${esc(name)}</span></button>`).join("");
   const panels = TECHS[axis].map(([t], k) => {
     const c = byTech.get(t)!, info = parseInfo(c.lang!);
@@ -425,7 +428,12 @@ export function renderMarkdown(source: string, ctx: RenderContext): Rendered {
     },
   });
 
-  const tokens = m.lexer(md) as TokensList;
+  // a file of docs/examples that is one variant of an example: the same as a fence with its text
+  const withIncludes = md.replace(/^:::include (?=.*\btech=")(.*)$/gm, (_, info: string) => {
+    const f = /\bfile="([^"]+)"/.exec(info)![1]!;
+    return `\`\`\`${f.split(".").pop()} ${info.replace(/\bfile="[^"]+"\s*/, "")}\n${ctx.include(f).trimEnd()}\n\`\`\``;
+  });
+  const tokens = m.lexer(withIncludes) as TokensList;
   const out: unknown[] = [];
   const pso = (html: string, raw: string) => ({ type: "pso", raw, html });
   for (let i = 0; i < tokens.length; i++) {

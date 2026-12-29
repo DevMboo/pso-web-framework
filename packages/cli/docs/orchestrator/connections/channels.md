@@ -6,6 +6,9 @@ status: implemented
 keywords: [channels, websocket, realtime, "@Channel", OnSubscribe, OnEvent, ChannelParam, Payload, presence, ChannelPublish, PsoChannelPublisher, createPsoChannels, usePsoChannel, make:channel, channels:enable, PSO_CHANNELS_BUS]
 related: [orchestrator/requests/dto-validation, orchestrator/module, security/authorization, dispatch/overview, dispatch/operate/outbox, backends/spring/dispatch, reference/environment-variables]
 ---
+> [!NOTE]
+> Channels runs in the [PSO orchestrator](/orchestrator/pso/overview) (`pso create orchestrator <name> --runtime pso`). The NestJS orchestrator does not have it yet: its commands refuse.
+
 ## What it is
 
 PSO Channels delivers real-time events to browsers over WebSocket, on the **same HTTP server** as your routes. Three responsibilities stay separate:

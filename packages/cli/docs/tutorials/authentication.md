@@ -21,39 +21,41 @@ requests as two development users with different scopes. Choose your backend wit
 pso create workspace shop
 cd shop
 pso create service catalog
-pso create orchestrator gateway --runtime pso
-pso infra:init --identity keycloak --runtime docker --users "ana,bob:products:read"
 ```
 
 ```bash tech="dotnet"
 pso create workspace shop
 cd shop
 pso create service catalog --runtime dotnet
-pso create orchestrator gateway --runtime pso
-pso infra:init --identity keycloak --runtime docker --users "ana,bob:products:read"
 ```
 
 ```bash tech="laravel"
 pso create workspace shop
 cd shop
 pso create service catalog --runtime laravel
-pso create orchestrator gateway --runtime pso
-pso infra:init --identity keycloak --runtime docker --users "ana,bob:products:read"
 ```
 
 ```bash tech="fastapi"
 pso create workspace shop
 cd shop
 pso create service catalog --runtime fastapi
-pso create orchestrator gateway --runtime pso
-pso infra:init --identity keycloak --runtime docker --users "ana,bob:products:read"
 ```
 
 ```bash tech="django"
 pso create workspace shop
 cd shop
 pso create service catalog --runtime django
+```
+
+```bash tech="nestjs"
+pso create orchestrator gateway
+```
+
+```bash tech="pso"
 pso create orchestrator gateway --runtime pso
+```
+
+```bash
 pso infra:init --identity keycloak --runtime docker --users "ana,bob:products:read"
 ```
 

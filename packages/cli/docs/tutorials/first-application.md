@@ -1,6 +1,6 @@
 ---
 title: Build your first application
-description: Create a workspace with the TypeScript orchestrator and a microservice in your backend (Spring Boot, ASP.NET Core, Laravel, FastAPI or Django), both with the reference Product CRUD; read the code of each layer, start everything with PostgreSQL and Keycloak, and call the API with real tokens.
+description: Create a workspace with an orchestrator (NestJS or PSO) and a microservice in your backend (Spring Boot, ASP.NET Core, Laravel, FastAPI or Django), both with the reference Product CRUD; read the code of each layer, start everything with PostgreSQL and Keycloak, and call the API with real tokens.
 order: 1
 keywords: [tutorial, first application, workspace, gateway, service, crud, products, spring boot, asp.net core, laravel, fastapi, django]
 related: [getting-started/requirements, getting-started/running, concepts/structure/overview, concepts/structure/reference-crud, orchestrator/routes, backends/runtimes]
@@ -9,8 +9,8 @@ related: [getting-started/requirements, getting-started/running, concepts/struct
 In this tutorial you build a small but complete application: a public API that creates, lists, updates and deletes products,
 protected by tokens, backed by PostgreSQL. It takes about fifteen minutes, most of it waiting for images to build the first time.
 
-Pick your backend with the selector at the top of the page. Every example that depends on it changes with it; the rest is the same
-for every backend, because the orchestrator in front of it is always the same TypeScript project.
+Pick your orchestrator (NestJS or PSO) and your backend with the selectors at the top of the page. Every example that depends on them
+changes with them; the rest is the same for every choice, because both orchestrators follow the same declarations.
 
 ```architecture title="What you will build"
 client (client) # curl, Studio or your frontend
@@ -52,34 +52,37 @@ Run these commands in a directory where a new `shop` folder may be created.
 pso create workspace shop
 cd shop
 pso create service catalog
-pso create orchestrator gateway --runtime pso
 ```
 
 ```bash tech="dotnet"
 pso create workspace shop
 cd shop
 pso create service catalog --runtime dotnet
-pso create orchestrator gateway --runtime pso
 ```
 
 ```bash tech="laravel"
 pso create workspace shop
 cd shop
 pso create service catalog --runtime laravel
-pso create orchestrator gateway --runtime pso
 ```
 
 ```bash tech="fastapi"
 pso create workspace shop
 cd shop
 pso create service catalog --runtime fastapi
-pso create orchestrator gateway --runtime pso
 ```
 
 ```bash tech="django"
 pso create workspace shop
 cd shop
 pso create service catalog --runtime django
+```
+
+```bash tech="nestjs"
+pso create orchestrator gateway
+```
+
+```bash tech="pso"
 pso create orchestrator gateway --runtime pso
 ```
 

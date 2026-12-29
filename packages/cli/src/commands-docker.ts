@@ -14,7 +14,7 @@ import { DEVOPS_COMMANDS } from "./commands-devops.ts";
 import { INFRA_HOOKS, engine, hasInfraContract } from "./commands-infra.ts";
 import { dockerignore, nodeDockerfile, springDockerfile } from "./docker-templates.ts";
 import { MAVEN_VENDOR_DIR, VENDOR_DIR, inspectMavenVendor, inspectNodeVendor, machineBoundDeps, psoVersionOfPom, vendorFramework, vendorMaven, type VendorInspection } from "./vendor.ts";
-import { PSO_JAVA_VERSION } from "./specs.ts";
+import { PSO_RELEASE } from "./specs.ts";
 
 /**
  * The PSO container engine (0.2.0): Docker Engine and Compose run the containers; PSO generates the topology from the declarations
@@ -80,7 +80,7 @@ function prepareBuildContexts(ctx: Ctx, root: string, t: Topology, only: string[
       if (bound.length && !vendored && !vendor) throw new CliError(`${s.name}: ${bound.map(([n]) => n).join(", ")} resolve to a path on this machine and cannot be installed inside the image build`, "Re-run with --vendor (the packages are copied into the service as tarballs) or install them from your registry");
       if (vendor && (vendored || bound.length)) {
         const v = vendorFramework(dir);
-        notes.push(v.refreshed === false ? `${s.decl.path}/${VENDOR_DIR}: framework packages ${PSO_JAVA_VERSION} are current (SHA-256 verified)` : insp.state === "absent" ? `vendored ${v.packages.length} framework package(s) ${PSO_JAVA_VERSION} into ${s.decl.path}/${VENDOR_DIR}` : `refreshed ${s.decl.path}/${VENDOR_DIR} (${insp.state}${insp.vendored.length ? `: ${insp.vendored.join(", ")}` : ""}) to the framework packages ${PSO_JAVA_VERSION}`);
+        notes.push(v.refreshed === false ? `${s.decl.path}/${VENDOR_DIR}: framework packages ${PSO_RELEASE} are current (SHA-256 verified)` : insp.state === "absent" ? `vendored ${v.packages.length} framework package(s) ${PSO_RELEASE} into ${s.decl.path}/${VENDOR_DIR}` : `refreshed ${s.decl.path}/${VENDOR_DIR} (${insp.state}${insp.vendored.length ? `: ${insp.vendored.join(", ")}` : ""}) to the framework packages ${PSO_RELEASE}`);
       } else if (vendor && !vendored) { /* nothing machine-bound: the packages come from a registry */ }
       else if (insp.state === "outdated" || insp.state === "corrupt") stale(VENDOR_DIR, insp);
       else if (insp.state === "unverified") notes.push(`warning: ${s.name}: ${insp.reasons.join("; ")}. Run with --vendor once to record it`);
