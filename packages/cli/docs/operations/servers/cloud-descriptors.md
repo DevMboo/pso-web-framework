@@ -11,7 +11,7 @@ related: [operations/containers/docker, operations/releases/distribution-and-ins
 >
 > **By design:** PSO never applies them to a cluster or cloud account; your platform tooling does.
 >
-> The Kubernetes files were applied to a real cluster (kind v0.33.0, Kubernetes 1.36.4) with two orchestrators of two replicas each, HTTPS to the service, a private identity provider and a shared Redis. The service was a stand-in.
+> The Kubernetes files were applied to a real cluster (kind v0.33.0, Kubernetes 1.36.4) with two orchestrators of two replicas each, HTTPS to the service, a private identity provider and a shared Redis. The service was a stand-in. They were applied again with a generated NestJS orchestrator and a generated Spring service, two replicas each, HTTPS between them, PostgreSQL and a shared Redis over TLS.
 >
 > **Not validated:** on a managed cluster, and the ECS, Container Apps and Cloud Run files have not been applied to any cloud account.
 
@@ -48,13 +48,17 @@ The files are complete Kubernetes objects, but an orchestrator in production ref
 
 | Connection | Settings |
 |---|---|
-| each service (HTTPS is required) | `PSO_UPSTREAM_<NAME>_TLS=true`, and `PSO_UPSTREAM_<NAME>_TLS_CA_FILE` for a private CA; the service's own certificate and an `HTTPS` probe scheme. `PSO_UPSTREAM_<NAME>_ALLOW_PLAINTEXT=true` accepts plain HTTP for that service explicitly |
+| each service (HTTPS is required) | `PSO_UPSTREAM_<NAME>_TLS=true`, and `PSO_UPSTREAM_<NAME>_TLS_CA_FILE` for a private CA; the service's own certificate and an `HTTPS` probe scheme. `PSO_UPSTREAM_<NAME>_ALLOW_PLAINTEXT=true` accepts plain HTTP for that service explicitly, and then the user's token is not sent: a route that needs it fails |
 | an identity provider inside the cluster | `PSO_JWT_JWKS_TRUSTED_HOSTS`, `PSO_JWT_JWKS_PRIVATE_HOSTS=<host>:<port>` and `PSO_JWT_JWKS_CA_FILE` |
 | one rate limit for all replicas | `RATE_LIMIT_PROVIDER=redis`, `RATE_LIMIT_REDIS_URL=rediss://...` and the `ioredis` package in the orchestrator |
 
+The address and the endpoint prefix of each service (`PSO_UPSTREAM_<NAME>` and `PSO_UPSTREAM_<NAME>_PREFIX`) are already in the files, for the four targets, as `pso.workspace.json` declares them. A .NET, Laravel, Python or Rust service receives the same prefix in `PSO_SERVICE_PREFIX`.
+
+On Kubernetes, a pod that is being replaced keeps serving for 5 seconds before it stops (`preStop`), because connections still reach it for a moment. The pause runs `sleep` in the container, which every image PSO generates has; in an image without it the pod stops at once. `terminationGracePeriodSeconds` is 35: the pause and 30 seconds for the application. An application that needs longer to finish its requests needs a larger value in your overlay.
+
 With [several orchestrators](/orchestrator/architecture), each one gets its own Deployment, Service and public NetworkPolicy, every one may reach the services, and the additional ones receive their own Redis names. Route each public host to its orchestrator in your Ingress or Gateway.
 
-Files generated before 0.3.2 put the pod labels at the wrong indentation and the API server refused them: `deploy:validate` now reports `pod-labels`, and `deploy:init --force` writes them again.
+Files generated before 0.3.2 put the pod labels at the wrong indentation and the API server refused them: `deploy:validate` now reports `pod-labels`, and `deploy:init --force` writes them again. Files without a `PSO_UPSTREAM_<NAME>_PREFIX` or a `preStop` line come from an older PSO: write them again too, or every call to a service with a prefix is a 404. `--force` replaces the changes you made in those files.
 
 ## What `deploy:validate` checks
 

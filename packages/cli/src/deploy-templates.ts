@@ -1,4 +1,6 @@
-import { orchestratorIsolation, type ServiceDecl, type WorkspaceConfig } from "@pso/core";
+import { orchestratorIsolation, servicePrefix, type ServiceDecl, type WorkspaceConfig } from "@pso/core";
+import { STOP_PAUSE_SECONDS } from "@pso/deploy";
+import { isNativeRuntime } from "./runtimes/integrations.ts";
 
 /**
  * Deployment descriptors for Kubernetes, AWS ECS (Fargate), Azure Container Apps and Google Cloud Run. They are GENERATED AND STATICALLY VALIDATED
@@ -18,7 +20,11 @@ const image = (s: ServiceDecl, o: DeployOpts): string => `${o.registry}/${s.name
 export const uidOf = (s: ServiceDecl): number => (s.runtime === "node" ? 1000 : 10001);
 export const healthPath = (s: ServiceDecl): string => s.health ?? (s.runtime === "node" ? "/health/ready" : "/actuator/health");
 const upper = (n: string): string => n.toUpperCase().replace(/-/g, "_");
-const upstreams = (ws: WorkspaceConfig, s: ServiceDecl): Array<[string, string]> => (isOrch(s) ? ws.services.filter((x) => !isOrch(x)).map((x): [string, string] => [`PSO_UPSTREAM_${upper(x.name)}`, `${x.name}:${x.port}`]).concat(Object.entries(orchestratorIsolation(ws, s.name))) : []);
+/** The address of every service with its endpoint prefix: the workspace file is not in the image, and without the prefix every forwarded path is a 404. */
+const upstreams = (ws: WorkspaceConfig, s: ServiceDecl): Array<[string, string]> => (isOrch(s) ? ws.services.filter((x) => !isOrch(x)).flatMap((x): Array<[string, string]> => {
+  const name = `PSO_UPSTREAM_${upper(x.name)}`, prefix = servicePrefix(x);
+  return [[name, `${x.name}:${x.port}`], ...(prefix ? [[`${name}_PREFIX`, prefix] as [string, string]] : [])];
+}).concat(Object.entries(orchestratorIsolation(ws, s.name))) : isNativeRuntime(s.runtime) ? [["PSO_SERVICE_NAME", s.name], ["PSO_SERVICE_PREFIX", servicePrefix(s) || "/"]] : []); // a native service has no prefix of its own in the image
 const JWT = ["PSO_JWT_ISSUER", "PSO_JWT_AUDIENCE", "PSO_JWT_JWKS_URI"];
 
 // ------------------------------------------------------------------ Kubernetes
@@ -39,12 +45,13 @@ export function kubernetes(ws: WorkspaceConfig, o: DeployOpts): Record<string, s
       "apiVersion: apps/v1", "kind: Deployment", "metadata:", `  name: ${s.name}`, "  namespace: pso", "  labels:", ...labels,
       "spec:", "  replicas: 2", "  revisionHistoryLimit: 3", "  selector:", "    matchLabels:", `      app.kubernetes.io/name: ${s.name}`,
       "  template:", "    metadata:", "      labels:", ...labels.map((l) => "    " + l),
-      "    spec:", "      automountServiceAccountToken: false", "      securityContext:", "        runAsNonRoot: true", `        runAsUser: ${uidOf(s)}`, `        runAsGroup: ${uidOf(s)}`, "        seccompProfile:", "          type: RuntimeDefault",
+      "    spec:", `      terminationGracePeriodSeconds: ${30 + STOP_PAUSE_SECONDS}`, "      automountServiceAccountToken: false", "      securityContext:", "        runAsNonRoot: true", `        runAsUser: ${uidOf(s)}`, `        runAsGroup: ${uidOf(s)}`, "        seccompProfile:", "          type: RuntimeDefault",
       "      containers:", `        - name: ${s.name}`, `          image: ${image(s, o)}`, "          imagePullPolicy: IfNotPresent",
       "          ports:", `            - containerPort: ${s.port}`, "              name: http",
       "          env:", `            - { name: PORT, value: "${s.port}" }`, '            - { name: HOST, value: "0.0.0.0" }',
       ...upstreams(ws, s).map(([k, v]) => `            - { name: ${k}, value: "${v}" }`),
       ...[...JWT, "PSO_JWT_ALGORITHMS"].map((k) => `            - { name: ${k}, valueFrom: { configMapKeyRef: { name: pso-jwt, key: ${k} } } }`),
+      "          lifecycle:  # keeps serving while the cluster stops sending connections to a pod that is being replaced", `            preStop: { exec: { command: [sleep, "${STOP_PAUSE_SECONDS}"] } }`,
       "          readinessProbe:", `            httpGet: { path: ${healthPath(s)}, port: http }`, "            periodSeconds: 10", "            failureThreshold: 6",
       "          livenessProbe:", `            httpGet: { path: ${healthPath(s)}, port: http }`, "            initialDelaySeconds: 30", "            periodSeconds: 20",
       "          resources:", "            requests: { cpu: 100m, memory: 256Mi }", "            limits: { cpu: \"1\", memory: 512Mi }",

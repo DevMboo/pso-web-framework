@@ -142,12 +142,19 @@ What PSO renders for each service is the same hardened posture as [`pso deploy:i
 | `instances` | `replicas` |
 | `health.readyPath` / `health.path` | readiness / liveness probe paths |
 | `health.timeoutSeconds` | the rollout deadline (`progressDeadlineSeconds`), 30 to 3600 seconds, default 300 |
-| `shutdownGraceSeconds` | `terminationGracePeriodSeconds` |
+| `shutdownGraceSeconds` | the time the application has to stop. `terminationGracePeriodSeconds` is this plus the 5-second pause below |
 | `resources.memoryMb`, `resources.cpus` | memory limit, CPU limit |
 | `strategy.retention.keep` | `revisionHistoryLimit`: how many releases a rollback can reach |
 | `secrets` | Kubernetes Secrets created with `pso environment:secret` |
 
+A pod that is being replaced keeps serving for 5 seconds before it stops (`preStop`), because the cluster still sends it connections for a moment. The pause runs `sleep` in the container: in an image without it, the pod stops at once and a few connections can be refused. A release published before this pause existed gets it with its next release; a rollback returns to the pod exactly as it was published.
+
 What does not map is an **error with the reason**, never ignored: `blue-green`, `static`, `proxy`/nginx, `runtime`/systemd, `pipeline`, `start`, `build`, `test`, `dir`, `internalPort`, `ports`, `infrastructure` and migration commands. Commands that need the PSO agent (`agent:*`, `release:approve`, `release:cancel`, `release:recover`, `release:service`, `release:nginx`, `release:url`, `environment:policy`, `environment:access`, `environment:provision`...) fail with guidance on the Kubernetes way to do the same thing.
+
+### Limits of a connection today
+
+- **HTTPS services.** The probes use plain HTTP and no file can be mounted, so a service that serves HTTPS itself never becomes ready. The orchestrator does not send the user's token over plain HTTP to another pod, so a guarded route needs an HTTPS service: publish that service with the [generated manifests](/operations/servers/cloud-descriptors).
+- **Logs.** `release:logs` reads one pod of each service, not every replica. A failed rollout shows the last three lines of the pod; for the rest, use `kubectl logs --previous`.
 
 ## 4. Trust, sign, plan, deploy
 

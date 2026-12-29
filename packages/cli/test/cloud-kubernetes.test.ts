@@ -2,13 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { Cloud, LocalStore, MemoryCredentialProvider, rbacManifests, renderRelease, validateDeployment, type DeploymentDecl } from "@pso/deploy";
+import { Cloud, KubernetesProvider, LocalStore, MemoryCredentialProvider, rbacManifests, renderRelease, validateDeployment, type DeploymentDecl, type KubeRunner } from "@pso/deploy";
 import { orchestratorIsolation, type WorkspaceConfig } from "@pso/core";
 import { checkDescriptor } from "../src/deploy-templates.ts";
 import { setCloudFactory, setInput, defaultInput } from "../src/commands-cloud.ts";
+import { BASE_IMAGE, KindCluster, must, reuse, sh, skipReason } from "./kind.ts";
 import { pso } from "./helpers.ts";
 
 /**
@@ -20,52 +20,6 @@ import { pso } from "./helpers.ts";
  * (~/.kube/config) is never read or written: every kubeconfig used here is a temporary file.
  * To iterate faster, PSO_K8S_E2E_REUSE="<kubeconfig>|<context>|<registry host:port>" uses an existing disposable cluster instead (a fresh namespace is still created and removed).
  */
-const NODE_IMAGE = "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed";
-const REGISTRY_IMAGE = "registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373";
-const BASE_IMAGE = "node:24-alpine";
-
-const sh = (cmd: string, args: string[], o: { input?: string; env?: NodeJS.ProcessEnv; timeout?: number } = {}) => spawnSync(cmd, args, { encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024, timeout: o.timeout ?? 600_000, ...(o.input !== undefined ? { input: o.input } : {}), env: { ...process.env, MSYS_NO_PATHCONV: "1", ...(o.env ?? {}) } });
-const must = (r: ReturnType<typeof sh>, what: string): string => { if (r.status !== 0) throw new Error(`${what} failed (${r.status}): ${r.stderr || r.stdout || r.error?.message}`); return r.stdout; };
-const kindBin = process.env["PSO_KIND_BIN"];
-const reuse = process.env["PSO_K8S_E2E_REUSE"];
-const skipReason = (): string | false => {
-  if (process.env["PSO_E2E_DOCKER"] === "0") return "PSO_E2E_DOCKER=0";
-  if (sh("docker", ["version", "--format", "{{.Server.Version}}"]).status !== 0) return "Docker is not available";
-  if (sh("kubectl", ["version", "--client", "-o", "json"]).status !== 0) return "kubectl is not on PATH";
-  if (!reuse && (!kindBin || !existsSync(kindBin))) return "set PSO_KIND_BIN to a kind binary (v0.33.0) to run the Kubernetes provider against a real cluster";
-  return false;
-};
-
-class KindCluster {
-  readonly id = Math.random().toString(36).slice(2, 7);
-  readonly name = `pso-k8s-e2e-${this.id}`; readonly registry = `pso-k8s-e2e-${this.id}-registry`;
-  readonly dir = mkdtempSync(join(tmpdir(), "pso-k8s-e2e-"));
-  kubeconfig = join(this.dir, "admin.kubeconfig"); context = `kind-${this.name}`; registryHost = ""; created = false;
-  async start(): Promise<void> {
-    if (reuse) { const [kc, ctx, reg] = reuse.split("|"); this.kubeconfig = kc!; this.context = ctx!; this.registryHost = reg!; return; }
-    const cfg = join(this.dir, "kind.yaml");
-    writeFileSync(cfg, "kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\ncontainerdConfigPatches:\n- |-\n  [plugins.\"io.containerd.cri.v1.images\".registry]\n    config_path = \"/etc/containerd/certs.d\"\n");
-    this.created = true;
-    must(sh(kindBin!, ["create", "cluster", "--name", this.name, "--image", NODE_IMAGE, "--config", cfg, "--kubeconfig", this.kubeconfig, "--wait", "180s"], { timeout: 900_000 }), "kind create cluster");
-    // a FIXED loopback port: with Docker Desktop an ephemeral published port is not the same inside the engine's VM, where `docker push` runs
-    const port = await new Promise<number>((res) => { const srv = createServer(); srv.listen(0, "127.0.0.1", () => { const a = srv.address() as AddressInfo; srv.close(() => res(a.port)); }); });
-    must(sh("docker", ["run", "-d", "--restart=no", "--name", this.registry, "--network", "kind", "-p", `127.0.0.1:${port}:5000`, REGISTRY_IMAGE]), "registry");
-    this.registryHost = `localhost:${port}`;
-    for (let i = 0; ; i++) { // the published port answers a moment after the container starts
-      try { if ((await fetch(`http://127.0.0.1:${port}/v2/`)).ok) break; } catch { /* not yet */ }
-      if (i > 60) throw new Error(`the registry at ${this.registryHost} never answered`);
-      await new Promise((r) => setTimeout(r, 500));
-    }
-    must(sh("docker", ["exec", `${this.name}-control-plane`, "sh", "-c", `mkdir -p /etc/containerd/certs.d/${this.registryHost} && printf '[host."http://${this.registry}:5000"]\\n' > /etc/containerd/certs.d/${this.registryHost}/hosts.toml`]), "registry mirror");
-  }
-  kubectl(args: string[], input?: string): string { return must(sh("kubectl", ["--kubeconfig", this.kubeconfig, "--context", this.context, ...args], input !== undefined ? { input } : {}), `kubectl ${args.slice(0, 3).join(" ")}`); }
-  try(args: string[]): ReturnType<typeof sh> { return sh("kubectl", ["--kubeconfig", this.kubeconfig, "--context", this.context, ...args]); }
-  stop(): void {
-    if (this.created) { sh(kindBin!, ["delete", "cluster", "--name", this.name, "--kubeconfig", this.kubeconfig], { timeout: 300_000 }); sh("docker", ["rm", "-f", this.registry]); }
-    rmSync(this.dir, { recursive: true, force: true });
-  }
-}
-
 const APP = `import { createServer } from "node:http";
 const port = Number(process.env.PORT ?? 8080), version = process.env.APP_VERSION ?? "dev";
 if (process.env.APP_BROKEN === "1") { console.error("broken build: exiting"); process.exit(1); }
@@ -135,12 +89,30 @@ test("rendered objects keep the hardened posture of `pso deploy:init --target ku
   assert.equal(dep.spec.template.spec.automountServiceAccountToken, false); assert.equal(dep.spec.template.spec.securityContext.runAsNonRoot, true);
   assert.equal(c.securityContext.readOnlyRootFilesystem, true); assert.deepEqual(c.securityContext.capabilities.drop, ["ALL"]); assert.equal(c.image, imgs.orchestrator);
   assert.deepEqual(c.env.find((e: any) => e.name === "DB_PASSWORD"), { name: "DB_PASSWORD", valueFrom: { secretKeyRef: { name: "pso-secret-shop-db-password", key: "value" } } });
+  const grace = decl("prod").services!.find((s) => s.name === "orchestrator")!.shutdownGraceSeconds ?? 30;
+  assert.deepEqual(c.lifecycle, { preStop: { exec: { command: ["sleep", "5"] } } }); assert.equal(dep.spec.template.spec.terminationGracePeriodSeconds, grace + 5, "the application keeps its own time");
   assert.deepEqual(dep.spec.strategy, { type: "RollingUpdate", rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } });
   // the same static policy `pso deploy:validate` applies to the descriptors `pso deploy:init` generates
   for (const o of objs.filter((x) => x.kind === "Deployment")) { const f = checkDescriptor("kubernetes", `${o.metadata.name}.yaml`, toYaml(o)); assert.deepEqual(f, [], JSON.stringify(f)); }
   const weakened = JSON.parse(JSON.stringify(dep)); weakened.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem = false;
   assert.ok(checkDescriptor("kubernetes", "weakened.yaml", toYaml(weakened)).some((f) => f.rule === "read-only-rootfs"), "the policy check really reads the rendered text");
   const rbac = rbacManifests("shop"); assert.doesNotMatch(rbac, /kind: ClusterRole|kind: Namespace|"\*"/); assert.match(rbac, /resourceNames: \["pso-trust"\]/);
+});
+
+test("release:logs reads a pod of the running release, not one that is still being stopped", () => {
+  const pod = (name: string, at: string, ready: string, extra: object = {}) => ({ metadata: { name, creationTimestamp: at, ...extra }, status: { conditions: [{ type: "Ready", status: ready }] } });
+  const read = (items: object[]): string => {
+    let from = "";
+    const run: KubeRunner = (args) => {
+      const a = args.join(" ");
+      if (/\blogs\b/.test(a)) { from = args.find((x) => /^(pod|deployment)\//.test(x))!; return { status: 0, stdout: "line", stderr: "" }; }
+      const list = / deployments?\b/.test(" " + a) ? [{ kind: "Deployment", metadata: { name: "catalog", labels: { "app.kubernetes.io/managed-by": "pso", "app.kubernetes.io/part-of": "shop" } } }] : items;
+      return { status: 0, stdout: JSON.stringify({ items: list }), stderr: "" };
+    };
+    new KubernetesProvider({ context: "c", namespace: "n" } as never, run).logs("shop", "catalog", 1000); return from;
+  };
+  const old = pod("old", "2026-01-01T00:00:00Z", "True", { deletionTimestamp: "2026-01-02T00:00:00Z" }), now = pod("now", "2026-01-02T00:00:00Z", "True"), broken = pod("broken", "2026-01-03T00:00:00Z", "False");
+  assert.equal(read([old, now]), "pod/now"); assert.equal(read([broken, now]), "pod/now"); assert.equal(read([broken]), "pod/broken"); assert.equal(read([old]), "deployment/catalog");
 });
 
 const skip = skipReason();

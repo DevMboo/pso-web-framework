@@ -96,6 +96,12 @@ export const releaseId = (sequence: number, imagesSha: string): string => `s${se
 const dns = (n: string): string => n.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50);
 export const secretObjectName = (ref: string): string => `pso-secret-${dns(ref)}`;
 const uidOf = (s: ServiceDecl): number => (s.runtime === "node" ? 1000 : 10001);
+/**
+ * How long a pod keeps serving after Kubernetes decided to stop it. The cluster takes a moment to stop sending it connections, and a process
+ * that closes its port at once refuses them. `sleep` runs in the container (the native `sleep` action needs Kubernetes 1.30); in an image
+ * without it the hook fails and the pod stops at once. The grace period grows by the same time, so the application keeps all of its own.
+ */
+export const STOP_PAUSE_SECONDS = 5;
 export const rolloutTimeoutOf = (s: ServiceDecl): number => Math.max(30, Math.min(3600, s.health?.timeoutSeconds ?? 300));
 /** `knownGood`: the releases whose rollout completed, oldest first (a rollback returns to the newest one that is not active) */
 export interface RenderMeta { release: string; sequence: number; signerKeyId: string; manifestSha256: string; highestSequence: number; knownGood: string[] }
@@ -122,11 +128,12 @@ export function renderRelease(decl: DeploymentDecl, images: Record<string, strin
         template: {
           metadata: { labels: common(s.name), annotations: { [ANN.release]: meta.release, [ANN.sequence]: String(meta.sequence), [ANN.signer]: meta.signerKeyId, [ANN.manifest]: meta.manifestSha256 } },
           spec: {
-            automountServiceAccountToken: false, enableServiceLinks: false, terminationGracePeriodSeconds: s.shutdownGraceSeconds ?? 30,
+            automountServiceAccountToken: false, enableServiceLinks: false, terminationGracePeriodSeconds: (s.shutdownGraceSeconds ?? 30) + STOP_PAUSE_SECONDS,
             securityContext: { runAsNonRoot: true, runAsUser: uidOf(s), runAsGroup: uidOf(s), seccompProfile: { type: "RuntimeDefault" } },
             containers: [{
               name: s.name, image: images[s.name], imagePullPolicy: "IfNotPresent",
               ports: [{ name: "http", containerPort: port, protocol: "TCP" }], env,
+              lifecycle: { preStop: { exec: { command: ["sleep", String(STOP_PAUSE_SECONDS)] } } },
               readinessProbe: { httpGet: { path: readyPath, port: "http" }, periodSeconds: 5, failureThreshold: 6 },
               livenessProbe: { httpGet: { path: livePath, port: "http" }, initialDelaySeconds: 30, periodSeconds: 20 },
               resources: { requests: { cpu: "100m", memory: `${Math.min(256, memory)}Mi` }, limits: { memory: `${memory}Mi`, ...(cpu ? { cpu: String(cpu) } : {}) } },
@@ -470,9 +477,17 @@ export class KubernetesProvider {
     for (const d of this.appDeployments(app)) { const rev = d.metadata.annotations?.["deployment.kubernetes.io/revision"]; for (const rs of this.replicaSetsOf(d)) { const a = rs.spec?.template?.metadata?.annotations ?? {}; out.push({ service: d.metadata.name, revision: Number(rs.metadata.annotations?.["deployment.kubernetes.io/revision"] ?? 0), release: a[ANN.release] ?? null, sequence: a[ANN.sequence] ? Number(a[ANN.sequence]) : null, signer: a[ANN.signer] ?? null, createdAt: rs.metadata.creationTimestamp, replicas: rs.status?.replicas ?? 0, active: rs.metadata.annotations?.["deployment.kubernetes.io/revision"] === rev }); } }
     return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.service.localeCompare(b.service));
   }
+  /** The pod whose log represents a Deployment: never one that is being stopped (it keeps running for a moment after an update), a ready one first, then the newest. */
+  private logPodOf(d: any): string {
+    const r = this.run(["get", "pods", "-l", `${NAME}=${d.metadata.name},${PART_OF}=${d.metadata.labels?.[PART_OF]}`, "-o", "json"]);
+    const pods = r.status === 0 ? ((JSON.parse(r.stdout) as { items?: any[] }).items ?? []).filter((p) => !p.metadata.deletionTimestamp) : [];
+    const ready = (p: any): number => Number((p.status?.conditions ?? []).some((c: any) => c.type === "Ready" && c.status === "True"));
+    const pod = pods.sort((a, b) => ready(b) - ready(a) || String(b.metadata.creationTimestamp).localeCompare(String(a.metadata.creationTimestamp)))[0];
+    return pod ? `pod/${pod.metadata.name}` : `deployment/${d.metadata.name}`;
+  }
   logs(app: string, service: string | undefined, bytes: number): { source: string; text: string } {
     const deps = this.appDeployments(app).filter((d) => !service || d.metadata.name === service); if (!deps.length) throw new CloudError(service ? `no service ${service} of ${app}` : `no deployed service of ${app}`, "NOT_FOUND");
-    const parts = deps.map((d) => { const r = this.run(["logs", `deployment/${d.metadata.name}`, "--all-containers", "--timestamps", "--tail=500", `--limit-bytes=${Math.max(1000, Math.min(1_000_000, bytes))}`]); return `## ${d.metadata.name}\n${r.status === 0 ? r.stdout : `(no logs: ${firstLine(r.stderr)})`}`; });
+    const parts = deps.map((d) => { const r = this.run(["logs", this.logPodOf(d), "--all-containers", "--timestamps", "--tail=500", `--limit-bytes=${Math.max(1000, Math.min(1_000_000, bytes))}`]); return `## ${d.metadata.name}\n${r.status === 0 ? r.stdout : `(no logs: ${firstLine(r.stderr)})`}`; });
     return { source: `kubectl logs (namespace ${this.target.namespace}, context ${this.target.context}); sanitized`, text: redactText(parts.join("\n")) };
   }
 

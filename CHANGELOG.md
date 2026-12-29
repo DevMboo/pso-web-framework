@@ -34,8 +34,15 @@ They were replaced a second time on the same day, for the correction of `pso rel
 
 #### Tested
 - The NestJS orchestrator on a Linux server: published over SSH with a Spring service and PostgreSQL, updated and rolled back under traffic.
+- The NestJS orchestrator on a local Kubernetes cluster (kind), with the generated manifests and with signed releases. The limits found are in the
+  documentation: Operations > Kubernetes.
 
 #### Fixed
+- `pso deploy:init` writes the endpoint prefix of each service (`PSO_UPSTREAM_<NAME>_PREFIX`) for the four targets. Without it, every call from
+  the orchestrator to a service with a prefix answered `404`. A .NET, Laravel, Python or Rust service receives its name and the same prefix
+  (`PSO_SERVICE_NAME`, `PSO_SERVICE_PREFIX`). Write existing files again with `--force`, which replaces the changes you made in them.
+- On Kubernetes, a pod that is being replaced keeps serving for 5 seconds before it stops, in the generated manifests and in signed releases. Some
+  connections were refused on each update. The time to stop grows by the same 5 seconds, so the application keeps all of its own.
 - `pso release:logs <environment> --service <name>` shows the output of an application that runs under systemd. It showed only the messages of
   systemd (started, stopped). Now the last systemd events come first and the application's log follows. Servers need `pso agent:upgrade`.
 - Documentation: a server deployment needs `PSO_UPSTREAM_<NAME>_PREFIX` next to the address of a service, or its calls answer `404`.

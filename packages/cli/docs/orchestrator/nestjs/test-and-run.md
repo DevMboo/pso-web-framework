@@ -92,6 +92,24 @@ service: {
 
 A Spring service counts requests by the address of its caller, and behind an orchestrator every user has the same one. Its default in `staging` and `prod` is 300 requests per minute in total: raise `PSO_RATE_LIMIT_PER_MINUTE` of the service, or the orchestrator answers `502` (`PSO_UPSTREAM_REJECTED`) above it.
 
+## Publish to Kubernetes
+
+Two ways, both with the image that the project's own Dockerfile builds (`pso docker:init --vendor`, then `docker build` and `docker push`):
+
+- [`pso deploy:init --target kubernetes`](/operations/servers/cloud-descriptors) writes the manifests, and you add your connections in a Kustomize overlay.
+- A [Kubernetes connection](/operations/servers/kubernetes) publishes signed releases, with rollback.
+
+The orchestrator needs these settings for each service. The manifests already have the first two; in a connection you write all of them in `env`:
+
+```ini
+PSO_UPSTREAM_CATALOG=catalog:8081
+PSO_UPSTREAM_CATALOG_PREFIX=/catalog                    # its prefix in pso.workspace.json; without it every call is a 404
+PSO_UPSTREAM_CATALOG_TLS=true                           # the user's token is never sent to another pod over plain HTTP
+PSO_UPSTREAM_CATALOG_TLS_CA_FILE=/run/pso/tls/ca.crt    # for a private certificate authority
+```
+
+A service that uses HTTPS needs an `HTTPS` probe and its certificate as a file, and a Kubernetes connection can declare neither. Publish that service with the manifests and the orchestrator with the connection. A connection mounts no file, so a private certificate authority goes into the orchestrator's image (its public certificate only).
+
 ## Configuration
 
 The variables are those of the PSO orchestrator ([environment variables](/reference/environment-variables)): `PSO_JWT_*`, `PSO_UPSTREAM_<NAME>*`, `PSO_HTTP_TLS_*`, `RATE_LIMIT_*` and the limits. Do not write a secret in the project.

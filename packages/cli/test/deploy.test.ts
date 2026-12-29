@@ -2,6 +2,8 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { WorkspaceConfig } from "@pso/core";
+import { generate } from "../src/deploy-templates.ts";
 import { pso, tmp } from "./helpers.ts";
 
 const dirs: string[] = [];
@@ -41,6 +43,9 @@ test("deploy:init + deploy:validate: four targets, hardened defaults, and every 
   assert.match(readFileSync(join(base, "deploy", "kubernetes", "namespace.yaml"), "utf8"), /pod-security\.kubernetes\.io\/enforce: restricted/);
   const gw = readFileSync(join(base, "deploy", "kubernetes", "gateway.yaml"), "utf8");
   assert.match(gw, /PSO_UPSTREAM_ORDERS/); assert.match(gw, /\/health\/ready/);
+  // the workspace file is not in the image: without the prefix every call to the service is a 404
+  for (const f of ["kubernetes/gateway.yaml", "ecs/gateway.taskdef.json", "container-apps/gateway.yaml", "cloud-run/gateway.service.yaml"]) assert.match(readFileSync(join(base, "deploy", ...f.split("/")), "utf8"), /name"?: "?PSO_UPSTREAM_ORDERS_PREFIX"?,\s*"?value"?: "\/orders"/, f);
+  for (const text of [k8s, gw]) { assert.match(text, /^      terminationGracePeriodSeconds: 35$/m); assert.match(text, /^          lifecycle:.*\n            preStop: \{ exec: \{ command: \[sleep, "5"\] \} \}$/m); }
   const task = JSON.parse(readFileSync(join(base, "deploy", "ecs", "orders.taskdef.json"), "utf8"));
   assert.equal(task.containerDefinitions[0].readonlyRootFilesystem, true); assert.equal(task.containerDefinitions[0].user, "10001");
   assert.ok(task.containerDefinitions[0].secrets.every((s: { valueFrom: string }) => s.valueFrom.startsWith("arn:aws:secretsmanager")));
@@ -84,4 +89,21 @@ test("create service --port: explicit, validated and unique within the workspace
   assert.equal((await pso(base, "create", "service", "b", "--structure", "legacy", "--port", "45123")).code, 1, "already used in this workspace");
   for (const bad of ["80", "70000", "abc", "8081x"]) assert.equal((await pso(base, "create", "service", "c", "--structure", "legacy", "--port", bad)).code, 1, bad);
   assert.equal(JSON.parse(readFileSync(join(base, "pso.workspace.json"), "utf8")).services.length, 1);
+});
+
+test("deploy:init: the prefix a service applies and the one the orchestrator adds are the same, for every runtime", () => {
+  const svc = (name: string, runtime: string, port: number, extra: object = {}) => ({ name, path: `services/${name}`, runtime, role: "service", port, ...extra });
+  const ws = { schemaVersion: 1, name: "shop", services: [svc("gateway", "node", 3000, { role: "orchestrator" }), svc("users-service", "spring-boot", 8081), svc("stock", "fastapi", 8082, { prefix: "/v1/stock" }), svc("bare", "rust", 8083, { prefix: "" }), svc("tools", "node", 8084)] } as unknown as WorkspaceConfig;
+  const env = (target: "kubernetes" | "ecs", file: string): Record<string, string> => {
+    const text = generate(target, ws, { registry: "r.example.com", tag: "1.0.0" })[file]!;
+    return target === "ecs" ? Object.fromEntries(JSON.parse(text).containerDefinitions[0].environment.map((e: { name: string; value: string }) => [e.name, e.value])) : Object.fromEntries([...text.matchAll(/- \{ name: (\w+), value: "(.*?)" \}/g)].map((m) => [m[1], m[2]]));
+  };
+  for (const [target, ext] of [["kubernetes", "yaml"], ["ecs", "taskdef.json"]] as const) {
+    const gw = env(target, `gateway.${ext}`);
+    assert.equal(gw["PSO_UPSTREAM_USERS_SERVICE_PREFIX"], "/users"); assert.equal(gw["PSO_UPSTREAM_STOCK_PREFIX"], "/v1/stock");
+    assert.ok(!("PSO_UPSTREAM_BARE_PREFIX" in gw) && !("PSO_UPSTREAM_TOOLS_PREFIX" in gw), "no prefix, no variable");
+    assert.equal(env(target, `stock.${ext}`)["PSO_SERVICE_PREFIX"], "/v1/stock"); assert.equal(env(target, `stock.${ext}`)["PSO_SERVICE_NAME"], "stock");
+    assert.equal(env(target, `bare.${ext}`)["PSO_SERVICE_PREFIX"], "/");
+    assert.ok(!("PSO_SERVICE_PREFIX" in env(target, `users-service.${ext}`)), "a Spring service has its prefix in application.yml");
+  }
 });
