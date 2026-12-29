@@ -129,11 +129,11 @@ export async function createTestFeiRuntime(o: { fei: Parameters<typeof createFei
  * Waits until the condition holds (rendering and data loading are asynchronous in every framework), or fails with what was last seen.
  * The condition may return a value (it is returned) or throw (the last error is reported).
  */
-export async function waitFor<T>(condition: () => T | Promise<T>, o: { timeoutMs?: number; intervalMs?: number; message?: string } = {}): Promise<T> {
+export async function waitFor<T>(condition: () => T | Promise<T>, o: { timeoutMs?: number; intervalMs?: number; message?: string } = {}): Promise<Exclude<T, false | null | undefined>> {
   const end = Date.now() + (o.timeoutMs ?? 3000);
   let last: unknown;
   for (;;) {
-    try { const v = await condition(); if (v !== false && v !== undefined && v !== null) return v as T; last = v; } catch (e) { last = e; }
+    try { const v = await condition(); if (v !== false && v !== undefined && v !== null) return v as Exclude<T, false | null | undefined>; last = v; } catch (e) { last = e; }
     if (Date.now() > end) throw new PsoAssertionError({ message: o.message ?? `the condition was not met within ${o.timeoutMs ?? 3000} ms`, expected: "the condition to hold", actual: last instanceof Error ? `${last.name}: ${last.message}` : last, operator: "waitFor", code: "PSO_TEST_TIMEOUT" });
     await new Promise((r) => setTimeout(r, o.intervalMs ?? 20));
   }

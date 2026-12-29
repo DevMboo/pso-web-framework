@@ -20,3 +20,11 @@ test("the service talks to the orchestrator paths only and encodes identifiers",
   await s.findAll(); await s.findById("a/b c");
   assert.deepEqual(calls, ["/{{domain}}", "/{{domain}}/a%2Fb%20c"]);
 });
+
+test("the service reads a plain list and a page, and refuses any other answer", async () => {
+  const findAll = (answer: unknown) => {{domainCamel}}Service({ get: async () => answer } as never).findAll();
+  const one = { id: "a-1", name: "First item" };
+  assert.deepEqual(await findAll([one]), { items: [one], total: 1 });
+  assert.deepEqual(await findAll({ items: [one], page: 0, size: 1, totalItems: 3, totalPages: 3 }), { items: [one], total: 3 });
+  await assert.rejects(findAll({ data: [one] }), /not a list of records/);
+});

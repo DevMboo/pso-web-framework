@@ -24,12 +24,13 @@ export default function Home() {
           </div>
         </div>
       ) : null}
-      {list.status === "ready" && list.data.length === 0 ? <p className="mt-6 rounded-pso border border-dashed border-line p-6 text-sm text-muted">Nothing here yet.</p> : null}
-      {list.status === "ready" && list.data.length > 0 ? (
+      {list.status === "ready" && list.data.items.length === 0 ? <p className="mt-6 rounded-pso border border-dashed border-line p-6 text-sm text-muted">Nothing here yet.</p> : null}
+      {list.status === "ready" && list.data.items.length > 0 ? (
         <ul className="mt-6 divide-y divide-line rounded-pso border border-line bg-surface">
-          {list.data.map((it) => <li key={it.id}><Link to={encodeURIComponent(it.id)} className="flex items-center justify-between px-4 py-3 text-sm hover:bg-surface-2"><span>{it.name}</span><FiChevronRight className="text-muted" aria-hidden="true" /></Link></li>)}
+          {list.data.items.map((it) => <li key={it.id}><Link to={encodeURIComponent(it.id)} className="flex items-center justify-between px-4 py-3 text-sm hover:bg-surface-2"><span>{it.name}</span><FiChevronRight className="text-muted" aria-hidden="true" /></Link></li>)}
         </ul>
       ) : null}
+      {list.status === "ready" && list.data.total > list.data.items.length ? <p className="mt-3 text-sm text-muted">Showing {list.data.items.length} of {list.data.total}.</p> : null}
     </div>
   );
 }

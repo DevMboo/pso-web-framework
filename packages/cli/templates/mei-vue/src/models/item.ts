@@ -3,3 +3,9 @@ export interface Item {
   id: string;
   name: string;
 }
+
+/** The records of one answer. `total` counts every record that exists, so the page can say when it shows only the first ones. */
+export interface ItemList {
+  items: Item[];
+  total: number;
+}

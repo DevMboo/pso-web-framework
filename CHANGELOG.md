@@ -18,6 +18,13 @@
   the edge, and mutual TLS to the services that require it. Documentation: Orchestrator > NestJS orchestrator. `@pso/nestjs/testing` starts the real orchestrator in a test.
 - An orchestrator in `pso.workspace.json` may declare `"framework": "nestjs"`. Without it, it is the PSO orchestrator.
 
+### Fixed
+- A generated microfrontend (React, Angular and Vue) lists the records of the reference CRUD. It expected a plain list, got a page
+  (`{ items, totalItems }`) and showed an empty screen. It accepts both now, says "Showing 20 of 57." when more records exist, and shows an
+  error for any other answer. Microfrontends created before keep their code: copy `findAll` from a new one.
+- `waitFor` of `@pso/testing/frontend` has the type of what it really returns (never `null`, `undefined` or `false`), so the generated page
+  test passes `npm run typecheck`.
+
 ### Not available in the NestJS orchestrator yet
 - Channels, file uploads and downloads, and Dispatch. The commands refuse and change nothing; an application that uses them does not start.
   `make:resource --method POST` is refused too (it has no DTO for the body): use `make:crud`.

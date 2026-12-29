@@ -28,9 +28,10 @@ const reference = computed(() => (state.value.status === "error" && state.value.
         <p class="mt-1 text-muted">{{ state.error.message }}{{ reference }}</p>
       </div>
     </div>
-    <p v-else-if="state.data.length === 0" class="mt-6 rounded-pso border border-dashed border-line p-6 text-sm text-muted">Nothing here yet.</p>
+    <p v-else-if="state.data.items.length === 0" class="mt-6 rounded-pso border border-dashed border-line p-6 text-sm text-muted">Nothing here yet.</p>
     <ul v-else class="mt-6 divide-y divide-line rounded-pso border border-line bg-surface">
-      <li v-for="it in state.data" :key="it.id"><RouterLink :to="link(encodeURIComponent(it.id))" class="flex items-center justify-between px-4 py-3 text-sm hover:bg-surface-2"><span>{{ it.name }}</span><span class="text-muted"><PsoIcon name="chevron-right" /></span></RouterLink></li>
+      <li v-for="it in state.data.items" :key="it.id"><RouterLink :to="link(encodeURIComponent(it.id))" class="flex items-center justify-between px-4 py-3 text-sm hover:bg-surface-2"><span>{{ it.name }}</span><span class="text-muted"><PsoIcon name="chevron-right" /></span></RouterLink></li>
     </ul>
+    <p v-if="state.status === 'ready' && state.data.total > state.data.items.length" class="mt-3 text-sm text-muted">Showing {{ state.data.items.length }} of {{ state.data.total }}.</p>
   </div>
 </template>

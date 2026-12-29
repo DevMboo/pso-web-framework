@@ -19,6 +19,15 @@ test("the home page lists the {{domain}} the orchestrator returns", async () => 
   } finally { await mei.unmount(); }
 });
 
+test("a page of the reference CRUD is listed, and says how many records exist", async () => {
+  const backend = new FakeBackend().on("GET", "/api/{{domain}}", 200, { items, page: 0, size: 2, totalItems: 5, totalPages: 3 });
+  const mei = await mountMeiForTest(mod, { ...at, backend });
+  try {
+    await waitFor(() => mei.element.querySelectorAll("li").length === items.length);
+    assertContains(textOf(mei.element), "Showing 2 of 5.");
+  } finally { await mei.unmount(); }
+});
+
 test("a 403 problem from the orchestrator is shown as not allowed", async () => {
   const backend = new FakeBackend().problem("GET", "/api/{{domain}}", 403, { title: "Forbidden", code: "PSO_FORBIDDEN" });
   const mei = await mountMeiForTest(mod, { ...at, backend });

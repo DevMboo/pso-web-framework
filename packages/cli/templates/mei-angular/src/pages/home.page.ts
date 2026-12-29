@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from "@angular/core";
 import { RouterLink } from "@angular/router";
 import { PsoApiError, injectPsoContext } from "@pso/frontend-angular";
-import type { Item } from "../models/item";
+import type { ItemList } from "../models/item";
 import { {{domainCamel}}Service } from "../services/{{domain}}.service";
 import { PsoIcon } from "../app/icon.component";
 
@@ -31,14 +31,16 @@ type Load<T> = { status: "loading" } | { status: "ready"; data: T } | { status: 
       @case ("ready") {
         @if (items().length === 0) { <p class="mt-6 rounded-pso border border-dashed border-line p-6 text-sm text-muted">Nothing here yet.</p> }
         @else { <ul class="mt-6 divide-y divide-line rounded-pso border border-line bg-surface">@for (it of items(); track it.id) { <li><a [routerLink]="[it.id]" class="flex items-center justify-between px-4 py-3 text-sm hover:bg-surface-2"><span>{{ it.name }}</span><span class="text-muted"><pso-icon name="chevron-right" /></span></a></li> }</ul> }
+        @if (total() > items().length) { <p class="mt-3 text-sm text-muted">Showing {{ items().length }} of {{ total() }}.</p> }
       }
     }
   `,
 })
 export default class HomePage {
   protected readonly ctx = injectPsoContext();
-  protected readonly state = signal<Load<Item[]>>({ status: "loading" });
-  protected readonly items = computed(() => { const s = this.state(); return s.status === "ready" ? s.data : []; });
+  protected readonly state = signal<Load<ItemList>>({ status: "loading" });
+  protected readonly items = computed(() => { const s = this.state(); return s.status === "ready" ? s.data.items : []; });
+  protected readonly total = computed(() => { const s = this.state(); return s.status === "ready" ? s.data.total : 0; });
   protected readonly denied = computed(() => { const s = this.state(); return s.status === "error" && s.error instanceof PsoApiError && s.error.status === 403; });
   protected readonly failure = computed(() => { const s = this.state(); if (s.status !== "error") return ""; const ref = s.error instanceof PsoApiError && s.error.correlationId ? ` (reference ${s.error.correlationId})` : ""; return s.error.message + ref; });
   private ctl: AbortController | undefined;
