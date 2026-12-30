@@ -69,6 +69,9 @@ test("a caller without a token is refused", async () => {
 
 `replace: [[UpstreamClient, fakeUpstreams()]]` answers for the services; the generated `tests/products` shows it.
 
+With [Dispatch](/dispatch/overview) enabled, the application needs its broker in the tests too: without the address (`REDIS_URL`, for example) it does
+not start (`dispatch initialization failed`). Give the address of a test broker, or run the tests that do not use events with `PSO_DISPATCH_ENABLED=false`.
+
 ## Run and publish
 
 `pso dev`, `pso build`, `pso docker:build`, `pso docker:up` and the deployment commands treat it like the others. The settings are the same too: [Test, run and containers](/orchestrator/nestjs/test-and-run) describes them for the NestJS orchestrator, and only the name of the package changes. [Publish to a server](/orchestrator/nestjs/test-and-run#publish-to-a-server) and [Publish to Kubernetes](/orchestrator/nestjs/test-and-run#publish-to-kubernetes) have the commands and the settings that were tested with this orchestrator too.

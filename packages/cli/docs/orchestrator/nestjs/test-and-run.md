@@ -37,6 +37,9 @@ test("a caller without the scope is refused", async () => {
 
 `replace` accepts any provider of the project: `[[ProductProvider, { find: async () => record }]]`. Use one application at a time in a process, because the token rules belong to the process.
 
+With [Dispatch](/dispatch/overview) enabled, the application needs its broker in the tests too: without the address (`REDIS_URL`, for example) it does
+not start (`dispatch initialization failed`). Give the address of a test broker, or run the tests that do not use events with `PSO_DISPATCH_ENABLED=false`.
+
 ## Run in development
 
 `pso dev` starts the orchestrator with the services and gives it a development identity. In a second terminal:
