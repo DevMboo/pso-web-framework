@@ -13,8 +13,8 @@ The files of this release were replaced on 2026-12-29 and the version number sta
 this section lists. `pso update install` refuses a version that is already installed, so an installation made from them is replaced by
 extracting the new ZIP into a new folder. The Java libraries and the native development kits did not change.
 They were replaced three more times on the same day: for the correction of `pso release:logs`, for the corrections of `pso deploy:init` and of
-Kubernetes updates, and for HTTPS services on a Kubernetes connection. On 2026-12-30 they were replaced twice more, for the correction of
-`pso release:logs` on Kubernetes and for the log of a failed rollout. All of it is below. Compare the SHA-256 with the release page.
+Kubernetes updates, and for HTTPS services on a Kubernetes connection. On 2026-12-30 they were replaced three more times, for the correction of
+`pso release:logs` on Kubernetes, for the log of a failed rollout and for mutual TLS on a Kubernetes connection. All of it is below. Compare the SHA-256 with the release page.
 
 #### Changed
 - **`pso create orchestrator <name>` creates a NestJS orchestrator.** The orchestrator PSO always had is `--runtime pso` (`--runtime node`
