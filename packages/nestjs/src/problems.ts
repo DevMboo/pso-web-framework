@@ -4,6 +4,7 @@ import { buildProblem, describeError, HttpError, log, PROBLEM_CONTENT_TYPE, prob
 import { Answered, Refused } from "./access.ts";
 import type { Components } from "./components.ts";
 import { currentOrchestratorRequest } from "./context.ts";
+import { unread } from "./uploads.ts";
 
 export interface ProblemExtra { detail?: string; errors?: ReadonlyArray<FieldError | { field?: string; message: string }>; headers?: Readonly<Record<string, string>> }
 
@@ -17,7 +18,7 @@ export function sendProblem(req: IncomingMessage, res: ServerResponse, status: n
   if (p.status === 401) res.setHeader("www-authenticate", "Bearer");
   res.writeHead(p.status, { "content-type": PROBLEM_CONTENT_TYPE, "content-length": Buffer.byteLength(body) });
   res.end(body);
-  if (p.status === 413) drain(req, res);
+  if ((p.status === 413 || unread.has(req)) && !req.readableEnded) drain(req, res);
 }
 
 /** The client is still sending a body nobody will read: it is discarded (bounded in size and time), so the client can read the answer. */

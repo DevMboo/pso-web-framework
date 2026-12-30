@@ -1,14 +1,16 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { request as httpRequest, type ClientRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
+import { pipeline, Transform, type Readable } from "node:stream";
 import { currentPrincipal, describeOAuthClient, loadOAuthClientConfig, ServiceTokens } from "@pso/security";
 import {
-  backoffDelay, buildServicePath, checkProductionTransport, checkServiceCredentialTransport, CircuitBreaker, loadUpstreamPolicy, loadUpstreamResilience, loadUpstreams, log,
+  backoffDelay, buildServicePath, encodeMultipart, checkProductionTransport, checkServiceCredentialTransport, CircuitBreaker, loadUpstreamPolicy, loadUpstreamResilience, loadUpstreams, log,
   isLoopbackHost, mayForwardBearer, parseRetryAfter, retryEligible, serviceAuthorization, TlsMaterial, traceContextFrom, traceparentOf, UpstreamCallError, UpstreamClient, UpstreamCredentials,
   type HttpLimits, type ResilienceSettings, type Telemetry, type UpstreamCallKind, type UpstreamCallOptions, type UpstreamPolicy, type UpstreamProblem, type UpstreamResponse,
 } from "@pso/http";
 import { currentOrchestratorRequest } from "./context.ts";
 import { refuse } from "./start-error.ts";
+import { isUpload } from "./uploads.ts";
 
 export interface UpstreamService { host: string; port: number; prefix: string; policy: UpstreamPolicy; material?: TlsMaterial; resilience: ResilienceSettings; breaker?: CircuitBreaker }
 
@@ -52,13 +54,18 @@ const RESET = new Set(["ECONNRESET", "EPIPE"]);
 
 const OUTCOME: Partial<Record<UpstreamCallKind, Parameters<Telemetry["upstreamCall"]>[1]>> = { timeout: "timeout", unavailable: "unavailable", tls: "tls", response_too_large: "response_too_large", cancelled: "aborted" };
 
+/** `responseType` of a call whose answer is a stream (`relayDownload`). */
+export const STREAM = "stream";
 /** One attempt: the answer, or why there is none. `transient`: sending it again may work. */
-type Attempt = { answer: { status: number; headers: Record<string, string>; body: Buffer } } | { error: UpstreamCallError; transient: boolean };
+type Answer = { status: number; headers: Record<string, string>; body: Buffer; stream?: Readable };
+type Outcome = Parameters<Telemetry["upstreamCall"]>[1];
+type Attempt = { answer: Answer } | { error: UpstreamCallError; transient: boolean };
 
 /**
  * The `UpstreamClient` of a NestJS orchestrator: the class, the options and the errors of @pso/http. It finds the current request in
  * Nest's pipeline, and a route reaches only the services it declares (`metadata.services` in ROUTES.pso.ts). Which service may receive the caller's token, over which connection, how often a call
- * is repeated and when a circuit opens are the decisions of @pso/http; this class only carries them out.
+ * is repeated and when a circuit opens are the decisions of @pso/http; this class only carries them out. A body that is a DTO with files is sent as multipart/form-data, read from
+ * the temporary files while it is sent; `relayDownload` asks for the answer as a stream (`STREAM`).
  */
 export class NestUpstreamClient extends UpstreamClient {
   private readonly services: ReadonlyMap<string, UpstreamService>;
@@ -87,12 +94,14 @@ export class NestUpstreamClient extends UpstreamClient {
     const query = new URLSearchParams(Object.entries(opts.query ?? {}).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)])).toString();
     const fullPath = `${target.prefix}${buildServicePath(service, path, opts.params)}${query ? `?${query}` : ""}`;
 
-    const headers: Record<string, string> = { accept: opts.responseType === "text" ? "text/plain, */*;q=0.1" : "application/json" };
+    const stream = (opts.responseType as string | undefined) === STREAM, upload = isUpload((opts.body as object | undefined)?.constructor);
+    const headers: Record<string, string> = { accept: stream ? "*/*" : opts.responseType === "text" ? "text/plain, */*;q=0.1" : "application/json" };
     for (const [k, v] of Object.entries(opts.headers ?? {})) {
       // eslint-disable-next-line no-control-regex
       if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(k) || REFUSED_HEADER.test(k) || typeof v !== "string" || /[\u0000-\u001f\u007f]/.test(v)) return refuse("policy", `the header "${k.slice(0, 40)}" cannot be set on an upstream call`);
       headers[k.toLowerCase()] = v;
     }
+    if (stream) for (const k of ["range", "if-range"] as const) { const v = ctx?.req.headers[k]; if (typeof v === "string") headers[k] ??= v; }
     const bearer = ctx?.req.headers.authorization, auth = target.policy.auth;
     if (auth && opts.credentials !== "none") {
       if (opts.credentials === "caller" && auth.mode === "client-credentials") return refuse("policy", `"${service}" receives this service's own token, never the caller's: leave credentials unset`);
@@ -106,15 +115,16 @@ export class NestUpstreamClient extends UpstreamClient {
       if (!fwd.forward) return refuse("policy", `the caller's token may not be sent to "${service}": ${fwd.reason ?? "policy"}`);
       headers["authorization"] = bearer;
     }
-    const payload = opts.body === undefined ? undefined : Buffer.from(JSON.stringify(opts.body), "utf8");
-    if (payload) { headers["content-type"] = "application/json"; headers["content-length"] = String(payload.length); }
+    const form = upload ? encodeMultipart(opts.body as object) : undefined, payload = form ? form.stream : opts.body === undefined ? undefined : Buffer.from(JSON.stringify(opts.body), "utf8");
+    if (payload) { headers["content-type"] = form ? form.contentType : "application/json"; headers["content-length"] = String(form ? form.length : (payload as Buffer).length); }
     headers["x-correlation-id"] = correlationId;
     const trace = ctx?.trace ?? traceContextFrom(undefined), spanId = randomBytes(8).toString("hex"), startedAtMs = Date.now();
     headers["traceparent"] = traceparentOf(trace, spanId);
-    let outcome: Parameters<Telemetry["upstreamCall"]>[1] = "bad_gateway";
+    let outcome: Outcome = "bad_gateway", streaming: Readable | undefined;
+    const measured = (): void => this.telemetry.upstreamCall(service, outcome, (Date.now() - startedAtMs) / 1000, { traceId: trace.traceId, spanId, parentSpanId: trace.spanId, startedAtMs });
 
     const deadlineAt = Date.now() + timeoutMs, retry = target.resilience.retry;
-    const attempts = retryEligible(method, headers, retry) ? retry.maxAttempts : 1;
+    const attempts = !form && retryEligible(method, headers, retry) ? retry.maxAttempts : 1; // files are sent once
     const gone = new AbortController();
     const onClose = (): void => { if (ctx && !ctx.res.writableFinished) gone.abort(); }; // the caller went away: the work done for it stops
     ctx?.res.once("close", onClose);
@@ -124,13 +134,14 @@ export class NestUpstreamClient extends UpstreamClient {
       for (let n = 1; ; n++) {
         const permit = target.breaker?.acquire();
         if (permit && !("epoch" in permit)) { outcome = "circuit_open"; throw last ?? new UpstreamCallError(service, "unavailable", `the circuit of "${service}" is open: the call was not sent`, { circuitOpen: true, retryAfterSeconds: Math.max(1, Math.ceil(permit.refusedForMs / 1000)) }); }
-        const r = await this.attempt(service, target, { method, path: fullPath, headers }, payload, { deadlineAt, maxResponse, signal });
+        const r = await this.attempt(service, target, { method, path: fullPath, headers }, payload, { deadlineAt, maxResponse, signal, stream, ended: (o) => { outcome = o; } });
         if (permit) { if ("error" in r && r.error.kind === "cancelled") target.breaker?.release(permit); else target.breaker?.record(permit, "error" in r || r.answer.status >= 500); }
         let transient: boolean, hint: number | undefined;
         if ("error" in r) { last = r.error; transient = r.transient; outcome = OUTCOME[r.error.kind] ?? "bad_gateway"; }
         else {
           const { status } = r.answer;
           if (status < 500) outcome = "ok";
+          if (r.answer.stream) { streaming = r.answer.stream; ctx?.res.once("close", () => streaming!.destroy()); return { status, headers: r.answer.headers, data: streaming as T }; }
           if (status >= 200 && status <= 299) return { status, headers: r.answer.headers, data: this.read<T>(service, r.answer, opts.responseType) };
           const problem = problemOf(r.answer.headers["content-type"] ?? "", r.answer.body);
           last = new UpstreamCallError(service, "status", `"${service}" answered ${status}`, { status, ...(problem ? { problem } : {}) });
@@ -148,7 +159,7 @@ export class NestUpstreamClient extends UpstreamClient {
       }
     } finally {
       ctx?.res.off("close", onClose);
-      this.telemetry.upstreamCall(service, outcome, (Date.now() - startedAtMs) / 1000, { traceId: trace.traceId, spanId, parentSpanId: trace.spanId, startedAtMs });
+      if (streaming) streaming.once("close", measured); else measured();
     }
   }
 
@@ -159,7 +170,7 @@ export class NestUpstreamClient extends UpstreamClient {
     try { return JSON.parse(answer.body.toString("utf8")) as T; } catch { throw new UpstreamCallError(service, "invalid_response", `"${service}" answered ${answer.status} with invalid JSON`); }
   }
 
-  private attempt(service: string, t: UpstreamService, r: { method: string; path: string; headers: Record<string, string> }, payload: Buffer | undefined, o: { deadlineAt: number; maxResponse: number; signal: AbortSignal }): Promise<Attempt> {
+  private attempt(service: string, t: UpstreamService, r: { method: string; path: string; headers: Record<string, string> }, payload: Buffer | Readable | undefined, o: { deadlineAt: number; maxResponse: number; signal: AbortSignal; stream: boolean; ended: (o: Outcome) => void }): Promise<Attempt> {
     return new Promise<Attempt>((done) => {
       const fail = (kind: UpstreamCallKind, message: string, transient = false): void => finish({ error: new UpstreamCallError(service, kind, message), transient });
       const cancelled = (): void => fail("cancelled", `the call to "${service}" was cancelled`);
@@ -169,6 +180,7 @@ export class NestUpstreamClient extends UpstreamClient {
         if (settled) return;
         settled = true; clearTimeout(timer); o.signal.removeEventListener("abort", cancelled);
         if ("error" in a) request?.destroy();
+        if (payload && !Buffer.isBuffer(payload)) payload.destroy(); // the answer is known: what was not sent is not needed
         done(a);
       };
       const timer = setTimeout(() => fail("timeout", `"${service}" did not answer in time`), Math.max(1, o.deadlineAt - Date.now()));
@@ -176,14 +188,32 @@ export class NestUpstreamClient extends UpstreamClient {
       o.signal.addEventListener("abort", cancelled, { once: true });
       const options = { host: t.host, port: t.port, ...r, timeout: this.limits.upstreamTimeoutMs };
       const onResponse = (res: IncomingMessage): void => {
+        const status = res.statusCode ?? 0, answered = (): Record<string, string> => Object.fromEntries(Object.entries(res.headers).filter(([k, v]) => k !== "set-cookie" && v !== undefined).map(([k, v]) => [k, String(v)]));
+        const tooLarge = `the response of "${service}" is larger than the limit (${o.maxResponse} bytes)`;
+        if (o.stream && status >= 200 && status <= 299) {
+          if (Number(res.headers["content-length"] ?? 0) > o.maxResponse) return fail("response_too_large", tooLarge);
+          // the status is on its way to the client: from here on, a failure can only close the connection
+          let passed = 0, outcome: Outcome = "aborted";
+          const out = new Transform({ transform(c: Buffer, _e, next) { passed += c.length; if (passed > o.maxResponse) { outcome = "response_too_large"; next(new Error(tooLarge)); } else next(null, c); } });
+          const late = (): void => { outcome = "timeout"; out.destroy(new Error(`"${service}" did not finish in time`)); };
+          const deadline = setTimeout(late, Math.max(1, o.deadlineAt - Date.now()));
+          request?.on("timeout", late);
+          res.once("aborted", () => { outcome = "bad_gateway"; });
+          pipeline(res, out, (e) => {
+            clearTimeout(deadline);
+            if (e) { request?.destroy(); if (outcome !== "aborted") log("warn", "a download stopped before its end", { component: "upstream-client", service, reason: outcome }); }
+            o.ended(e ? outcome : "ok");
+          });
+          return finish({ answer: { status, headers: answered(), body: Buffer.alloc(0), stream: out } });
+        }
         const chunks: Buffer[] = [];
         let size = 0;
         res.on("data", (c: Buffer) => {
           size += c.length;
-          if (size > o.maxResponse) fail("response_too_large", `the response of "${service}" is larger than the limit (${o.maxResponse} bytes)`); else chunks.push(c);
+          if (size > o.maxResponse) fail("response_too_large", tooLarge); else chunks.push(c);
         });
         res.on("error", () => fail("invalid_response", `the response of "${service}" was interrupted`));
-        res.on("end", () => finish({ answer: { status: res.statusCode ?? 0, headers: Object.fromEntries(Object.entries(res.headers).filter(([k, v]) => k !== "set-cookie" && v !== undefined).map(([k, v]) => [k, String(v)])), body: Buffer.concat(chunks) } }));
+        res.on("end", () => finish({ answer: { status, headers: answered(), body: Buffer.concat(chunks) } }));
       };
       // a redirect is an answer like any other: it is never followed, so a service cannot steer a call to another host
       request = t.material ? httpsRequest({ ...options, agent: t.material.current(), ...(t.material.serverName ? { servername: t.material.serverName } : {}) }, onResponse) : httpRequest(options, onResponse);
@@ -195,7 +225,9 @@ export class NestUpstreamClient extends UpstreamClient {
         else if (code === "ETIMEDOUT") fail("timeout", `"${service}" did not answer in time`, true);
         else fail("invalid_response", `the exchange with "${service}" was interrupted`, RESET.has(code));
       });
-      request.end(payload);
+      if (!payload || Buffer.isBuffer(payload)) { request.end(payload); return; }
+      payload.once("error", () => fail("invalid_response", `the files for "${service}" could not be read`));
+      payload.pipe(request); // the next chunk is read from disk only when the service accepted the previous one
     });
   }
 }

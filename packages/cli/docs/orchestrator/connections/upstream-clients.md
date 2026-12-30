@@ -19,7 +19,7 @@ async findAll(@Req() req: IncomingMessage, @Res() res: ServerResponse) {
 }
 ```
 
-with `metadata: { service: "catalog" }` on the route. `relay()` (NestJS, on an injected `UpstreamClient`) answers with the status and the JSON body of the service; `forward` (PSO) streams the request and the answer. Both refuse a service that differs from the route's declared one, so the route registry stays the single source of truth.
+with `metadata: { service: "catalog" }` on the route. `relay()` (NestJS, on an injected `UpstreamClient`) answers with the status and the JSON body of the service; `forward` (PSO) streams the request and the answer. Files have their own calls ([file uploads and downloads](/orchestrator/requests/file-uploads)). Both refuse a service that differs from the route's declared one, so the route registry stays the single source of truth.
 
 ## Where services come from
 
@@ -120,7 +120,7 @@ TLS, mutual TLS, credential-forwarding policy per upstream and certificate rotat
 
 ## Uploads and downloads
 
-This part is for the PSO orchestrator: the NestJS one has no file transfer yet. `forward()` relays the request exactly as it arrived. Files get two dedicated methods, both on the same `Upstream` provider, both bound to the route's declared `metadata.service`:
+This part is for the PSO orchestrator; NestJS and Fastify send files with `relay()` and `relayDownload()` ([examples](/orchestrator/requests/file-uploads#2-the-routes)). `forward()` relays the request exactly as it arrived. Files get two dedicated methods, both on the same `Upstream` provider, both bound to the route's declared `metadata.service`:
 
 | Method | Use | What it guarantees |
 |---|---|---|

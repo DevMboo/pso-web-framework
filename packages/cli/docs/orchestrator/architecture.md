@@ -58,10 +58,11 @@ pso create orchestrator gateway --runtime fastify
 | modules, routes, scopes, DTOs, problems, limits | the same: `MODULE.pso.ts`, `ROUTES.pso.ts`, `@pso/security`, `@pso/http` | the same | the same |
 | generators, reference CRUD, frontend types | yes | yes | yes |
 | `pso dev`, tests, container, mutual TLS | yes | yes | yes |
-| [Channels](/orchestrator/connections/channels), [file uploads](/orchestrator/requests/file-uploads), [Dispatch](/dispatch/overview) in the orchestrator | not yet | not yet | yes |
+| [Channels](/orchestrator/connections/channels), [file uploads](/orchestrator/requests/file-uploads), [Dispatch](/dispatch/overview) in the orchestrator | yes | yes | yes |
+| passing a request on as a stream, without reading it (`Upstream.forward`) | no | no | yes |
 | the 0.1 layout (`--structure legacy`) | no | no | yes |
 
-Choose NestJS when your team knows it or wants its controllers and injection. Choose Fastify when you want few dependencies or a Fastify plugin. Choose PSO when the orchestrator itself needs real-time channels, file transfer or events. A workspace may have more than one kind.
+Choose NestJS when your team knows it or wants its controllers and injection. Choose Fastify when you want few dependencies or a Fastify plugin. Choose PSO when you want no other framework, or must pass large requests on without reading them. A workspace may have more than one kind.
 
 ## What it is responsible for
 

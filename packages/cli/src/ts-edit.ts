@@ -20,7 +20,7 @@ export function addNamedImport(text: string, module: string, names: string[]): s
       if (!ts.isStringLiteral(st.moduleSpecifier) || st.moduleSpecifier.text !== module) continue;
       const nb = st.importClause?.namedBindings;
       if (st.importClause?.isTypeOnly || !nb || !ts.isNamedImports(nb)) continue;
-      if (nb.elements.some((e) => e.name.text === name)) { handled = true; break; }
+      if (nb.elements.some((e) => e.name.text === name.replace(/^type /, ""))) { handled = true; break; }
       const end = nb.elements.length ? nb.elements[nb.elements.length - 1]!.getEnd() : nb.getStart() + 1;
       out = splice(out, end, nb.elements.length ? `, ${name}` : ` ${name} `);
       handled = true; break;

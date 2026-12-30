@@ -1,13 +1,13 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { formatDiagnostic, findWorkspaceRoot, loadWorkspace, NAME_PATTERNS, ORCHESTRATORS, type Diagnostic } from "@pso/core";
+import { formatDiagnostic, findWorkspaceRoot, loadWorkspace, NAME_PATTERNS, type Diagnostic } from "@pso/core";
 import { CliError, writeFiles } from "./fsx.ts";
 import { str } from "./args.ts";
 import { pascal } from "./templates.ts";
 import { emit, make, resolveProject, type Command, type Ctx } from "./commands.ts";
 import { analyzeOrchestrator } from "./http-static.ts";
 import { addController, addProvider, addRoute, applyPlan, classify, dtoSource, emptyPlan, ensureModule, modulePaths, type Plan } from "./http-gen.ts";
-import { orchestratorRuntimeAt, orchestratorStructure } from "./project-structure.ts";
+import { orchestratorStructure } from "./project-structure.ts";
 
 const dry = (ctx: Ctx) => ctx.flags["dry-run"] === true;
 const key = (d: Diagnostic) => `${d.code}|${d.file ?? ""}|${d.message}`;
@@ -103,7 +103,6 @@ export const HTTP_COMMANDS: Record<string, Command> = {
     // modular: dto/request/ by default, dto/response/ with --response; 0.1: dto/
     const rel = modulePaths(root).dto(mod, name, ctx.flags["response"] === true ? "response" : "request");
     if (existsSync(join(root, rel))) throw new CliError(`${rel} already exists`);
-    if (/:files?(:|,|$)/.test(str(ctx.flags["fields"]) ?? "") && !ORCHESTRATORS[orchestratorRuntimeAt(root)].messaging) throw new CliError(`File fields are not available for a ${ORCHESTRATORS[orchestratorRuntimeAt(root)].framework} orchestrator yet`, "Nothing was changed. An orchestrator created with --runtime pso has them");
     plan.create[rel] = dtoSource(`${pascal(name)}Dto`, str(ctx.flags["fields"]));
     return runPlan(ctx, root, plan);
   }, "pso make:dto <module> <name> [--response] [--fields \"name:string:min=3,email:email,age?:integer:min=18,document:file:mime=application/pdf:size=10MB\"]   [--service <orchestrator>] [--dry-run] [--json]   (Spring: pso make:dto <name> --service <svc> [--dry-run] [--force] [--json])", { node: ["fields"], spring: ["force"] }),

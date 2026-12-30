@@ -15,8 +15,8 @@ function splitImport(text: string): string {
   });
 }
 
-const INJECTED = "other providers of the module, Upstream, UpstreamClient, Dispatch.", INJECTED_HERE = "other providers of the module, UpstreamClient.";
-/** The same class for a Fastify orchestrator, which keeps the decorators of @pso/http but gives a class only UpstreamClient. */
+const INJECTED = "other providers of the module, Upstream, UpstreamClient, Dispatch.", INJECTED_HERE = "other providers of the module, UpstreamClient, Dispatch.";
+/** The same class for a Fastify orchestrator, which keeps the decorators of @pso/http but has no Upstream (relay() takes its place). */
 export const fastifyInjectable = (text: string): string => text.replace(INJECTED, INJECTED_HERE);
 
 /** A provider, service, hook or client written with @Injectable of @pso/http. */

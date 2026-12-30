@@ -237,15 +237,6 @@ test("start-up refuses bodies that are not DTOs", async () => {
   await refused(oneModule(`@Post() a(@Body(Other) b: Other) { return b; }`, route, { before: "class Other {}" }), /PSO_DTO_REQUIRED/);
 });
 
-test("start-up refuses the features this orchestrator does not have: Dispatch, Channels, uploads", async () => {
-  const get = oneModule(`@Get("/a") a() { return 1; }`, `{ method: "GET", path: "/one/a", controller: c, action: "a", ${PUBLIC} }`);
-  await refused(get, /PSO_FASTIFY_UNSUPPORTED PSO Dispatch .*--runtime pso/, { PSO_DISPATCH_ENABLED: "true" });
-  await refused({ ...get, "dispatch/x.ts": "export {};" }, /PSO Dispatch/);
-  await refused(get, /PSO Dispatch/, {}, { dispatch: { enabled: true } });
-  await refused(oneModule(`@Get("/a") a() { return 1; }`, `{ method: "GET", path: "/one/a", controller: c, action: "a", ${PUBLIC} }`, { module: `, channels: [class X {}]` }), /PSO Channels/);
-  await refused(oneModule(`@Post() a(@Body(Up) b: Up) { return 1; }`, `{ method: "POST", path: "/one", controller: c, action: "a", ${PUBLIC} }`, { before: `import { FileField } from "@pso/http"; @Dto() class Up { @FileField({ maxBytes: 10, types: ["image/png"] } as any) f!: any }` }), /a file upload \(OneController\.a\)/);
-});
-
 test("start-up refuses protected routes without token settings", async () => {
   const f = appOf(ITEMS);
   try { await assert.rejects(createTestOrchestrator({ appDir: f.appDir, workspaceFile, env: {} }), /security initialization failed/); } finally { f.remove(); }

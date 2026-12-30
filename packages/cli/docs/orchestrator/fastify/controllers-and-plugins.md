@@ -55,6 +55,8 @@ return relay(this.services, "catalog", "GET", "/products/:id", { params: { id },
 
 A `400`, `404` or `409` of the service keeps its status. Any other failure is a `502`, `503` or `504` problem without details of the service. The route must name the service in `metadata.service`.
 
+`relay()` also sends a DTO that has files, and `relayDownload()` returns a file of the service ([file uploads and downloads](/orchestrator/requests/file-uploads)).
+
 ## Plugins and hooks
 
 `configure` runs once, before the routes are registered:

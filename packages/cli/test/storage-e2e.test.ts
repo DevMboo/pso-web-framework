@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { exportJWK, exportSPKI, generateKeyPair, SignJWT } from "jose";
 import { buildGateway, expectProblem, type Gw } from "./gw-fixture.ts";
-import { randomPort } from "./helpers.ts";
+import { killTree, randomPort } from "./helpers.ts";
 
 /**
  * PSO Storage across BOTH runtimes, no fakes in between: a real Node orchestrator (multipart binding, validation, forwardUpload /
@@ -127,7 +127,7 @@ test("employee documents across both runtimes: HR uploads a PDF, an authorized u
   ], { stdio: ["ignore", "pipe", "pipe"], shell: false });
   spring.stdout!.on("data", (d: Buffer) => { springLogs += d; });
   spring.stderr!.on("data", (d: Buffer) => { springLogs += d; });
-  cleanup.push(() => { spring.kill(); spring.stdout?.destroy(); spring.stderr?.destroy(); spring.unref(); });
+  cleanup.push(() => { killTree(spring); });
   for (let i = 0; i < 300 && !/Started DocsApp/.test(springLogs) && spring.exitCode === null; i++) await new Promise((r) => setTimeout(r, 200));
   assert.match(springLogs, /Started DocsApp/, `the Spring service did not start:\n${springLogs.slice(-3000)}`);
 

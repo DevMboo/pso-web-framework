@@ -8,4 +8,4 @@ export { CurrentPrincipal } from "./access.ts";
 export { check, uuid } from "./input.ts";
 export { currentOrchestratorRequest, type OrchestratorRequest } from "./context.ts";
 export { nestControllerModel, BUILTINS } from "./model.ts";
-export { relay, type RelayOptions } from "./relay.ts";
+export { relay, relayDownload, Download, type RelayOptions, type RelayDownloadOptions } from "./relay.ts";

@@ -8,7 +8,6 @@ import { WORKSPACE_FILE, closeDiscoveryCache, discoveryCacheDisabled, findWorksp
 import { pluginCommand } from "./commands-plugin.ts";
 import { INFRA_DIR, INFRA_WORK_DIR, ensureWorkDir } from "@pso/infra";
 
-import { refuseWithoutMessaging } from "./orchestrators.ts";
 import { NOT_IMPLEMENTED } from "./unimplemented.ts";
 export { NOT_IMPLEMENTED };
 
@@ -69,7 +68,6 @@ export async function run(argv: string[], cwd: string, print: (s: string) => voi
     openDiscoveryCache(cacheRoot, [CLI_VERSION, wsText], { file: join(cacheRoot, ...DISCOVERY_CACHE_PATH.split("/")), prepare: () => { ensureWorkDir(cacheRoot, "cache"); } });
   }
   try {
-    refuseWithoutMessaging(command, { cwd, flags: parsed.flags });
     return await cmd.run({ cwd, positionals: parsed.positionals, flags: parsed.flags, print });
   } catch (e) {
     if (e instanceof CliError) { printErr(`error: ${e.message}${e.hint ? `\nhint: ${e.hint}` : ""}`); return e.exitCode; }

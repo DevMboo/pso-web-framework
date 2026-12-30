@@ -138,10 +138,15 @@ void startOrchestrator({ appDir: __dirname, port: {{port}}, configure: async (ap
 A plugin sees the requests of declared routes only. A route it registers answers 404, because `ROUTES.pso.ts` does not declare it. An action
 receives the request and the reply of Fastify with `@Req() req: FastifyRequest` and `@Res() reply: FastifyReply`.
 
-## Not available here yet
+## Real time, events and files
 
-PSO Channels, file uploads and downloads, and PSO Dispatch. The commands say so and change nothing. An orchestrator created with
-`pso create orchestrator <name> --runtime pso` has them.
+| You need | Commands |
+|---|---|
+| to tell the browser that something happened | `pso make:channel`, then inject `ChannelPublisher` of `@pso/channels` |
+| to publish or consume events (Redis, RabbitMQ, Kafka) | `pso dispatch:install <provider>`, `pso make:dispatch-event`, `pso make:dispatch-handler`; inject `Dispatch` of `@pso/dispatch` |
+| to deliver the events of the services to the browser | `pso channels:enable --service <name>`, for the service and for this orchestrator |
+| to receive a file for a service | `pso make:dto <module> photo --fields "image:file:mime=image/png:size=5MB"`, then `pso make:route ... --upstream <service> --dto photo` |
+| to return a file of a service | `pso make:route ... --upstream <service> --download --max-download 20MB` |
 
 ## Run
 

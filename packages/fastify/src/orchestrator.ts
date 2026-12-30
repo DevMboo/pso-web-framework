@@ -9,15 +9,18 @@ import fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest, 
 import { detectNodeStructure, findWorkspaceRoot, nodeLayout, WORKSPACE_FILE, type ActiveRoute } from "@pso/core";
 import { runInSecurityContext, SecurityConfigError, SecurityInitError, SecurityRuntime, type JwksDeps } from "@pso/security";
 import {
-  buildProblem, checkDeclaration, checkProjectConfig, clientAddress, configureLogging, describeError, effectiveEnv, fileFieldsOf, isActionResult, isDto, loadDiagnostics, loadHttpLimits, loadOtlp,
+  buildProblem, checkDeclaration, checkProjectConfig, clientAddress, configureLogging, describeError, effectiveEnv, isActionResult, isDto, loadDiagnostics, loadHttpLimits, loadOtlp,
   loadRateLimitConfig, loadSecretFiles, LocalRateLimiter, log, OwnedResources, PROBLEM_CONTENT_TYPE, Readiness, RedisRateLimiter, shutdownOnSignals, StartupError, startOtel, Telemetry, tokenMatches, traceContextFrom,
-  traceparentOf, UpstreamClient, validatorsOf, type FieldValidator, type HttpLimits, type OnReady, type OnShutdown,
+  traceparentOf, UpstreamClient, validatorsOf, type FieldValidator, type HttpLimits, type OnReady, type OnShutdown, type OtelRuntime,
 } from "@pso/http";
 import { installJwtGuard, loadComponents } from "./components.ts";
 import { currentOrchestratorRequest, runWithRequest, type OrchestratorRequest } from "./context.ts";
 import { container, controllerOf, loadModel, modulesRootOf, parametersOf, routeMatcher, type Ctor } from "./model.ts";
 import { answerError, applyPolicy, argumentsOf, rateHeaders, rateRefusal, Refused, sendProblem, type RateLimiting } from "./pipeline.ts";
+import { prepareMessaging, usesChannels } from "./messaging.ts";
+import { isDownload } from "./relay.ts";
 import { refuse } from "./start-error.ts";
+import { Uploads } from "./uploads.ts";
 import { loadUpstreamServices, FastifyUpstreamClient } from "./upstream.ts";
 
 export interface OrchestratorOptions {
@@ -65,6 +68,7 @@ const json = (res: ServerResponse, status: number, value: unknown): void => {
 /** What an action returned, sent through Fastify, so the hooks of its plugins see it. */
 function answer(reply: FastifyReply, value: unknown, successful: number): FastifyReply {
   if (reply.sent || reply.raw.headersSent) return reply; // the action answered itself, with @Res()
+  if (isDownload(value)) return reply.code(value.status).headers(value.headers).send(value.stream);
   const explicit = isActionResult(value), status = explicit ? value.status : successful, body = explicit ? value.body : value;
   if (explicit) for (const [k, v] of Object.entries(value.headers)) reply.header(k, v);
   reply.code(status);
@@ -91,20 +95,6 @@ function nameOf(projectDir: string, env: NodeJS.ProcessEnv): string {
   try { declared = (JSON.parse(readFileSync(join(projectDir, "package.json"), "utf8")) as { name?: unknown }).name; } catch { /* no package.json */ }
   const raw = env["PSO_SERVICE"] ?? (typeof declared === "string" && declared ? declared.replace(/^@[^/]+\//, "") : basename(projectDir));
   return raw.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "orchestrator";
-}
-
-/** What this orchestrator does not have is refused at start-up, never ignored. */
-function refuseUnsupported(appDir: string, projectDir: string, env: NodeJS.ProcessEnv, modules: ReturnType<typeof loadModel>["modules"]): void {
-  const issues: Array<{ code: string; message: string }> = [];
-  const add = (message: string): void => { issues.push({ code: "PSO_FASTIFY_UNSUPPORTED", message: `${message} is not available in the Fastify orchestrator; an orchestrator created with --runtime pso has it` }); };
-  let configured = false;
-  try { configured = (JSON.parse(readFileSync(join(projectDir, "pso.config.json"), "utf8")) as { dispatch?: { enabled?: unknown } }).dispatch?.enabled === true; } catch { /* no configuration file */ }
-  if (existsSync(join(appDir, "dispatch")) || env["PSO_DISPATCH_ENABLED"] === "true" || configured) add("PSO Dispatch");
-  for (const m of modules) {
-    if (m.def?.channels?.length) add(`PSO Channels (module "${m.model.dir}")`);
-    for (const c of (m.def?.controllers ?? []) as Ctor[]) for (const a of Object.getOwnPropertyNames(c.prototype)) for (const p of parametersOf(c, a)) if (p.kind === "body" && isDto(p.dto) && fileFieldsOf(p.dto as Ctor).size) add(`a file upload (${c.name}.${a})`);
-  }
-  if (issues.length) refuse("this application uses a feature this orchestrator does not have", issues);
 }
 
 /** Parameters are checked before the first request. A body that is not a DTO would reach the services unchecked; a DTO rule that cannot run would only fail with the first request. */
@@ -149,7 +139,7 @@ async function rateLimiting(env: NodeJS.ProcessEnv, projectDir: string, owned: O
   } catch (e) { return refuse("rate limiting could not start", [{ code: "PSO_RATE_LIMIT_CONFIG", message: (e as Error).message.split("\nnothing was started")[0]! }]); }
 }
 
-const RELEASE_ORDER = ["hooks", "probes", "rate-limit", "fastify", "security", "otel", "http"];
+const RELEASE_ORDER = ["hooks", "probes", "channels", "dispatch", "rate-limit", "fastify", "security", "otel", "http"];
 const HEADERS = { "x-content-type-options": "nosniff", "cache-control": "no-store", "content-security-policy": "default-src 'none'; frame-ancestors 'none'" } as const;
 const pathOf = (req: IncomingMessage): string => (req.url ?? "/").split("?")[0]!;
 
@@ -192,7 +182,6 @@ async function build(o: OrchestratorOptions, owned: OwnedResources): Promise<Pso
     throw new StartupError(`route validation failed (${model.diagnostics.length} diagnostic(s)); no route was activated`, model.diagnostics);
   }
   const { modules, routes } = model;
-  refuseUnsupported(appDir, projectDir, env, modules);
   checkBodies(modules, routes);
   const missing = new Map<string, string[]>();
   for (const r of routes) for (const name of [...(r.service ? [r.service] : []), ...(r.services ?? [])]) if (!upstreams.has(name)) missing.set(name, [...(missing.get(name) ?? []), `${r.method} ${r.path}`]);
@@ -200,7 +189,7 @@ async function build(o: OrchestratorOptions, owned: OwnedResources): Promise<Pso
 
   // ---- security: configuration and keys, before anything listens ----
   let security: SecurityRuntime | undefined;
-  if (routes.some((r) => r.guards.includes("jwt"))) {
+  if (routes.some((r) => r.guards.includes("jwt")) || usesChannels(modules)) {
     try { security = await SecurityRuntime.initialize({ projectDir, env, sink: securityLine, ...(o.securityDeps ? { deps: o.securityDeps } : {}) }); }
     catch (e) {
       const issues = e instanceof SecurityConfigError ? e.issues : [{ code: e instanceof SecurityInitError ? "PSO_SEC_INIT" : "PSO_SEC_ERROR", message: (e as Error).message }];
@@ -214,9 +203,11 @@ async function build(o: OrchestratorOptions, owned: OwnedResources): Promise<Pso
   let diagnostics: ReturnType<typeof loadDiagnostics>, otlp: ReturnType<typeof loadOtlp>;
   try { diagnostics = loadDiagnostics(eff); otlp = loadOtlp(env, service); } catch (e) { return refuse("invalid telemetry configuration", [{ code: "PSO_CONFIG_INVALID_VALUE", message: (e as Error).message }]); }
 
+  const messaging = await prepareMessaging({ appDir, projectDir, service, environment, env, effective: eff, modules, owned, telemetry });
+
   // ---- the controllers and what they depend on ----
-  const resolveClass = container([...(o.replace ?? []), [UpstreamClient as unknown as Ctor, new FastifyUpstreamClient(upstreams, limits, telemetry, forward)]]);
-  for (const m of modules) for (const c of [...((m.def?.providers ?? []) as Ctor[]), ...((m.def?.controllers ?? []) as Ctor[])]) {
+  const resolveClass = container([...(o.replace ?? []), [UpstreamClient as unknown as Ctor, new FastifyUpstreamClient(upstreams, limits, telemetry, forward)], ...(messaging.given as ReadonlyArray<readonly [Ctor, unknown]>)]);
+  for (const m of modules) for (const c of [...((m.def?.providers ?? []) as Ctor[]), ...((m.def?.channels ?? []) as Ctor[]), ...((m.def?.controllers ?? []) as Ctor[])]) {
     try { resolveClass(c); } catch (e) { if (e instanceof StartupError) throw e; refuse("a provider or controller could not be created", [{ code: "PSO_FASTIFY_CREATE", message: `${c.name}: ${(e as Error).message.split("\n")[0]!}` }]); }
   }
 
@@ -224,6 +215,7 @@ async function build(o: OrchestratorOptions, owned: OwnedResources): Promise<Pso
   const serverOptions = { maxHeaderSize: limits.maxHeaderBytes, connectionsCheckingInterval: checkMs };
   const waiting = new Set<object>(); // accepted connections whose first request has not arrived yet: a drain gives them a moment
   let inFlight = 0, draining = false;
+  const uploads = new Uploads(limits);
   let receive!: Listener;
   const listener: Listener = (req, res) => { waiting.delete(req.socket); runInSecurityContext(() => receive(req, res)); };
   const server = tls ? createHttpsServer({ ...serverOptions, minVersion: "TLSv1.2", ...tls }, listener) as unknown as Server : createServer(serverOptions, listener);
@@ -316,7 +308,7 @@ async function build(o: OrchestratorOptions, owned: OwnedResources): Promise<Pso
           return undefined;
         },
         handler: async (request, reply) => {
-          const action = async (): Promise<unknown> => controller[route.action]!(...await argumentsOf(params, request, reply, limits.maxBodyBytes, (v) => resolveClass<FieldValidator>(v as Ctor)));
+          const action = async (): Promise<unknown> => controller[route.action]!(...await argumentsOf(params, request, reply, limits.maxBodyBytes, uploads, (v) => resolveClass<FieldValidator>(v as Ctor)));
           const run = route.interceptors.reduceRight<() => Promise<unknown>>((inner, name) => async () => components.interceptors.get(name)!({ req: request.raw, res: reply.raw, route }, inner), action);
           return answer(reply, await run(), successful);
         },
@@ -333,6 +325,7 @@ async function build(o: OrchestratorOptions, owned: OwnedResources): Promise<Pso
     const big = e.code === "HPE_HEADER_OVERFLOW", body = JSON.stringify(buildProblem(big ? 431 : 400, big ? "header_fields_too_large" : "bad_request", { correlationId: randomUUID() }));
     socket.end(`HTTP/1.1 ${big ? "431 Request Header Fields Too Large" : "400 Bad Request"}\r\ncontent-type: ${PROBLEM_CONTENT_TYPE}\r\nconnection: close\r\ncache-control: no-store\r\ncontent-length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
   });
+  if (messaging.realtime) server.on("upgrade", (req: IncomingMessage) => { waiting.delete(req.socket); });
   let stopped: Promise<void> | undefined;
   const stopListening = (): Promise<void> => (stopped ??= new Promise((ok) => { server.close(() => ok()); }));
   owned.add("http", async () => { const done = stopListening(); server.closeAllConnections(); await done; });
@@ -370,10 +363,13 @@ async function build(o: OrchestratorOptions, owned: OwnedResources): Promise<Pso
       if (readyState === "done") throw new Error("listen() was already called");
       readyState = "done";
       try {
+        let otel: OtelRuntime | undefined;
         if (otlp) {
-          const otel = await startOtel(otlp, telemetry, { currentTrace: () => { const t = currentOrchestratorRequest()?.trace; return t ? { traceId: t.traceId, spanId: t.spanId, sampled: t.sampled } : undefined; } });
-          telemetry.sink = otel.sink; owned.add("otel", () => otel.shutdown());
+          otel = await startOtel(otlp, telemetry, { currentTrace: () => { const t = currentOrchestratorRequest()?.trace; return t ? { traceId: t.traceId, spanId: t.spanId, sampled: t.sampled } : messaging.currentTrace(); } });
+          const exporter = otel;
+          telemetry.sink = exporter.sink; owned.add("otel", () => exporter.shutdown());
         }
+        await messaging.start({ server, instance: (c) => resolveClass(c as Ctor), guard: components.guards.get("jwt"), security, readiness, optional, otel, traces: otlp?.traces === true });
         await readiness.probeNow(); owned.add("probes", () => readiness.stop()); readiness.start();
         await new Promise<void>((ok, no) => {
           const failed = (e: NodeJS.ErrnoException): void => no(new StartupError(`cannot listen on ${host}:${port}: ${e.code === "EADDRINUSE" ? "the address is already in use" : e.code ?? e.message}\nnothing was started`, []));

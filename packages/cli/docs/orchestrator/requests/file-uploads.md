@@ -3,12 +3,9 @@ title: File uploads and downloads
 description: Receive multipart uploads in the orchestrator, bind them to a DTO with @FileField, validate them while they stream, forward them to a Spring service and stream downloads back.
 order: 50
 status: implemented
-keywords: [upload, download, multipart, FileField, FilesField, PsoUploadedFile, forwardUpload, forwardDownload, file, mime, signature, MAX_UPLOAD_BYTES, make:dto, storage]
-related: [orchestrator/requests/dto-validation, orchestrator/connections/upstream-clients, backends/spring/storage, security/protection/attack-prevention, reference/error-standard]
+keywords: [upload, download, multipart, FileField, FilesField, PsoUploadedFile, relay, relayDownload, forwardUpload, forwardDownload, file, mime, signature, MAX_UPLOAD_BYTES, make:dto, storage]
+related: [orchestrator/controllers, orchestrator/requests/dto-validation, orchestrator/connections/upstream-clients, backends/spring/storage, security/protection/attack-prevention, reference/error-standard]
 ---
-> [!NOTE]
-> File transfer runs in the [PSO orchestrator](/orchestrator/pso/overview) (`pso create orchestrator <name> --runtime pso`). The NestJS orchestrator does not have it yet: its commands refuse.
-
 ## What it is
 
 The orchestrator receives `multipart/form-data`, binds files and ordinary fields to a `@Dto` class, checks them, and forwards the validated files to the Spring service that owns the business rules and the storage. You never parse a multipart body in a controller and you never see a physical path.
@@ -16,8 +13,8 @@ The orchestrator receives `multipart/form-data`, binds files and ordinary fields
 | Step | Where | Who |
 |---|---|---|
 | authenticate, authorize (scopes), rate limit | before the body is read | orchestrator |
-| parse, bound, spool to private temporary files, validate | `@Body(Dto)` | orchestrator |
-| rebuild a clean multipart request and stream it | `Upstream.forwardUpload` | orchestrator |
+| parse, bound, spool to private temporary files, validate | the DTO of the body | orchestrator |
+| rebuild a clean multipart request and stream it | `relay()` (NestJS, Fastify) or `Upstream.forwardUpload` (PSO) | orchestrator |
 | business authorization, storage, metadata | the Spring service ([Storage](/backends/spring/storage)) | the service |
 
 ## 1. The upload DTO
@@ -56,7 +53,29 @@ Files can only be declared at the top level of a DTO. Unknown form fields (and f
 
 ## 2. The routes
 
-```typescript
+```typescript tech="nestjs"
+import { Body, Controller, Get, Param, Post } from "@nestjs/common";
+import { UpstreamClient } from "@pso/http";
+import { relay, relayDownload } from "@pso/nestjs";
+import { UploadDocumentDto } from "../dto/request/upload-document.dto";
+
+@Controller("employees")
+export class DocumentsController {
+  constructor(private readonly services: UpstreamClient) {}
+
+  @Post("/:id/documents")
+  async upload(@Param("id") id: string, @Body() body: UploadDocumentDto) {
+    return relay(this.services, "hr-service", "POST", "/employees/:id/documents", { params: { id }, body, credentials: "caller" });
+  }
+
+  @Get("/:id/documents/:fileId")
+  async download(@Param("id") id: string, @Param("fileId") fileId: string) {
+    return relayDownload(this.services, "hr-service", "/employees/:id/documents/:fileId", { params: { id, fileId }, credentials: "caller", maxResponseBytes: 50_000_000 });
+  }
+}
+```
+
+```typescript tech="pso"
 @Controller()
 @RestController("/employees")
 export class DocumentsController {
@@ -73,6 +92,8 @@ export class DocumentsController {
   }
 }
 ```
+
+In a [Fastify orchestrator](/orchestrator/fastify/overview) the two calls are the NestJS ones, imported from `@pso/fastify`, and the decorators are those of `@pso/http`: `@Body(UploadDocumentDto) body: UploadDocumentDto`.
 
 Declare both in `ROUTES.pso.ts` with `security: { guard: "jwt", scopes: [...] }` and `metadata: { service: "hr-service" }` like any forwarded route. The generators write all of this:
 
@@ -113,7 +134,7 @@ The identifier, size and checksum vary per run. Both of the following are assert
 - **Streaming and backpressure.** The body is consumed chunk by chunk; the next chunk is not read until the previous one reached the file system. Memory does not grow with the file (a test streams 400 MB and asserts the retained memory plateaus).
 - **Limits during streaming.** A lying `Content-Length` does not help: bytes are counted as they arrive. The budget of a route comes from its DTO (every `maxSize * maxFiles` plus the ordinary fields), never above `MAX_UPLOAD_BYTES`; the ordinary fields share `MAX_BODY_BYTES`; `MAX_MULTIPART_PARTS` bounds the parts; `MAX_CONCURRENT_UPLOADS` bounds simultaneous uploads (`503` + `Retry-After`).
 - **Private temporary files.** One `0700` directory per request, files named with random bytes (never the client\'s name), removed when the response ends: on success, on every error and when the client disconnects.
-- **A fresh request to the service.** `forwardUpload` re-encodes only the validated, declared fields and files. The client\'s raw body, boundary, `Content-Type` and `x-pso-*` headers are never relayed; the bearer travels only as your [upstream policy](/security/transport/service-identity) allows, so the service authenticates the caller itself.
+- **A fresh request to the service.** The orchestrator re-encodes only the validated, declared fields and files. The client\'s raw body, boundary, `Content-Type` and `x-pso-*` headers are never relayed; the bearer travels only as your [upstream policy](/security/transport/service-identity) allows, so the service authenticates the caller itself.
 - **Compatibility.** `@Body()` and `@Body(Dto)` without file fields behave as before; a DTO with file fields answers `415` to a JSON body.
 
 ## 5. Errors
@@ -132,7 +153,9 @@ The client closing the connection mid-upload cannot be answered; the partial fil
 
 ## 6. Downloads
 
-`forwardDownload` streams the service\'s response with backpressure. On a `2xx` it adds `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox`, `Cache-Control: private, no-store` and `Content-Disposition: attachment` when the service sent no disposition. Error responses are relayed untouched. The size cap is per call (`maxResponseBytes`); a plain `forward()` keeps `MAX_UPSTREAM_RESPONSE_BYTES`. Authorization of **who may read which file** belongs to the service: possessing an id grants nothing.
+`relayDownload` (NestJS, Fastify) and `forwardDownload` (PSO) stream the service\'s response with backpressure. On a `2xx` it adds `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox`, `Cache-Control: private, no-store` and `Content-Disposition: attachment` when the service sent no disposition. A `Range` of the request reaches the service. The size cap is per call (`maxResponseBytes`); a plain `forward()` keeps `MAX_UPSTREAM_RESPONSE_BYTES`. Authorization of **who may read which file** belongs to the service: possessing an id grants nothing.
+
+What the client receives when the service refuses depends on the orchestrator. PSO sends the answer of the service as it is. NestJS and Fastify answer with a problem of their own: a `400`, `403`, `404` or `409` keeps its status and the safe `detail` of the service, and so do `413` and `415` for an upload and `416` for a download; anything else is a `502`, `503` or `504`.
 
 ## Production considerations
 
@@ -145,10 +168,11 @@ The client closing the connection mid-upload cannot be answered; the partial fil
 
 | Mistake | What happens | Fix |
 |---|---|---|
-| `@Body() dto: UploadDocumentDto` without the class in the decorator | no file binding | `@Body(UploadDocumentDto)` |
+| `@Body() dto: UploadDocumentDto` without the class in the decorator (PSO, Fastify) | no file binding | `@Body(UploadDocumentDto)` |
 | `document: File` as the property type | the global DOM `File` is not the value | `PsoUploadedFile` |
 | listing `application/msword` in `mimeTypes` | start-up error: no signature check | list verifiable types or set `unverified: true` knowingly |
-| using `forward()` for an upload route that has a DTO | the body was already consumed and validated; the client\'s bytes are replayed unvalidated framing | `forwardUpload` |
+| `import type` for the DTO in a NestJS controller | the rules are lost: start-up refuses the route | `import { UploadDocumentDto }` |
+| using `forward()` for an upload route that has a DTO (PSO) | the body was already consumed and validated; the client\'s bytes are replayed unvalidated framing | `forwardUpload` |
 | a `maxSize` above `MAX_UPLOAD_BYTES` | files are refused by the route budget first | raise `MAX_UPLOAD_BYTES` deliberately |
 
 ## Next steps

@@ -5,15 +5,16 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createServer as createHttpsServer } from "node:https";
 import { BlockList, isIP, type AddressInfo } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
+import { pipeline } from "node:stream";
 import { Module, StreamableFile, VersioningType, type DynamicModule, type LoggerService } from "@nestjs/common";
 import { ModuleRef, NestFactory } from "@nestjs/core";
 import { ExpressAdapter, type NestExpressApplication } from "@nestjs/platform-express";
 import { detectNodeStructure, findWorkspaceRoot, nodeLayout, WORKSPACE_FILE, type ActiveRoute } from "@pso/core";
 import { runInSecurityContext, SecurityConfigError, SecurityInitError, SecurityRuntime, type JwksDeps } from "@pso/security";
 import {
-  buildProblem, checkDeclaration, checkProjectConfig, clientAddress, configureLogging, describeError, effectiveEnv, fileFieldsOf, isActionResult, isDto, loadDiagnostics, loadHttpLimits, loadOtlp,
+  buildProblem, checkDeclaration, checkProjectConfig, clientAddress, configureLogging, describeError, effectiveEnv, isActionResult, isDto, loadDiagnostics, loadHttpLimits, loadOtlp,
   loadRateLimitConfig, loadSecretFiles, LocalRateLimiter, log, OwnedResources, PROBLEM_CONTENT_TYPE, Readiness, RedisRateLimiter, shutdownOnSignals, StartupError, startOtel, Telemetry, tokenMatches, traceContextFrom,
-  traceparentOf, UpstreamClient, validatorsOf, type FieldValidator, type HttpLimits, type OnReady, type OnShutdown,
+  traceparentOf, UpstreamClient, validatorsOf, type FieldValidator, type HttpLimits, type OnReady, type OnShutdown, type OtelRuntime,
 } from "@pso/http";
 import { rateHeaders, rateRefusal, RouteGuard, RouteInterceptor, type RateLimiting } from "./access.ts";
 import { installJwtGuard, loadComponents } from "./components.ts";
@@ -21,7 +22,10 @@ import { currentOrchestratorRequest, runWithRequest, type OrchestratorRequest } 
 import { DtoPipe } from "./input.ts";
 import { applyRoutes, byPrecedence, loadModel, modulesRootOf, nestModules, parametersOf, routeMatcher, type Ctor } from "./model.ts";
 import { ProblemFilter, sendProblem } from "./problems.ts";
+import { prepareMessaging, usesChannels } from "./messaging.ts";
 import { refuse } from "./start-error.ts";
+import { Uploads } from "./uploads.ts";
+import { isDownload } from "./relay.ts";
 import { loadUpstreamServices, NestUpstreamClient } from "./upstream.ts";
 
 export interface OrchestratorOptions {
@@ -67,6 +71,7 @@ class PsoExpressAdapter extends ExpressAdapter {
   override reply(res: ServerResponse, body: unknown, statusCode?: number): unknown {
     if (res.headersSent) return undefined;
     if (body instanceof StreamableFile) return super.reply(res, body, statusCode) as unknown;
+    if (isDownload(body)) { res.writeHead(body.status, body.headers); pipeline(body.stream, res, () => undefined); return undefined; }
     const explicit = isActionResult(body), status = explicit ? body.status : (statusCode ?? res.statusCode), value = explicit ? body.body : body;
     if (explicit) for (const [k, v] of Object.entries(body.headers)) res.setHeader(k, v);
     if (status === 204 || status === 304) { res.writeHead(status); res.end(); return undefined; }
@@ -103,20 +108,6 @@ function nameOf(projectDir: string, env: NodeJS.ProcessEnv): string {
   try { declared = (JSON.parse(readFileSync(join(projectDir, "package.json"), "utf8")) as { name?: unknown }).name; } catch { /* no package.json */ }
   const raw = env["PSO_SERVICE"] ?? (typeof declared === "string" && declared ? declared.replace(/^@[^/]+\//, "") : basename(projectDir));
   return raw.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "orchestrator";
-}
-
-/** What this orchestrator does not have is refused at start-up, never ignored. */
-function refuseUnsupported(appDir: string, projectDir: string, env: NodeJS.ProcessEnv, modules: ReturnType<typeof loadModel>["modules"]): void {
-  const issues: Array<{ code: string; message: string }> = [];
-  const add = (message: string): void => { issues.push({ code: "PSO_NESTJS_UNSUPPORTED", message: `${message} is not available in the NestJS orchestrator; an orchestrator created with --runtime pso has it` }); };
-  let configured = false;
-  try { configured = (JSON.parse(readFileSync(join(projectDir, "pso.config.json"), "utf8")) as { dispatch?: { enabled?: unknown } }).dispatch?.enabled === true; } catch { /* no configuration file */ }
-  if (existsSync(join(appDir, "dispatch")) || env["PSO_DISPATCH_ENABLED"] === "true" || configured) add("PSO Dispatch");
-  for (const m of modules) {
-    if (m.def?.channels?.length) add(`PSO Channels (module "${m.model.dir}")`);
-    for (const c of (m.def?.controllers ?? []) as Ctor[]) for (const a of Object.getOwnPropertyNames(c.prototype)) for (const p of parametersOf(c, a)) if (p.body && isDto(p.type) && fileFieldsOf(p.type as Ctor).size) add(`a file upload (${c.name}.${a})`);
-  }
-  if (issues.length) refuse("this application uses a feature this orchestrator does not have", issues);
 }
 
 /** Parameters are checked before the first request. A body that is not a DTO would reach the services unchecked; a DTO rule that cannot run would only fail with the first request. */
@@ -164,7 +155,7 @@ async function rateLimiting(env: NodeJS.ProcessEnv, projectDir: string, owned: O
   } catch (e) { return refuse("rate limiting could not start", [{ code: "PSO_RATE_LIMIT_CONFIG", message: (e as Error).message.split("\nnothing was started")[0]! }]); }
 }
 
-const RELEASE_ORDER = ["hooks", "probes", "rate-limit", "nest", "security", "otel", "http"];
+const RELEASE_ORDER = ["hooks", "probes", "channels", "dispatch", "rate-limit", "nest", "security", "otel", "http"];
 const HEADERS = { "x-content-type-options": "nosniff", "cache-control": "no-store", "content-security-policy": "default-src 'none'; frame-ancestors 'none'" } as const;
 const pathOf = (req: IncomingMessage): string => (req.url ?? "/").split("?")[0]!;
 
@@ -207,7 +198,6 @@ async function build(o: OrchestratorOptions, create: CreateNest, owned: OwnedRes
     throw new StartupError(`route validation failed (${model.diagnostics.length} diagnostic(s)); no route was activated`, model.diagnostics);
   }
   const { modules, routes } = model;
-  refuseUnsupported(appDir, projectDir, env, modules);
   checkBodies(modules, routes);
   const missing = new Map<string, string[]>();
   for (const r of routes) for (const name of [...(r.service ? [r.service] : []), ...(r.services ?? [])]) if (!upstreams.has(name)) missing.set(name, [...(missing.get(name) ?? []), `${r.method} ${r.path}`]);
@@ -215,7 +205,7 @@ async function build(o: OrchestratorOptions, create: CreateNest, owned: OwnedRes
 
   // ---- security: configuration and keys, before anything listens ----
   let security: SecurityRuntime | undefined;
-  if (routes.some((r) => r.guards.includes("jwt"))) {
+  if (routes.some((r) => r.guards.includes("jwt")) || usesChannels(modules)) {
     try { security = await SecurityRuntime.initialize({ projectDir, env, sink: securityLine, ...(o.securityDeps ? { deps: o.securityDeps } : {}) }); }
     catch (e) {
       const issues = e instanceof SecurityConfigError ? e.issues : [{ code: e instanceof SecurityInitError ? "PSO_SEC_INIT" : "PSO_SEC_ERROR", message: (e as Error).message }];
@@ -229,13 +219,16 @@ async function build(o: OrchestratorOptions, create: CreateNest, owned: OwnedRes
   let diagnostics: ReturnType<typeof loadDiagnostics>, otlp: ReturnType<typeof loadOtlp>;
   try { diagnostics = loadDiagnostics(eff); otlp = loadOtlp(env, service); } catch (e) { return refuse("invalid telemetry configuration", [{ code: "PSO_CONFIG_INVALID_VALUE", message: (e as Error).message }]); }
 
+  const messaging = await prepareMessaging({ appDir, projectDir, service, environment, env, effective: eff, modules, owned, telemetry });
+
   // ---- NestJS: controllers and dependency injection ----
   applyRoutes(modules, routes);
-  const root: DynamicModule = { module: PsoRootModule, global: true, imports: nestModules(modules), providers: [{ provide: UpstreamClient, useValue: new NestUpstreamClient(upstreams, limits, telemetry, forward) }], exports: [UpstreamClient] };
+  const root: DynamicModule = { module: PsoRootModule, global: true, imports: nestModules(modules), providers: [{ provide: UpstreamClient, useValue: new NestUpstreamClient(upstreams, limits, telemetry, forward) }, ...messaging.given.map(([provide, useValue]) => ({ provide, useValue }))], exports: [UpstreamClient, ...messaging.given.map(([c]) => c)] };
   const checkMs = Math.max(100, Math.min(1000, Math.floor(limits.headersTimeoutMs / 2)));
   const serverOptions = { maxHeaderSize: limits.maxHeaderBytes, connectionsCheckingInterval: checkMs };
   const waiting = new Set<object>(); // accepted connections whose first request has not arrived yet: a drain gives them a moment
   let inFlight = 0, draining = false;
+  const uploads = new Uploads(limits);
   const adapter = new PsoExpressAdapter((express) => {
     const listener: Listener = (req, res) => { waiting.delete(req.socket); runInSecurityContext(() => express(req, res)); };
     return tls ? createHttpsServer({ ...serverOptions, minVersion: "TLSv1.2", ...tls }, listener) as unknown as Server : createServer(serverOptions, listener);
@@ -311,8 +304,18 @@ async function build(o: OrchestratorOptions, create: CreateNest, owned: OwnedRes
   const wantsDetails = /^(true|1|yes)$/i.test((eff["PSO_LOG_ERROR_DETAILS"] ?? "").trim());
   if (wantsDetails && environment === "production") log("warn", "logging.errorDetails is ignored in production", { component: "config" });
   const ref = app.get(ModuleRef, { strict: false });
+  // the consumers of src/dispatch belong to no module: like in the PSO orchestrator, they may use the providers of all of them
+  const outside = new Map<Ctor, unknown>();
+  const instance = (c: Ctor, chain: readonly Ctor[] = []): unknown => {
+    try { return ref.get(c, { strict: false }); } catch { /* not a provider of a module */ }
+    if (outside.has(c)) return outside.get(c);
+    if (typeof c !== "function" || chain.includes(c)) return refuse("dependency injection failed", [{ code: chain.includes(c) ? "PSO_DI_CYCLE" : "PSO_DI_UNRESOLVED", message: `${chain.map((x) => x.name).join(" -> ")}: ${chain.includes(c) ? "circular dependency" : "a constructor parameter has no class (an interface, or \"import type\")"}` }]);
+    const made = new c(...((Reflect.getMetadata("design:paramtypes", c) ?? []) as Ctor[]).map((d) => instance(d, [...chain, c])));
+    outside.set(c, made);
+    return made;
+  };
   app.useGlobalGuards(new RouteGuard(components, security, rate));
-  app.useGlobalInterceptors(new RouteInterceptor(components, limits.maxBodyBytes));
+  app.useGlobalInterceptors(new RouteInterceptor(components, limits.maxBodyBytes, uploads));
   app.useGlobalPipes(new DtoPipe((v) => ref.get<FieldValidator>(v as Ctor, { strict: false })));
   app.useGlobalFilters(new ProblemFilter(components, wantsDetails && environment !== "production"));
   if (routes.some((r) => r.version)) app.enableVersioning({ type: VersioningType.URI, prefix: "v" });
@@ -331,6 +334,7 @@ async function build(o: OrchestratorOptions, create: CreateNest, owned: OwnedRes
     const big = e.code === "HPE_HEADER_OVERFLOW", body = JSON.stringify(buildProblem(big ? 431 : 400, big ? "header_fields_too_large" : "bad_request", { correlationId: randomUUID() }));
     socket.end(`HTTP/1.1 ${big ? "431 Request Header Fields Too Large" : "400 Bad Request"}\r\ncontent-type: ${PROBLEM_CONTENT_TYPE}\r\nconnection: close\r\ncache-control: no-store\r\ncontent-length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
   });
+  if (messaging.realtime) server.on("upgrade", (req: IncomingMessage) => { waiting.delete(req.socket); });
   let stopped: Promise<void> | undefined;
   const stopListening = (): Promise<void> => (stopped ??= new Promise((ok) => { server.close(() => ok()); }));
   owned.add("http", async () => { const done = stopListening(); server.closeAllConnections(); await done; });
@@ -368,10 +372,13 @@ async function build(o: OrchestratorOptions, create: CreateNest, owned: OwnedRes
       if (readyState === "done") throw new Error("listen() was already called");
       readyState = "done";
       try {
+        let otel: OtelRuntime | undefined;
         if (otlp) {
-          const otel = await startOtel(otlp, telemetry, { currentTrace: () => { const t = currentOrchestratorRequest()?.trace; return t ? { traceId: t.traceId, spanId: t.spanId, sampled: t.sampled } : undefined; } });
-          telemetry.sink = otel.sink; owned.add("otel", () => otel.shutdown());
+          otel = await startOtel(otlp, telemetry, { currentTrace: () => { const t = currentOrchestratorRequest()?.trace; return t ? { traceId: t.traceId, spanId: t.spanId, sampled: t.sampled } : messaging.currentTrace(); } });
+          const exporter = otel;
+          telemetry.sink = exporter.sink; owned.add("otel", () => exporter.shutdown());
         }
+        await messaging.start({ server, instance: (c) => instance(c as Ctor), guard: components.guards.get("jwt"), security, readiness, optional, otel, traces: otlp?.traces === true });
         await readiness.probeNow(); owned.add("probes", () => readiness.stop()); readiness.start();
         await new Promise<void>((ok, no) => {
           const failed = (e: NodeJS.ErrnoException): void => no(new StartupError(`cannot listen on ${host}:${port}: ${e.code === "EADDRINUSE" ? "the address is already in use" : e.code ?? e.message}\nnothing was started`, []));

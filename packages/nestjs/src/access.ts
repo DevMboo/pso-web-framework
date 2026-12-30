@@ -8,6 +8,7 @@ import type { Components } from "./components.ts";
 import { currentOrchestratorRequest, type OrchestratorRequest } from "./context.ts";
 import { readJsonBody } from "./input.ts";
 import { parametersOf, type Ctor } from "./model.ts";
+import { isUpload, type Uploads } from "./uploads.ts";
 
 /** The verified caller of the request (undefined on a public route). It never carries the token. */
 export const CurrentPrincipal = createParamDecorator((): Principal | undefined => currentPrincipal());
@@ -70,12 +71,14 @@ export class RouteGuard implements CanActivate {
 export class RouteInterceptor implements NestInterceptor {
   private readonly components: Components;
   private readonly maxBody: number;
-  constructor(components: Components, maxBody: number) { this.components = components; this.maxBody = maxBody; }
+  private readonly uploads: Uploads;
+  constructor(components: Components, maxBody: number, uploads: Uploads) { this.components = components; this.maxBody = maxBody; this.uploads = uploads; }
 
   intercept(ctx: ExecutionContext, next: CallHandler): Observable<unknown> {
     const { route, req, res } = active(ctx);
     const action = async (): Promise<unknown> => {
-      if (parametersOf(ctx.getClass() as Ctor, route.action).some((p) => p.body)) (req as IncomingMessage & { body?: unknown }).body = await readJsonBody(req, this.maxBody);
+      const body = parametersOf(ctx.getClass() as Ctor, route.action).find((p) => p.body);
+      if (body) (req as IncomingMessage & { body?: unknown }).body = isUpload(body.type) ? await this.uploads.read(req, res, body.type) : await readJsonBody(req, this.maxBody);
       return lastValueFrom(next.handle(), { defaultValue: undefined });
     };
     return from(route.interceptors.reduceRight<() => Promise<unknown>>((inner, name) => async () => this.components.interceptors.get(name)!({ req, res: res as ServerResponse, route }, inner), action)());

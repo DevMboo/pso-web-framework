@@ -13,7 +13,7 @@ type LoadedModule = ReturnType<typeof loadModules>[number];
 /** what Nest records on a controller and on its handlers */
 const NEST = { path: "path", method: "method", version: "__version__", args: "__routeArguments__" } as const;
 /** the classes NestJS and PSO give to every module; `pso validate` reads the same list from the CLI */
-export const BUILTINS = ["UpstreamClient", "Reflector", "ModuleRef"] as const;
+export const BUILTINS = ["UpstreamClient", "Dispatch", "ChannelPublisher", "Reflector", "ModuleRef"] as const;
 
 const handlers = (c: Ctor): Array<[string, object]> => {
   const out = new Map<string, object>();
@@ -93,7 +93,7 @@ export function nestModules(modules: readonly LoadedModule[]): DynamicModule[] {
     if (known) return known;
     const cls = { [def.name]: class {} }[def.name]!;
     Module({})(cls);
-    const dyn: DynamicModule = { module: cls, controllers: [...(def.controllers ?? [])] as Ctor[], providers: [...(def.providers ?? [])] as Ctor[], exports: [...(def.exports ?? [])] as Ctor[] };
+    const dyn: DynamicModule = { module: cls, controllers: [...(def.controllers ?? [])] as Ctor[], providers: [...(def.providers ?? []), ...(def.channels ?? [])] as Ctor[], exports: [...(def.exports ?? [])] as Ctor[] };
     made.set(def.name, dyn);
     dyn.imports = (def.imports ?? []).map((i) => make(byName.get(i.name)!));
     return dyn;

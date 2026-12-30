@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import ts from "typescript";
-import { joinPaths, NAME_PATTERNS, ORCHESTRATORS } from "@pso/core";
+import { joinPaths, NAME_PATTERNS } from "@pso/core";
 import { CliError } from "./fsx.ts";
 import { camel, pascal } from "./templates.ts";
 import { addClassMember, addDefaultImport, addNamedImport, addToArrayProperty, classHasMember, ensureConstructorParam } from "./ts-edit.ts";
@@ -294,7 +294,7 @@ export function addRoute(root: string, plan: Plan, spec: RouteSpec): { fullPath:
   if (ctl === undefined) throw new CliError(`Controller ${cls} not found at ${cRel}`);
   const runtime = orchestratorRuntimeAt(root), nest = runtime === "nestjs";
   // the orchestrators of a web framework send a request on with relay() of their package, never with the raw forward() of the PSO one
-  const relays = runtime !== "pso", framework = ORCHESTRATORS[runtime].framework;
+  const relays = runtime !== "pso", sender = spec.download ? "relayDownload" : "relay";
   const prefix = controllerPrefix(ctl, cls, nest ? "Controller" : "RestController");
   if (prefix === undefined) throw new CliError(`${cls} has no @${nest ? "Controller" : "RestController"}(prefix) decorator`, nest ? "Add @Controller(\"/prefix\")" : "Add @Controller() and @RestController(\"/prefix\")");
   const fullPath = joinPaths(prefix, spec.path);
@@ -336,7 +336,6 @@ export function addRoute(root: string, plan: Plan, spec: RouteSpec): { fullPath:
   if (spec.dto && !hasBody) throw new CliError("--dto applies to POST, PUT and PATCH actions (the methods that carry a body)");
   const validatedForward = !!spec.service && !!spec.dto && !uploadDto;
   if (relays) {
-    if (uploadDto || spec.download) throw new CliError(`File uploads and downloads are not available for a ${framework} orchestrator yet`, "Nothing was changed. An orchestrator created with --runtime pso has them");
     if (hasBody && !spec.dto) throw new CliError(`${method} ${fullPath} carries a body: name the DTO that validates it with --dto`, `pso make:dto ${mod} <name> --fields "name:string", then add --dto <name>`);
   }
   const body = hasBody && (relays || !spec.service || uploadDto || validatedForward);
@@ -357,8 +356,8 @@ export function addRoute(root: string, plan: Plan, spec: RouteSpec): { fullPath:
   if (relays && spec.service) {
     imports.push(nest ? "Query" : "Req", "UpstreamClient");
     args.push(nest ? "@Query() query: Record<string, unknown>" : "@Req() req: FastifyRequest");
-    const o = [...(params.length ? [`params: { ${params.join(", ")} }`] : []), nest ? "query" : "query: req.query as Record<string, unknown>", ...(body ? ["body"] : []), ...(spec.public ? [] : ['credentials: "caller"'])];
-    bodyText = `    return relay(this.services, "${spec.service}", "${method}", "${fullPath}", { ${o.join(", ")} });`;
+    const o = [...(params.length ? [`params: { ${params.join(", ")} }`] : []), nest ? "query" : "query: req.query as Record<string, unknown>", ...(body ? ["body"] : []), ...(spec.public ? [] : ['credentials: "caller"']), ...(maxDownload ? [`maxResponseBytes: ${maxDownload}`] : [])];
+    bodyText = `    return ${sender}(this.services, "${spec.service}", ${spec.download ? "" : `"${method}", `}"${fullPath}", { ${o.join(", ")} });`;
   } else if (spec.service) {
     args.push("@Req() req: IncomingMessage", "@Res() res: ServerResponse");
     imports.push("Req", "Res", "Upstream");
@@ -378,7 +377,7 @@ export function addRoute(root: string, plan: Plan, spec: RouteSpec): { fullPath:
   if (nest) {
     ctl = addNamedImport(ctl, "@nestjs/common", imports.filter((x) => x !== "UpstreamClient"));
   }
-  if (relays && spec.service) ctl = addNamedImport(ctl, `@pso/${runtime}`, ["relay"]);
+  if (relays && spec.service) ctl = addNamedImport(ctl, `@pso/${runtime}`, [sender]);
   if (runtime === "fastify" && spec.service) ctl = addNamedImport(ctl, "fastify", ["type FastifyRequest"]);
   if (fromPso.length) ctl = addNamedImport(ctl, "@pso/http", fromPso);
   if (dtoImport) ctl = addNamedImport(ctl, dtoImport.from, [dtoImport.cls]);

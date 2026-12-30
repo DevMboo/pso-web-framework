@@ -13,9 +13,6 @@ PSO Dispatch moves events between services. The event model is the same in TypeS
 
 Dispatch is also the transport of [PSO Channels](/orchestrator/connections/channels): a service publishes the `channels.publish` event and the orchestrator delivers it to browsers. Channels never replaces Dispatch and is not a broker.
 
-> [!NOTE]
-> In an orchestrator, Dispatch needs the [PSO orchestrator](/orchestrator/pso/overview) (`pso create orchestrator <name> --runtime pso`). The NestJS orchestrator does not have it yet: its commands refuse. Services use Dispatch whichever orchestrator the workspace has.
-
 ## The pieces
 
 | Piece | What it is |

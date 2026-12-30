@@ -6,4 +6,4 @@
 export { startOrchestrator, createOrchestrator, type OrchestratorOptions, type PsoFastifyOrchestrator } from "./orchestrator.ts";
 export { currentOrchestratorRequest, type OrchestratorRequest } from "./context.ts";
 export { BUILTINS } from "./model.ts";
-export { relay, type RelayOptions } from "./relay.ts";
+export { relay, relayDownload, Download, type RelayOptions, type RelayDownloadOptions } from "./relay.ts";

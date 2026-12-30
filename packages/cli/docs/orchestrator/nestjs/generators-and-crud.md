@@ -44,6 +44,7 @@ pso make:route billing summary --method GET --path /summary --scopes billing:rea
 | none | returns a placeholder for you to complete |
 | `--upstream <service>` | passes the request on with `relay()` |
 | `--compose <a,b>` | receives an `UpstreamClient` that may call those services |
+| `--upstream <service> --download` | sends a file of the service with `relayDownload()` |
 
 `make:service`, `make:provider`, `make:hook`, `make:mapper`, `make:contract` and `make:client` write into a module. `make:guard`, `make:middleware`, `make:interceptor`, `make:filter`, `make:config` and `make:decorator` write into `src/.app/`. Each change is validated, and undone when the result would be inconsistent.
 
@@ -71,8 +72,7 @@ The list of the reference CRUD is a **page** (`items`, `page`, `size`, `totalIte
 | Command | Why | Instead |
 |---|---|---|
 | `make:route` with a body and no `--dto` | every body is validated | `pso make:dto`, then `--dto <name>` |
-| `make:route --download`, a DTO with a `file` field | no file transfer in this orchestrator | an orchestrator created with `--runtime pso` |
-| `make:channel`, `channels:enable`, `make:dispatch-event`, `dispatch:install` | no Channels or Dispatch in it | the same |
+| `make:route --dto` with a file field and no `--upstream` | the orchestrator stores no files | name the service that stores them |
 | `make:resource --method POST` | the command does not know the body | `pso make:crud` |
 
 A refused command changes nothing.

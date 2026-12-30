@@ -22,13 +22,10 @@ pso dev --install
 
 | You need, in the orchestrator | Page |
 |---|---|
-| real-time messages to the browser | [Channels](/orchestrator/connections/channels) |
-| to receive and return files | [File uploads and downloads](/orchestrator/requests/file-uploads) |
-| to publish or consume events | [PSO Dispatch](/dispatch/overview) |
 | to pass a request on as a stream, without reading it | `Upstream.forward` ([service clients](/orchestrator/connections/upstream-clients)) |
 | the 0.1 project layout | `--structure legacy` |
 
-For anything else both orchestrators do the same, with the same modules, routes, security, generators and container. The [comparison](/orchestrator/architecture#which-orchestrator) lists every difference.
+For anything else the orchestrators do the same, [Channels](/orchestrator/connections/channels), [Dispatch](/dispatch/overview) and [file transfer](/orchestrator/requests/file-uploads) included, with the same modules, routes, security, generators and container. The [comparison](/orchestrator/architecture#which-orchestrator) lists every difference.
 
 ## What a controller looks like
 
@@ -49,7 +46,6 @@ PSO has no command that converts an orchestrator. A workspace may have both, so 
 
 ## Common mistakes
 
-- Creating the orchestrator without `--runtime pso` and then running `pso channels:enable`: the NestJS orchestrator refuses it.
 - Importing `@nestjs/common` here. The decorators of this orchestrator come from `@pso/http`.
 
 ## Next steps

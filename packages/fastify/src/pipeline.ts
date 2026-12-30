@@ -9,6 +9,7 @@ import {
 } from "@pso/http";
 import type { Components } from "./components.ts";
 import { currentOrchestratorRequest } from "./context.ts";
+import { isUpload, unread, type Uploads } from "./uploads.ts";
 
 /** The policy of the route refused the request: the answer is the framework's, never a filter of the application. */
 export class Refused extends HttpError {
@@ -71,7 +72,7 @@ export async function readJsonBody(req: IncomingMessage, max: number): Promise<u
 
 type Resolve = (v: new (...a: never[]) => FieldValidator) => FieldValidator;
 /** The arguments of an action. Every broken rule is reported at once; the action never runs with invalid input. */
-export async function argumentsOf(params: readonly ParamBinding[], request: FastifyRequest, reply: FastifyReply, maxBody: number, resolve: Resolve): Promise<unknown[]> {
+export async function argumentsOf(params: readonly ParamBinding[], request: FastifyRequest, reply: FastifyReply, maxBody: number, uploads: Uploads, resolve: Resolve): Promise<unknown[]> {
   const args: unknown[] = [], problems: FieldError[] = [];
   let truncated = false;
   for (const p of params) {
@@ -82,10 +83,10 @@ export async function argumentsOf(params: readonly ParamBinding[], request: Fast
       const r = validateParam(label, raw, p.spec, p.kind === "param");
       problems.push(...r.errors); args[p.index] = r.value;
     } else if (p.kind === "body") {
-      const json = await readJsonBody(request.raw, maxBody);
-      request.body = json;
-      if (json === undefined) { problems.push({ message: "a JSON request body is required" } as FieldError); continue; }
-      try { args[p.index] = await validateDto(p.dto as new () => object, json, resolve); }
+      const input = isUpload(p.dto) ? await uploads.read(request.raw, reply.raw, p.dto) : await readJsonBody(request.raw, maxBody);
+      request.body = input;
+      if (input === undefined) { problems.push({ message: "a JSON request body is required" } as FieldError); continue; }
+      try { args[p.index] = await validateDto(p.dto as new () => object, input, resolve); }
       catch (e) { if (!(e instanceof ValidationError)) throw e; problems.push(...e.errors as FieldError[]); truncated ||= e.truncated; }
     } else args[p.index] = p.kind === "req" ? request : p.kind === "res" ? reply : currentPrincipal();
   }
@@ -103,7 +104,7 @@ export function sendProblem(req: IncomingMessage, res: ServerResponse, status: n
   if (p.status === 401) res.setHeader("www-authenticate", "Bearer");
   res.writeHead(p.status, { "content-type": PROBLEM_CONTENT_TYPE, "content-length": Buffer.byteLength(body) });
   res.end(body);
-  if (p.status === 413) drain(req, res);
+  if ((p.status === 413 || unread.has(req)) && !req.readableEnded) drain(req, res);
 }
 /** The client is still sending a body nobody will read: it is discarded (bounded in size and time), so the client can read the answer. */
 function drain(req: IncomingMessage, res: ServerResponse): void {

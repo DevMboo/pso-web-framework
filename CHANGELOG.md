@@ -20,7 +20,7 @@ connection, and for the Fastify orchestrator. All of it is below. Compare the SH
 #### Changed
 - **`pso create orchestrator <name>` creates a NestJS orchestrator.** The orchestrator PSO always had is `--runtime pso` (`--runtime node`
   is still accepted and means the same, and `--structure legacy` still creates the 0.1 layout of it). Scripts that create an orchestrator
-  and count on Channels, Dispatch or file uploads in it must add `--runtime pso`. Existing workspaces and projects do not change.
+  and then edit its controllers as those of PSO must add `--runtime pso`. Existing workspaces and projects do not change.
 
 #### Added
 - `files` of a Kubernetes connection reads a Secret that another tool keeps, such as a certificate of cert-manager:
@@ -40,10 +40,15 @@ connection, and for the Fastify orchestrator. All of it is below. Compare the SH
   the edge, and mutual TLS to the services that require it. Documentation: Orchestrator > NestJS orchestrator. `@pso/nestjs/testing` starts the real orchestrator in a test.
 - **Fastify orchestrator**, `pso create orchestrator <name> --runtime fastify`, package `@pso/fastify` (Fastify 5.12.10). Fastify receives the
   requests and runs its plugins and hooks (`configure` in `src/main.ts`), which cannot open a route; controllers, `MODULE.pso.ts`,
-  `ROUTES.pso.ts`, security, DTOs, problems, generators, tests and container are those of PSO. Like the NestJS one, it has no Channels, Dispatch
-  or file uploads yet: the commands refuse. NestJS is still the default. Tested on a Linux server over SSH and on a local Kubernetes
-  cluster: deploy, update and rollback under traffic, restart and logs.
+  `ROUTES.pso.ts`, security, DTOs, problems, generators, tests and container are those of PSO. NestJS is still the default. Tested in the complete container environment
+  (`pso docker:up`, with the edge and Keycloak), and on a Linux server over SSH and a local Kubernetes cluster: deploy, update and rollback
+  under traffic, restart and logs.
   Documentation: Orchestrator > Fastify orchestrator.
+- **Channels, Dispatch and files in the NestJS and Fastify orchestrators**, with the commands, the classes and the checks of the PSO one.
+  `make:channel`, `channels:enable`, `dispatch:install`, `make:dispatch-event` and `make:dispatch-handler` work in them; `Dispatch` and
+  `ChannelPublisher` are injected. A DTO with files is received as a form, checked while it arrives and sent to the service by `relay()`;
+  `relayDownload()` (`make:route --upstream --download`) streams a file of a service to the client. `@pso/http` also exports `formInput`,
+  `uploadLimitFor` and `encodeMultipart`, which they use; its behavior does not change.
 - An orchestrator in `pso.workspace.json` may declare `"framework": "nestjs"` or `"fastify"`. Without it, it is the PSO orchestrator.
 - The documentation has an Orchestrator selector (NestJS or PSO), like the Backend one: controllers, services, dependency injection, DTOs,
   guards, calls to services and the tutorials show both. New page: Orchestrator > PSO orchestrator.
@@ -54,6 +59,7 @@ connection, and for the Fastify orchestrator. All of it is below. Compare the SH
   documentation: Operations > Kubernetes.
 
 #### Fixed
+- A second `pso make:route --upstream` in a controller of a Fastify orchestrator imported `FastifyRequest` twice, and the project did not compile.
 - `pso deploy:init` writes the endpoint prefix of each service (`PSO_UPSTREAM_<NAME>_PREFIX`) for the four targets. Without it, every call from
   the orchestrator to a service with a prefix answered `404`. A .NET, Laravel, Python or Rust service receives its name and the same prefix
   (`PSO_SERVICE_NAME`, `PSO_SERVICE_PREFIX`). Write existing files again with `--force`, which replaces the changes you made in them.

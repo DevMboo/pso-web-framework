@@ -98,10 +98,10 @@ test("every generator works; what it cannot write is refused and changes nothing
   for (const f of ["billing/controllers/billing.controller", "billing/providers/tax.provider", "billing/hooks/warm.hook", "orders/controllers/order.controller", "orders/providers/order.provider", "orders/services/order.service", "customers/providers/catalog-client.provider"]) {
     const t = read(gw, `src/modules/${f}.ts`);
     assert.match(t, /from "@pso\/http"/, f);
-    assert.doesNotMatch(t, /nestjs|\bUpstream\b|\bDispatch\b/, f);
+    assert.doesNotMatch(t, /nestjs|\bUpstream\b[^C]/, f);
   }
-  for (const [args, why] of [[["make:route", "billing", "raw", "--method", "POST", "--path", "/raw", "--scopes", "a:b", ...on], /name the DTO/], [["make:route", "billing", "dl", "--method", "GET", "--path", "/dl", "--scopes", "a:b", "--upstream", "catalog", "--download", ...on], /downloads are not available/],
-    [["make:dto", "billing", "scan", "--fields", "doc:file", ...on], /File fields are not available/], [["make:resource", "notes", "--service", "catalog", "--method", "POST"], /validates every body with a DTO/]] as const) {
+  for (const [args, why] of [[["make:route", "billing", "raw", "--method", "POST", "--path", "/raw", "--scopes", "a:b", ...on], /name the DTO/],
+    [["make:resource", "notes", "--service", "catalog", "--method", "POST"], /validates every body with a DTO/]] as const) {
     const r = await pso(root, ...args);
     assert.equal(r.code, 1); assert.match(r.out, why);
   }
@@ -109,6 +109,27 @@ test("every generator works; what it cannot write is refused and changes nothing
   assert.ok(!existsSync(join(gw, "src/modules/notes")));
   const v = await pso(root, "validate");
   assert.equal(v.code, 0, v.out);
+});
+
+test("files, Channels and Dispatch use the same commands as the PSO orchestrator", async () => {
+  const on = ["--service", "gateway"];
+  for (const args of [["make:dto", "billing", "scan", "--fields", "title:string:min=3,doc:file:mime=application/pdf:size=5MB", ...on],
+    ["make:route", "billing", "attach", "--method", "POST", "--path", "/:id/scan", "--scopes", "billing:write", "--upstream", "catalog", "--dto", "scan", ...on],
+    ["make:route", "billing", "invoicePdf", "--method", "GET", "--path", "/:id/pdf", "--scopes", "billing:read", "--upstream", "catalog", "--download", "--max-download", "20MB", ...on],
+    ["dispatch:install", "redis", ...on], ["make:dispatch-event", "invoices.paid", "--fields", "invoiceId:string,total:number", "--key", "invoiceId", ...on], ["make:dispatch-handler", "invoices.paid", ...on],
+    ["make:channel", "billing", "invoice", "--pattern", "invoice.{invoiceId}", "--publisher", "catalog", "--event", "invoice.paid", "--fields", "invoiceId:string", ...on], ["channels:enable", ...on], ["channels:validate", ...on], ["dispatch:validate"], ["channels:contracts"], ["validate"]]) {
+    const r = await pso(root, ...args);
+    assert.equal(r.code, 0, `${args.join(" ")}\n${r.out}`);
+  }
+  const ctl = read(gw, "src/modules/billing/controllers/billing.controller.ts");
+  assert.match(ctl, /import \{[^}]*\brelay\b[^}]*\brelayDownload\b[^}]*\} from "@pso\/fastify"/);
+  assert.match(ctl, /relay\(this\.services, "catalog", "POST", "\/billing\/:id\/scan", \{ params: \{ id \}, [^\n]*body, credentials: "caller" \}\)/);
+  assert.match(ctl, /relayDownload\(this\.services, "catalog", "\/billing\/:id\/pdf", \{ params: \{ id \}, [^\n]*credentials: "caller", maxResponseBytes: 20971520 \}\)/);
+  assert.match(read(gw, "src/modules/billing/channels/invoice-access.ts"), /import \{ Injectable \} from "@pso\/http"/);
+  const deps = (JSON.parse(read(gw, "package.json")) as { dependencies: Record<string, string> }).dependencies;
+  for (const d of ["@pso/channels", "@pso/dispatch", "ioredis"]) assert.ok(deps[d], d);
+  const vendored = vendorFramework(gw).packages.map((p) => p.name); // what the container image receives
+  for (const d of ["@pso/channels", "@pso/dispatch"]) assert.ok(vendored.includes(d), d);
 });
 
 test("the generated project compiles and its own tests pass", async () => {
@@ -150,19 +171,6 @@ test("the container is the one the PSO orchestrator has: same user, TLS, mutual 
 
   const v = vendorFramework(join(dir, "orchestrators", "aa"));
   for (const n of ["core", "http", "fastify", "security"]) assert.ok(v.packages.some((p) => p.name === `@pso/${n}`), n);
-});
-
-test("commands whose code this orchestrator does not have refuse it, from the root and from its folder, and change nothing", async () => {
-  const before = read(gw, "package.json");
-  for (const args of [["make:channel", "room", "--service", "gateway"], ["make:dispatch-event", "paid", "--service", "gateway"], ["channels:contracts", "--service", "gateway"], ["channels:enable", "--service", "gateway"], ["dispatch:install", "redis", "--service", "gateway"]]) {
-    const r = await pso(root, ...args);
-    assert.notEqual(r.code, 0, args.join(" "));
-    assert.match(r.out, new RegExp(`pso ${args[0]} is not available for a Fastify orchestrator yet \\(gateway\\)[\\s\\S]*--runtime pso`));
-  }
-  assert.match((await pso(join(gw, "src"), "make:dispatch-handler", "x")).out, /not available for a Fastify orchestrator yet/);
-  assert.equal(read(gw, "package.json"), before);
-  // the same generators still work in the services of the workspace
-  assert.equal((await pso(root, "make:service", "prices", "--service", "catalog")).code, 0);
 });
 
 test("--runtime fastify refuses the 0.1 layout; the workspace file accepts the framework only for an orchestrator", async () => {

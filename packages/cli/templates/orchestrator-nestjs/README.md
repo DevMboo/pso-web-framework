@@ -128,10 +128,15 @@ A route names every service it calls (`metadata.service` or `metadata.services`)
 `security` stops the application; `security: { public: true }` is the only open door. `pso validate` and `pso routes:list` check and show
 all of it without starting anything.
 
-## Not available here yet
+## Real time, events and files
 
-PSO Channels, file uploads and downloads, and PSO Dispatch. The commands say so and change nothing. An orchestrator created with
-`pso create orchestrator <name> --runtime pso` has them.
+| You need | Commands |
+|---|---|
+| to tell the browser that something happened | `pso make:channel`, then inject `ChannelPublisher` of `@pso/channels` |
+| to publish or consume events (Redis, RabbitMQ, Kafka) | `pso dispatch:install <provider>`, `pso make:dispatch-event`, `pso make:dispatch-handler`; inject `Dispatch` of `@pso/dispatch` |
+| to deliver the events of the services to the browser | `pso channels:enable --service <name>`, for the service and for this orchestrator |
+| to receive a file for a service | `pso make:dto <module> photo --fields "image:file:mime=image/png:size=5MB"`, then `pso make:route ... --upstream <service> --dto photo` |
+| to return a file of a service | `pso make:route ... --upstream <service> --download --max-download 20MB` |
 
 ## Run
 

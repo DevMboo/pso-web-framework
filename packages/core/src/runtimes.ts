@@ -22,13 +22,11 @@ export interface OrchestratorFacts {
   /** the project template in the CLI */
   template: string;
   structures: readonly string[];
-  /** Dispatch, Channels and file uploads: the commands that write or read their code are refused for an orchestrator without them */
-  messaging: boolean;
 }
 export const ORCHESTRATORS: Readonly<Record<OrchestratorRuntime, OrchestratorFacts>> = {
-  nestjs: { id: "nestjs", framework: "NestJS", template: "orchestrator-nestjs", structures: ["modular"], messaging: false },
-  fastify: { id: "fastify", framework: "Fastify", template: "orchestrator-fastify", structures: ["modular"], messaging: false },
-  pso: { id: "pso", framework: "PSO orchestrator (Node.js)", template: "orchestrator-modular", structures: ["modular", "legacy"], messaging: true },
+  nestjs: { id: "nestjs", framework: "NestJS", template: "orchestrator-nestjs", structures: ["modular"] },
+  fastify: { id: "fastify", framework: "Fastify", template: "orchestrator-fastify", structures: ["modular"] },
+  pso: { id: "pso", framework: "PSO orchestrator (Node.js)", template: "orchestrator-modular", structures: ["modular", "legacy"] },
 };
 export const isOrchestratorRuntime = (v: unknown): v is OrchestratorRuntime => typeof v === "string" && (ORCHESTRATOR_RUNTIMES as readonly string[]).includes(v);
 /** The orchestrator a declaration names; without `framework` it is the PSO one (every workspace before NestJS). */

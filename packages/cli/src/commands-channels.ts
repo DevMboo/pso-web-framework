@@ -7,7 +7,8 @@ import { str } from "./args.ts";
 import { camel, pascal } from "./templates.ts";
 import { emit, requireWorkspace, resolveProject, type Command, type Ctx } from "./commands.ts";
 import { dtoSource, emptyPlan, modulePaths, reader } from "./http-gen.ts";
-import { orchestratorStructure, requireConsistent, springStructure } from "./project-structure.ts";
+import { nestInjectable } from "./nestjs-source.ts";
+import { orchestratorRuntimeAt, orchestratorStructure, requireConsistent, springStructure } from "./project-structure.ts";
 import { runPlan } from "./commands-http.ts";
 import { addNamedImport, addToArrayProperty } from "./ts-edit.ts";
 import { addPomDependency } from "./commands-java.ts";
@@ -111,7 +112,7 @@ export const CHANNEL_COMMANDS: Record<string, Command> = {
         ev = { type: event, dto: `${pascal(dtoName)}Dto`, file: `dto/${dtoName}.dto`, spec: P.importOf(chRel, dtoRel) };
       }
       plan.create[chRel] = channelSource({ cls, pattern, visibility, publishers, scopes, ...(access ? { access } : {}), ...(ev ? { event: ev } : {}) });
-      if (access) plan.create[accessRel] = accessSource(access.cls, params);
+      if (access) { const text = accessSource(access.cls, params); plan.create[accessRel] = orchestratorRuntimeAt(root) === "nestjs" ? nestInjectable(text) : text; }
       // MODULE.pso.ts: import, `channels: [...]` (added when the module has none yet) and the access provider
       const mRel = P.module(mod);
       let m = read(mRel)!;

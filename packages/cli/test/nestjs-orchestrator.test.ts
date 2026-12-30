@@ -69,7 +69,7 @@ test("a declaration that its NestJS controller contradicts is an error, named wi
     await broken(`@Controller("suppliers")`, `@Controller("goods")`, /PSO_ROUTE_005[\s\S]*@Controller\("goods"\)/);
     await broken(`@Controller("suppliers")`, ``, /PSO_ROUTE_003[\s\S]*@Controller\("prefix"\)/);
     await broken(`@Get(":id")`, `@Post(":id")`, /PSO_ROUTE_004/);
-    await broken(`suppliers: SuppliersProvider) {}`, `suppliers: SuppliersProvider, private readonly d: Dispatch) {}`, /Dispatch/);
+    await broken(`suppliers: SuppliersProvider) {}`, `suppliers: SuppliersProvider, private readonly d: Upstream) {}`, /Upstream/);
     writeFileSync(file, ok.replace(`@Controller("suppliers")`, `@Controller({ path: "/suppliers" })`));
     assert.equal((await pso(root, "validate")).code, 0, "the object form of @Controller is read too");
   } finally { writeFileSync(file, ok); }
@@ -106,8 +106,8 @@ test("every generator writes the NestJS form; what it cannot write is refused an
     assert.match(t, /from "@nestjs\/common"/, f);
     assert.doesNotMatch(t, /RestController|\b(Injectable|Param|Body|Query)\b[^}]*\} from "@pso\/http"/, f);
   }
-  for (const [args, why] of [[["make:route", "billing", "raw", "--method", "POST", "--path", "/raw", "--scopes", "a:b", ...on], /name the DTO/], [["make:route", "billing", "dl", "--method", "GET", "--path", "/dl", "--scopes", "a:b", "--upstream", "catalog", "--download", ...on], /downloads are not available/],
-    [["make:dto", "billing", "scan", "--fields", "doc:file", ...on], /File fields are not available/], [["make:resource", "notes", "--service", "catalog", "--method", "POST"], /validates every body with a DTO/]] as const) {
+  for (const [args, why] of [[["make:route", "billing", "raw", "--method", "POST", "--path", "/raw", "--scopes", "a:b", ...on], /name the DTO/],
+    [["make:resource", "notes", "--service", "catalog", "--method", "POST"], /validates every body with a DTO/]] as const) {
     const r = await pso(root, ...args);
     assert.equal(r.code, 1); assert.match(r.out, why);
   }
@@ -122,6 +122,27 @@ test("the NestJS example of the documentation is a valid module", async () => {
   for (const from of ["users", "users-nestjs"]) cpSync(new URL(from, examples), users, { recursive: true });
   const v = await pso(root, "validate");
   assert.equal(v.code, 0, v.out); // the next test compiles it with the rest of the project
+});
+
+test("files, Channels and Dispatch use the same commands as the PSO orchestrator", async () => {
+  const on = ["--service", "gateway"];
+  for (const args of [["make:dto", "billing", "scan", "--fields", "title:string:min=3,doc:file:mime=application/pdf:size=5MB", ...on],
+    ["make:route", "billing", "attach", "--method", "POST", "--path", "/:id/scan", "--scopes", "billing:write", "--upstream", "catalog", "--dto", "scan", ...on],
+    ["make:route", "billing", "invoicePdf", "--method", "GET", "--path", "/:id/pdf", "--scopes", "billing:read", "--upstream", "catalog", "--download", "--max-download", "20MB", ...on],
+    ["dispatch:install", "redis", ...on], ["make:dispatch-event", "invoices.paid", "--fields", "invoiceId:string,total:number", "--key", "invoiceId", ...on], ["make:dispatch-handler", "invoices.paid", ...on],
+    ["make:channel", "billing", "invoice", "--pattern", "invoice.{invoiceId}", "--publisher", "catalog", "--event", "invoice.paid", "--fields", "invoiceId:string", ...on], ["channels:enable", ...on], ["channels:validate", ...on], ["dispatch:validate"], ["channels:contracts"], ["validate"]]) {
+    const r = await pso(root, ...args);
+    assert.equal(r.code, 0, `${args.join(" ")}\n${r.out}`);
+  }
+  const ctl = read(gw, "src/modules/billing/controllers/billing.controller.ts");
+  assert.match(ctl, /import \{[^}]*\brelay\b[^}]*\brelayDownload\b[^}]*\} from "@pso\/nestjs"/);
+  assert.match(ctl, /relay\(this\.services, "catalog", "POST", "\/billing\/:id\/scan", \{ params: \{ id \}, [^\n]*body, credentials: "caller" \}\)/);
+  assert.match(ctl, /relayDownload\(this\.services, "catalog", "\/billing\/:id\/pdf", \{ params: \{ id \}, [^\n]*credentials: "caller", maxResponseBytes: 20971520 \}\)/);
+  assert.match(read(gw, "src/modules/billing/channels/invoice-access.ts"), /import \{ Injectable \} from "@nestjs\/common"/);
+  const deps = (JSON.parse(read(gw, "package.json")) as { dependencies: Record<string, string> }).dependencies;
+  for (const d of ["@pso/channels", "@pso/dispatch", "ioredis"]) assert.ok(deps[d], d);
+  const vendored = vendorFramework(gw).packages.map((p) => p.name); // what the container image receives
+  for (const d of ["@pso/channels", "@pso/dispatch"]) assert.ok(vendored.includes(d), d);
 });
 
 test("the generated project compiles and its own tests pass", async () => {
@@ -166,19 +187,6 @@ test("the container is the one the PSO orchestrator has: same user, TLS, mutual 
   // an optional peer survives `npm prune --omit=dev`: a test library named there would be installed in the production image
   const pkg = JSON.parse(read(join(import.meta.dirname, "..", "..", "nestjs"), "package.json")) as { peerDependencies: object };
   assert.ok(!("@nestjs/testing" in pkg.peerDependencies));
-});
-
-test("commands whose code this orchestrator does not have refuse it, from the root and from its folder, and change nothing", async () => {
-  const before = read(gw, "package.json");
-  for (const args of [["make:channel", "room", "--service", "gateway"], ["make:dispatch-event", "paid", "--service", "gateway"], ["channels:contracts", "--service", "gateway"], ["channels:enable", "--service", "gateway"], ["dispatch:install", "redis", "--service", "gateway"]]) {
-    const r = await pso(root, ...args);
-    assert.notEqual(r.code, 0, args.join(" "));
-    assert.match(r.out, new RegExp(`pso ${args[0]} is not available for a NestJS orchestrator yet \\(gateway\\)[\\s\\S]*--runtime pso`));
-  }
-  assert.match((await pso(join(gw, "src"), "make:dispatch-handler", "x")).out, /not available for a NestJS orchestrator yet/);
-  assert.equal(read(gw, "package.json"), before);
-  // the same generators still work in the services of the workspace
-  assert.equal((await pso(root, "make:service", "prices", "--service", "catalog")).code, 0);
 });
 
 test("--runtime chooses; an unknown one, and options of the PSO orchestrator only, are refused before anything is written", async () => {

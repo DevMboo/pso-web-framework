@@ -273,7 +273,8 @@ export function analyzeOrchestrator(orchDir: string): Analysis {
   const context: ModelContext = {
     guards: kind("guards", ".guard.ts"), middleware: kind("middlewares", ".middleware.ts"), filters: kind("filters", ".filter.ts"), interceptors: kind("interceptors", ".interceptor.ts"),
     // the same built-ins the runtime provides (http/src/runtime.ts; nestjs/src/model.ts; fastify/src/model.ts)
-    ...(orchestratorRuntimeAt(orchDir) === "fastify" ? { builtins: new Set(["UpstreamClient"]) } : orchestratorRuntimeAt(orchDir) === "nestjs" ? { controllerDecorator: "Controller" as const, builtins: new Set(["UpstreamClient", "Reflector", "ModuleRef"]) } : { builtins: new Set(["Upstream", "UpstreamClient", "Dispatch", "ChannelPublisher"]) }),
+    ...(orchestratorRuntimeAt(orchDir) === "nestjs" ? { controllerDecorator: "Controller" as const } : {}),
+    builtins: new Set(["UpstreamClient", "Dispatch", "ChannelPublisher", ...({ nestjs: ["Reflector", "ModuleRef"], fastify: [], pso: ["Upstream"] } as const)[orchestratorRuntimeAt(orchDir)]]),
   };
   // framework-owned health module is part of the model the runtime validates; it has no source to analyse
   const v = validateModules([...models, healthModel()], context);

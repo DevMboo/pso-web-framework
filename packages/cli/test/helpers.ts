@@ -60,6 +60,12 @@ export async function startNode(cwd: string, env: Record<string, string>, readyR
   return { child, logs: () => logs };
 }
 
+/** Stops a child and what it started. On Windows `java` may be a launcher: ending only the launcher leaves the real JVM running for ever. */
+export function killTree(child: ChildProcess): void {
+  if (process.platform === "win32" && child.pid && child.exitCode === null) spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" }); else child.kill();
+  child.stdout?.destroy(); child.stderr?.destroy(); child.unref();
+}
+
 export const randomPort = () => 39000 + Math.floor(Math.random() * 900);
 
 /** A port that is free right now (the OS picks it). Tests use it for the "upstream that is not running" so they never depend on well-known ports being free. */

@@ -8,7 +8,7 @@ import { refuse } from "./start-error.ts";
 export type Ctor = (new (...args: never[]) => unknown) & { name: string };
 export type LoadedModule = ReturnType<typeof loadModules>[number];
 /** the classes PSO gives to every module; `pso validate` reads the same list from the CLI */
-export const BUILTINS = ["UpstreamClient"] as const;
+export const BUILTINS = ["UpstreamClient", "Dispatch", "ChannelPublisher"] as const;
 
 /** the probes are the framework's: declared here so that no module can take their name or their paths */
 const probe = (action: string): RouteDecl => ({ method: "GET", path: `/health/${action}`, controller: "HealthController", action, public: true, guards: [] });

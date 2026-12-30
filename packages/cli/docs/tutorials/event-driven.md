@@ -14,8 +14,8 @@ In this tutorial you build one small flow. `POST /orders` on an orchestrator **p
 same orchestrator handles it and publishes `orders.confirmed`. Then you make the handler fail on purpose, to see retries and the
 dead-letter channel. Last, a service in **your backend** consumes the same event in its own consumer group. Pick the backend with
 the selector at the top of the page. Steps 1 to 7 are the same for every backend. They use the
-[PSO orchestrator](/orchestrator/pso/overview) (`--runtime pso`), because the NestJS one has no Dispatch yet; a service publishes and
-consumes events in either workspace.
+[PSO orchestrator](/orchestrator/pso/overview) (`--runtime pso`). In a NestJS or Fastify one the commands, the events and the consumers are
+the same; only the controller of step 2 is [written differently](/orchestrator/controllers).
 
 ```architecture title="What you will build"
 client (client) # curl with a development token

@@ -27,6 +27,7 @@ export { loadUpstreamPolicy, checkProductionTransport, checkServiceCredentialTra
 export { UpstreamCredentials, serviceAuthorization, type ServiceAuthorization } from "./upstream-auth.ts";
 export { Telemetry, traceContextFrom, traceparentOf, loadDiagnostics, loadOtlp, tokenMatches, DURATION_BOUNDS_S, type TraceContext, type TelemetrySink } from "./telemetry.ts";
 export { startOtel, type OtelRuntime } from "./otel.ts";
+export { formInput, uploadLimitFor, encodeMultipart } from "./upload.ts";
 export { PsoUploadedFile, parseSize, sanitizeFilename, VERIFIABLE_TYPES, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_FILES, HARD_MAX_FILES, type FileOptions, type FilesOptions, type SizeLike } from "./files.ts";
 export { parseMultipart, MultipartError, boundaryOf, isMultipart, type MultipartLimits, type ParsedMultipart, type MultipartFailure } from "./multipart.ts";
 export { Dto, FileField, FilesField, fileFieldsOf, Required, Optional, Nullable, StringField, Uuid, IntegerField, NumberField, BooleanField, Email, IsoDate, OneOf, Nested, ArrayOf, MinLength, MaxLength, Min, Max, MinItems, MaxItems, Pattern, Message, Validate, ValidationError, DtoDeclarationError, validateDto, validateParam, dtoFields, checkDeclaration, validatorsOf, isDto, MAX_DEPTH, MAX_ERRORS, DEFAULT_MAX_ITEMS, type FieldValidator, type ValidationContext, type ParamSpec, type FieldError } from "./validation.ts";

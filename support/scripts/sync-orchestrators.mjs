@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const root = join(import.meta.dirname, "..", "..");
-export const SHARED = ["components", "context", "relay", "start-error", "upstream"];
+export const SHARED = ["components", "context", "messaging", "relay", "start-error", "uploads", "upstream"];
 export const translate = (text) => text.replace(/\r\n/g, "\n").replaceAll("NestUpstreamClient", "FastifyUpstreamClient").replaceAll("Nest's pipeline", "the pipeline").replaceAll("NestJS", "Fastify");
 export function drift() {
   return SHARED.filter((f) => translate(readFileSync(join(root, "packages/nestjs/src", `${f}.ts`), "utf8")) !== (() => { try { return readFileSync(join(root, "packages/fastify/src", `${f}.ts`), "utf8").replace(/\r\n/g, "\n"); } catch { return ""; } })());

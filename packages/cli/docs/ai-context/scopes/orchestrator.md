@@ -39,11 +39,11 @@ Mandatory for new orchestrators (`pso create orchestrator`). `src/main.ts` only 
 Read `framework` of the orchestrator in `pso.workspace.json`. Absent: the PSO orchestrator, described below. `"nestjs"` (what `pso create orchestrator` writes): the modules, routes, DTOs, guards, middleware and filters below are the same, with these differences:
 
 - `src/main.ts` calls `startOrchestrator({ appDir: __dirname, port })` of `@pso/nestjs`.
-- `Controller`, `Get`, `Post`, `Put`, `Patch`, `Delete`, `Body`, `Param`, `Query` and `Injectable` come from `@nestjs/common`; there is no `@RestController`. `check()`, `uuid()`, `relay()` and `CurrentPrincipal` come from `@pso/nestjs`.
-- A body is `@Body() body: MyDto`, with a `@Dto` class of `@pso/http`. To pass a request on, use `relay(client, service, method, path, options)`; there is no `Upstream`.
-- Never add an `AppModule`, `nest-cli.json` or a database. Channels, Dispatch and file uploads are not available: use an orchestrator created with `--runtime pso`.
+- `Controller`, `Get`, `Post`, `Put`, `Patch`, `Delete`, `Body`, `Param`, `Query` and `Injectable` come from `@nestjs/common`; there is no `@RestController`. `check()`, `uuid()`, `relay()`, `relayDownload()` and `CurrentPrincipal` come from `@pso/nestjs`.
+- A body is `@Body() body: MyDto`, with a `@Dto` class of `@pso/http`. To pass a request on, use `relay(client, service, method, path, options)`; there is no `Upstream`. A body whose DTO has files is sent as a form by the same `relay()`; a file of a service is returned with `return relayDownload(client, service, path, options)`.
+- Never add an `AppModule`, `nest-cli.json` or a database. Channels and Dispatch use the same commands and classes as below; inject `ChannelPublisher` and `Dispatch` in the constructor.
 
-`"fastify"` (`--runtime fastify`): controllers are written as in the PSO orchestrator, with these differences: `src/main.ts` calls `startOrchestrator({ appDir: __dirname, port, configure })` of `@pso/fastify`, and `configure: async (app) => ...` registers Fastify plugins; every body is `@Body(MyDto)`; `@Req()` and `@Res()` give `FastifyRequest` and `FastifyReply`; a request is passed on with `relay()` of `@pso/fastify`, never `Upstream`. Never register a route with `app.get()`. Channels, Dispatch and file uploads are not available either.
+`"fastify"` (`--runtime fastify`): controllers are written as in the PSO orchestrator, with these differences: `src/main.ts` calls `startOrchestrator({ appDir: __dirname, port, configure })` of `@pso/fastify`, and `configure: async (app) => ...` registers Fastify plugins; every body is `@Body(MyDto)`; `@Req()` and `@Res()` give `FastifyRequest` and `FastifyReply`; a request is passed on with `relay()` and a file is returned with `relayDownload()`, both of `@pso/fastify`, never `Upstream`. Never register a route with `app.get()`. Channels and Dispatch are the same as in the PSO orchestrator.
 
 ## API (from `@pso/http` and `@pso/core`)
 
