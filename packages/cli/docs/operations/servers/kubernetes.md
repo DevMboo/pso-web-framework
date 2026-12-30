@@ -148,7 +148,7 @@ What PSO renders for each service is the same hardened posture as [`pso deploy:i
 | `resources.memoryMb`, `resources.cpus` | memory limit, CPU limit |
 | `strategy.retention.keep` | `revisionHistoryLimit`: how many releases a rollback can reach |
 | `secrets` | Kubernetes Secrets created with `pso environment:secret`, received as environment variables |
-| `files` | the same Secrets, received as read-only files under `/run/pso/` (certificates and keys) |
+| `files` | the same Secrets, or [those of cert-manager](#certificates-from-cert-manager), received as read-only files under `/run/pso/` (certificates and keys) |
 
 A pod that is being replaced keeps serving for 5 seconds before it stops (`preStop`), because the cluster still sends it connections for a moment. The pause runs `sleep` in the container: in an image without it, the pod stops at once and a few connections can be refused. A release published before this pause existed gets it with its next release; a rollback returns to the pod exactly as it was published.
 
@@ -229,9 +229,54 @@ A .NET, Laravel, Python or Rust service reads `PSO_TLS_CLIENT_AUTH=require` and 
 - To turn it on without an interruption, first publish the orchestrator with its client certificate, then a release in which the service requires it.
 - When a pod does not become ready, `kubectl describe pod` shows why the probe failed.
 
-### Limits of a connection today
+### Certificates from cert-manager
 
-- **Certificates from cert-manager.** `files` reads only secrets stored with `pso environment:secret`, not a Secret that another tool created.
+[cert-manager](https://cert-manager.io) creates certificates in a cluster, keeps each one in a Kubernetes Secret and renews it. `files` reads that Secret: write its name and the key, instead of the name of a PSO secret.
+
+```ts title="deploy/production.deployment.pso.ts (the files of catalog)"
+files: {
+  "/run/pso/tls/tls.crt": { secret: "catalog-cert", key: "tls.crt" },
+  "/run/pso/tls/tls.key": { secret: "catalog-cert", key: "tls.key" },
+  "/run/pso/tls/ca.crt": { secret: "catalog-cert", key: "ca.crt" },
+},
+```
+
+`catalog-cert` is the `secretName` of the `Certificate`, which you create in the namespace of the connection. Its `dnsNames` must include the name of the service (`catalog`). For [mutual TLS](#mutual-tls-with-a-service), its `usages` must include `client auth`:
+
+```yaml title="certificate.yaml"
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: { name: catalog, namespace: shop }
+spec:
+  secretName: catalog-cert
+  dnsNames: [catalog]
+  usages: [server auth, client auth]
+  issuerRef: { name: shop-ca }
+```
+
+- PSO only reads that Secret. It never changes or deletes it, and never prints its values. No new permission is needed.
+- The plan stops when the Secret does not exist or does not have the key. Some issuers write no `ca.crt`: store the authority with `pso environment:secret` then.
+- Both kinds may be mixed in `files`. A Secret of another tool works the same way.
+
+**After a renewal**, Kubernetes updates the files in the running pods within about a minute. What reads them again:
+
+| Who | What to do |
+|---|---|
+| the orchestrator, for its calls to services | nothing: it reads the new authority and client certificate by itself |
+| a Spring Boot service | use an SSL bundle, below, instead of `SERVER_SSL_CERTIFICATE` |
+| any other service | restart it before the old certificate expires: `kubectl rollout restart deployment/<service>` |
+
+```ts title="deploy/production.deployment.pso.ts (the variables of a Spring Boot service)"
+env: {
+  SERVER_SSL_BUNDLE: "web",
+  SPRING_SSL_BUNDLE_PEM_WEB_RELOADONUPDATE: "true",
+  SPRING_SSL_BUNDLE_PEM_WEB_KEYSTORE_CERTIFICATE: "file:/run/pso/tls/tls.crt",
+  SPRING_SSL_BUNDLE_PEM_WEB_KEYSTORE_PRIVATEKEY: "file:/run/pso/tls/tls.key",
+  // only for mutual TLS
+  SERVER_SSL_CLIENT_AUTH: "need",
+  SPRING_SSL_BUNDLE_PEM_WEB_TRUSTSTORE_CERTIFICATE: "file:/run/pso/tls/ca.crt",
+},
+```
 
 ## 4. Trust, sign, plan, deploy
 

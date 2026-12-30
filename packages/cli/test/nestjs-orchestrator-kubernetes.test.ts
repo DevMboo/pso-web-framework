@@ -1,6 +1,6 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, X509Certificate } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -23,14 +23,14 @@ const skip = skipReason();
 const k = new KindCluster(), ns = `pso-nest-${k.id}`, deps = `${ns}-deps`;
 const base = tmp("pso-nest-k8s-"), root = join(base, "shop"), gwDir = join(root, "orchestrators", "gateway");
 const keys = await generateKeyPair("ES256", { extractable: true });
-let tls: Record<string, string>;
+let caKey = ""; let tls: Record<string, string>;
 const dbPassword = randomBytes(12).toString("hex"), images: Record<string, string> = {}, outputs: string[] = [];
 const run = async (...a: string[]) => { const r = await pso(root, ...a); outputs.push(r.out, r.err); return r; };
 const ok = async (...a: string[]) => { const r = await run(...a); assert.equal(r.code, 0, `pso ${a.join(" ")}\n${r.out}${r.err}`); return r.out; };
 const token = (scope: string, sub = "dev", audience = "shop") => new SignJWT({ scope }).setProtectedHeader({ alg: "ES256", kid: "k1" }).setIssuer("https://idp.test").setAudience(audience).setSubject(sub).setIssuedAt().setExpirationTime("30m").sign(keys.privateKey);
 const kc = (...a: string[]) => k.kubectl(["-n", ns, ...a]);
 const apply = (...objects: object[]) => k.kubectl(["apply", "-f", "-"], JSON.stringify({ apiVersion: "v1", kind: "List", items: objects }));
-const pods = (name: string): Array<{ metadata: { name: string; uid: string; deletionTimestamp?: string }; status: { containerStatuses?: Array<{ ready: boolean; restartCount: number }> } }> => (JSON.parse(kc("get", "pods", "-l", `app.kubernetes.io/name=${name}`, "-o", "json")) as { items: never[] }).items;
+const pods = (name: string): Array<{ metadata: { name: string; uid: string; deletionTimestamp?: string }; status: { podIP: string; containerStatuses?: Array<{ ready: boolean; restartCount: number }> } }> => (JSON.parse(kc("get", "pods", "-l", `app.kubernetes.io/name=${name}`, "-o", "json")) as { items: never[] }).items;
 const uids = (name: string) => pods(name).filter((p) => !p.metadata.deletionTimestamp && p.status.containerStatuses?.[0]?.ready).map((p) => p.metadata.uid).sort();
 
 // requests come from a pod of another namespace: what an Ingress controller would be
@@ -84,6 +84,7 @@ before(async () => {
   // the authority of the private identity provider, the service and Redis
   const ca = createDevCertificate({ commonName: "test CA", ca: true, notAfter: new Date(Date.now() + 864e5) } as never);
   const cert = (names: string[]) => { const c = createDevCertificate({ commonName: names[0]!, names, issuer: ca, client: true, notAfter: new Date(Date.now() + 864e5) } as never); return { "tls.crt": c.certPem, "tls.key": c.keyPem, "ca.crt": ca.certPem }; };
+  caKey = ca.keyPem;
   const reg = `${k.registryHost}/shop`, push = (tag: string) => /digest: (sha256:[0-9a-f]{64})/.exec(must(sh("docker", ["push", tag]), `push ${tag}`))![1]!;
   for (const [name, dir] of [["gateway", gwDir], ["catalog", join(root, "services", "catalog")]] as const) { must(sh("docker", ["build", "-q", "-t", `${reg}/${name}:1.0.0`, dir], { timeout: 900_000 }), `docker build ${name}`); images[name] = `${reg}/${name}@${push(`${reg}/${name}:1.0.0`)}`; }
   const variant = join(base, "variant"); mkdirSync(variant); const c = cert(["catalog"]), g = cert(["gateway"]);
@@ -166,7 +167,12 @@ test("signed releases through a Kubernetes connection: deploy, update, broken re
     strategy: { type: "rolling", autoRollback: true, retention: { keep: 5 } } } as DeploymentDecl;
   const declare = (d: DeploymentDecl) => writeFileSync(join(root, "deploy", "production.deployment.pso.ts"), `import { defineDeployment } from "@pso/deploy";\nexport default defineDeployment(${JSON.stringify(d, null, 2)});\n`); declare(decl);
   // the same, and catalog refuses a caller without a client certificate
-  const mutual = structuredClone(decl), cat = mutual.services![0]!; cat.health!.clientCertificate = { cert: "/run/pso/tls/tls.crt", key: "/run/pso/tls/tls.key", ca: "/run/pso/tls/ca.crt" }; Object.assign(cat.env!, { SERVER_SSL_CLIENT_AUTH: "need", SERVER_SSL_TRUST_CERTIFICATE: "file:/run/pso/tls/ca.crt" });
+  const mutual = structuredClone(decl), cat = mutual.services![0]!; const T = "/run/pso/tls"; cat.health!.clientCertificate = { cert: `${T}/tls.crt`, key: `${T}/tls.key`, ca: `${T}/ca.crt` };
+  // and its certificates come from cert-manager, which renews them: Spring Boot reads them again with an SSL bundle, the orchestrator by itself
+  const from = (secret: string, dir: string) => ({ [`${dir}/tls.crt`]: { secret, key: "tls.crt" }, [`${dir}/tls.key`]: { secret, key: "tls.key" } });
+  cat.files = { ...from("catalog-cert", T), [`${T}/ca.crt`]: { secret: "catalog-cert", key: "ca.crt" } }; mutual.services![1]!.files = { ...from("gateway-cert", "/run/pso/client"), [`${T}/ca.crt`]: { secret: "gateway-cert", key: "ca.crt" } };
+  delete cat.env!["SERVER_SSL_CERTIFICATE"]; delete cat.env!["SERVER_SSL_CERTIFICATE_PRIVATE_KEY"]; const pem = "SPRING_SSL_BUNDLE_PEM_WEB";
+  Object.assign(cat.env!, { SERVER_SSL_BUNDLE: "web", SERVER_SSL_CLIENT_AUTH: "need", [`${pem}_RELOADONUPDATE`]: "true", [`${pem}_KEYSTORE_CERTIFICATE`]: `file:${T}/tls.crt`, [`${pem}_KEYSTORE_PRIVATEKEY`]: `file:${T}/tls.key`, [`${pem}_TRUSTSTORE_CERTIFICATE`]: `file:${T}/ca.crt` });
   // called from inside the pod of catalog, where no network policy decides
   const bare = (...x: string[]) => k.try(["-n", ns, "exec", "deploy/catalog", "--", "curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "--cacert", "/run/pso/tls/ca.crt", ...x, "--resolve", "catalog:8081:127.0.0.1", "https://catalog:8081/actuator/health"]);
   const publish = async (v: string, seq: number) => { writeFileSync(join(root, "deploy", "production.images.json"), JSON.stringify({ images: { gateway: images[v], catalog: images["catalog"] } })); const f = join(base, `signed-${seq}.json`); await ok("release:sign", "production", "--signer", "bot", "--sequence", String(seq), "--out", f); return run("release:deploy", "production", "--signed", f, "--yes"); };
@@ -184,11 +190,32 @@ test("signed releases through a Kubernetes connection: deploy, update, broken re
   assert.equal(ask([{ path: "/actuator/health" }], `https://catalog.${ns}.svc:8081`)[0]!.status, 0, "only the orchestrator reaches the service");
   await contract("K8S-2"); assert.equal(bare().stdout, "200", "HTTPS, and no client certificate is asked for");
 
+  // cert-manager, pinned: until it writes the Secrets, the plan stops
+  declare(mutual); const without = await publish("v2", 2); assert.equal(without.code, 1); assert.match(without.out + without.err, /Secret catalog-cert does not exist .*kubectl describe certificate/);
+  const manifest = Buffer.from(await (await fetch("https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml")).arrayBuffer()); assert.equal(createHash("sha256").update(manifest).digest("hex"), "31988d40b809e2a07393c3fbcb954601bc262fb50e2c6bfb394f8acf57a348fd");
+  k.kubectl(["apply", "-f", "-"], manifest.toString("utf8")); for (const d of ["cert-manager", "cert-manager-cainjector", "cert-manager-webhook"]) k.kubectl(["-n", "cert-manager", "rollout", "status", `deploy/${d}`, "--timeout=300s"]);
+  const cm = (kind: string, name: string, spec: object) => ({ apiVersion: "cert-manager.io/v1", kind, metadata: { name, namespace: ns }, spec });
+  const wanted = JSON.stringify({ apiVersion: "v1", kind: "List", items: [{ apiVersion: "v1", kind: "Secret", type: "kubernetes.io/tls", metadata: { name: "test-ca", namespace: ns }, stringData: { "tls.crt": tls["shop-ca"], "tls.key": caKey } }, cm("Issuer", "test-ca", { ca: { secretName: "test-ca" } }),
+    ...["catalog", "gateway"].map((n) => cm("Certificate", n, { secretName: `${n}-cert`, dnsNames: [n], duration: "24h", usages: ["server auth", "client auth"], issuerRef: { name: "test-ca" } }))] });
+  for (let i = 0; ; i++) { const r = sh("kubectl", ["--kubeconfig", k.kubeconfig, "--context", k.context, "apply", "-f", "-"], { input: wanted }); if (r.status === 0) break; assert.ok(i < 30, r.stderr); await new Promise((x) => setTimeout(x, 3000)); } // its webhook answers a moment later
+  kc("wait", "--for=condition=Ready", "certificate/catalog", "certificate/gateway", "--timeout=120s");
+  { const wrong = structuredClone(mutual); wrong.services![0]!.files![`${T}/tls.crt`] = { secret: "catalog-cert", key: "nope" }; declare(wrong); const p = await run("release:plan", "production"); assert.match(p.out, /Secret catalog-cert has no nope \(it has ca\.crt, tls\.crt, tls\.key\)/); declare(mutual); }
+  const served = () => { const js = "const f=require('fs').readFileSync,s=require('tls').connect({host:process.argv[1],port:8081,servername:'catalog',ca:f('/run/pso/tls/ca.crt'),cert:f('/run/pso/client/tls.crt'),key:f('/run/pso/client/tls.key')},()=>{console.log(s.getPeerCertificate().serialNumber);process.exit(0)}).on('error',e=>{console.error(e.message);process.exit(1)})";
+    return pods("catalog").filter((p) => !p.metadata.deletionTimestamp).map((p) => kc("exec", "deploy/gateway", "--", "node", "-e", js, p.status.podIP).trim()).sort(); };
+  const stored = (n: string) => new X509Certificate(Buffer.from(kc("get", "secret", `${n}-cert`, "-o", "jsonpath={.data.tls\\.crt}"), "base64")).serialNumber;
+
   const v1 = uids("gateway"); let v2: string[] = [];
   const load = await underLoad(async () => {
-    declare(mutual); const up = await publish("v2", 2); assert.equal(up.code, 0, up.out + up.err); await contract("K8S-3");
+    const up = await publish("v2", 2); assert.equal(up.code, 0, up.out + up.err); await contract("K8S-3");
     assert.notEqual(bare().status, 0, "no certificate, no answer"); assert.equal(bare("--cert", "/run/pso/tls/tls.crt", "--key", "/run/pso/tls/tls.key").stdout, "200");
     v2 = uids("gateway"); assert.ok(v2.every((u) => !v1.includes(u)), "every pod is new");
+    // cert-manager renews both certificates: every pod serves the new one, and none restarts
+    const before = [uids("catalog"), uids("gateway")], old = stored("catalog"), oldClient = stored("gateway"); assert.deepEqual(served(), [old, old]);
+    for (const n of ["catalog", "gateway"]) kc("patch", "certificate", n, "--subresource=status", "--type=merge", "-p", JSON.stringify({ status: { conditions: [{ type: "Issuing", status: "True", reason: "ManuallyTriggered", message: "test", lastTransitionTime: new Date().toISOString().replace(/\.\d+Z/, "Z") }] } }));
+    for (let i = 0; i < 60 && (stored("catalog") === old || stored("gateway") === oldClient); i++) await new Promise((x) => setTimeout(x, 1000));
+    const fresh = stored("catalog"); assert.notEqual(fresh, old); assert.notEqual(stored("gateway"), oldClient);
+    for (let i = 0; i < 60 && served().some((x) => x !== fresh); i++) await new Promise((x) => setTimeout(x, 3000)); // the kubelet updates the files within about a minute
+    assert.deepEqual(served(), [fresh, fresh], "the renewed certificate is served"); assert.deepEqual([uids("catalog"), uids("gateway")], before, "without a restart"); await contract("K8S-4");
     const bad = await publish("broken", 3); assert.equal(bad.code, 1); assert.match(bad.out, /ROLLED_BACK/); assert.match(bad.out, /cannot start: (CrashLoopBackOff|Error|restarting)[\s\S]*last lines of gateway-[\s\S]*\| .*Error: broken release\n +\| +at /, "the whole error, with where it happened");
     assert.ok(v2.some((u) => uids("gateway").includes(u)), "the running release kept serving");
     const back = await run("release:rollback", "production", "--yes"); assert.equal(back.code, 0, back.out + back.err);

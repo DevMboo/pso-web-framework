@@ -697,7 +697,7 @@ function scanSecrets(v, path, out2, mounted = /* @__PURE__ */ new Set()) {
     }
     if (k === "credentials") continue;
     if (k === "files" && isObj(x)) {
-      scanSecrets(Object.values(x), `${path}.files`, out2);
+      scanSecrets(Object.values(x).flatMap((r) => isObj(r) ? Object.values(r) : [r]), `${path}.files`, out2);
       continue;
     }
     if (k === "env" && isObj(v["files"]) && !mounted.size) {
@@ -920,7 +920,12 @@ function validateKubernetes(d, out2) {
     const files = isObj(sv.files) ? Object.entries(sv.files) : [];
     for (const [path, ref] of files) {
       if (!FILE_PATH.test(path)) out2.push(err(K, `${p}.files`, `"${path}" is not a file under ${FILES_DIR}/ (letters, digits . _ -): files get a directory of their own, so they never hide what the image has`));
-      if (typeof ref !== "string" || !/^[A-Za-z][A-Za-z0-9._-]{0,63}$/.test(ref)) out2.push(err(K, `${p}.files`, `"${path}" names a secret of the environment (pso environment:secret), never the content`));
+      if (isObj(ref)) {
+        const { secret, key } = ref;
+        if (Object.keys(ref).sort().join() !== "key,secret" || typeof secret !== "string" || typeof key !== "string") out2.push(err(K, `${p}.files`, `"${path}": a Secret of another tool is { secret: "<Secret name>", key: "<key in it>" }`));
+        else if (secret.length > 253 || !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(secret) || !/^[A-Za-z0-9._-]{1,253}$/.test(key) || /^\.{1,2}$/.test(key)) out2.push(err(K, `${p}.files`, `"${path}": secret is the name of a Kubernetes Secret and key is one of its keys (such as tls.crt), never the content`));
+        else if (secret.startsWith("pso-secret-")) out2.push(err(K, `${p}.files`, `"${path}": ${secret} belongs to PSO: write the name it has in pso environment:secret, as plain text`));
+      } else if (typeof ref !== "string" || !/^[A-Za-z][A-Za-z0-9._-]{0,63}$/.test(ref)) out2.push(err(K, `${p}.files`, `"${path}" names a secret of the environment (pso environment:secret), never the content`));
       if (files.some(([x]) => x.startsWith(`${path}/`))) out2.push(err(K, `${p}.files`, `"${path}" is a file and also the directory of another file`));
     }
     const cc = sv.health?.clientCertificate;

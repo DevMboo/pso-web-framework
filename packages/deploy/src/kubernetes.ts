@@ -140,7 +140,7 @@ export function renderRelease(decl: DeploymentDecl, images: Record<string, strin
     const probe = (path: string): object => (s.health?.clientCertificate ? { exec: { command: clientCertificateProbe(s, path) }, timeoutSeconds: 5 } : { httpGet: { path, port: "http", ...scheme } });
     const files = Object.entries(s.files ?? {}).sort(([a], [b]) => a.localeCompare(b));
     // one read-only volume with every file; the group of the pod's user may read it and nobody else
-    const filesVolume = files.length ? [{ name: "files", projected: { defaultMode: 0o440, sources: files.map(([path, ref]) => ({ secret: { name: secretObjectName(ref), items: [{ key: "value", path: path.slice(FILES_DIR.length + 1) }] } })) } }] : [];
+    const filesVolume = files.length ? [{ name: "files", projected: { defaultMode: 0o440, sources: files.map(([path, ref]) => ({ secret: { name: typeof ref === "string" ? secretObjectName(ref) : ref.secret, items: [{ key: typeof ref === "string" ? "value" : ref.key, path: path.slice(FILES_DIR.length + 1) }] } })) } }] : [];
     out.push({
       apiVersion: "apps/v1", kind: "Deployment",
       metadata: { name: s.name, namespace, labels: common(s.name), annotations: { [ANN.highest]: String(meta.highestSequence), [ANN.environment]: decl.environment, [ANN.knownGood]: meta.knownGood.join(",") } },
@@ -368,10 +368,19 @@ export class KubernetesProvider {
       if (live.metadata?.labels?.[MANAGED_BY] !== "pso") blockers.push(`${obj.kind}/${obj.metadata.name} already exists in ${this.target.namespace} and is not managed by PSO (no label ${MANAGED_BY}=pso): PSO never takes over objects it did not create. Rename the service or remove that object yourself`);
       else if (live.metadata?.labels?.[PART_OF] !== app) blockers.push(`${obj.kind}/${obj.metadata.name} belongs to the PSO application "${live.metadata?.labels?.[PART_OF]}", not to ${app}`);
     }
-    for (const s of servicesOf(decl)) for (const ref of new Set([...Object.values(s.secrets ?? {}), ...Object.values(s.files ?? {})])) {
+    for (const s of servicesOf(decl)) for (const ref of new Set([...Object.values(s.secrets ?? {}), ...Object.values(s.files ?? {}).filter((r) => typeof r === "string")])) {
       const sec = this.getObject("Secret", secretObjectName(ref));
       if (!sec) blockers.push(`secret "${ref}" (Secret ${secretObjectName(ref)}) does not exist: store it with pso environment:secret ${decl.environment} ${ref}`);
       else if (sec.metadata?.labels?.[MANAGED_BY] !== "pso") blockers.push(`Secret ${secretObjectName(ref)} is not managed by PSO`);
+    }
+    // Secrets of other tools (cert-manager): only their names, type and keys are looked at
+    const outside = new Map<string, Set<string>>();
+    for (const s of servicesOf(decl)) for (const ref of Object.values(s.files ?? {})) if (typeof ref !== "string") outside.set(ref.secret, (outside.get(ref.secret) ?? new Set()).add(ref.key));
+    for (const [name, keys] of outside) {
+      const sec = this.getObject("Secret", name), has = Object.keys(sec?.data ?? {}).filter((k) => sec.data[k]);
+      if (!sec) { blockers.push(`Secret ${name} does not exist in namespace ${this.target.namespace}: the tool that keeps it creates it (for cert-manager, look at the Certificate: kubectl describe certificate)`); continue; }
+      if (sec.type === "kubernetes.io/service-account-token") { blockers.push(`Secret ${name} is the token of a service account: PSO gives no pod access to the cluster`); continue; }
+      for (const k of keys) if (!has.includes(k)) blockers.push(`Secret ${name} has no ${k}${has.length ? ` (it has ${has.sort().join(", ")})` : " (it is empty)"}`);
     }
     const missing = this.missingPermissions(); if (missing.length) blockers.push(`missing permissions in ${this.target.namespace}: ${missing.join(", ")} (see pso environment:plan ${decl.environment})`);
     const objects: KubeObjectChange[] = [];

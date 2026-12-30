@@ -71,8 +71,11 @@ export interface ServiceDecl {
   env?: Record<string, string>;
   /** ENV_NAME -> name of a secret held by the target environment (never the value) */
   secrets?: Record<string, string>;
-  /** Kubernetes: file under /run/pso/ -> name of a secret held by the target environment, whose value is the content of the file (certificates and keys) */
-  files?: Record<string, string>;
+  /**
+   * Kubernetes: file under /run/pso/ -> where its content is (certificates and keys): the name of a secret held by the target environment, or one key of a
+   * Kubernetes Secret that another tool keeps, such as cert-manager. PSO only reads that Secret
+   */
+  files?: Record<string, string | ClusterSecretKey>;
   /** seconds the service gets to stop after SIGTERM; it must match the application's own shutdown time */
   shutdownGraceSeconds?: number;
   instances?: number;
@@ -158,6 +161,9 @@ const isArgv = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 &
 export const ENV_NAME = /^[a-z][a-z0-9-]{0,30}$/;
 const KNOWN_ENVS = ["local", "development", "testing", "staging", "production"];
 
+/** One key of a Kubernetes Secret that PSO does not manage. */
+export interface ClusterSecretKey { secret: string; key: string }
+
 /** Rejects credentials written into a declaration: a value that looks like a secret, or a secret-named key holding a literal. */
 function scanSecrets(v: unknown, path: string, out: DeclDiagnostic[], mounted: ReadonlySet<string> = new Set()): void {
   if (typeof v === "string") { if (looksSecret(v)) out.push(err("PSO-DEC-SECRET", path, "this value looks like a credential; declarations hold references only (store the value with `pso environment:secret` and name it)")); return; }
@@ -169,7 +175,7 @@ function scanSecrets(v: unknown, path: string, out: DeclDiagnostic[], mounted: R
       continue;
     }
     if (k === "credentials") continue; // a reference name; checked by shape elsewhere
-    if (k === "files" && isObj(x)) { scanSecrets(Object.values(x), `${path}.files`, out); continue; } // path -> name of a secret; the shapes are checked elsewhere
+    if (k === "files" && isObj(x)) { scanSecrets(Object.values(x).flatMap((r) => (isObj(r) ? Object.values(r) : [r])), `${path}.files`, out); continue; } // path -> name of a secret; the shapes are checked elsewhere
     // the variable that names a file this same service declares in `files` holds a path, not a secret (SERVER_SSL_CERTIFICATE_PRIVATE_KEY)
     if (k === "env" && isObj(v["files"]) && !mounted.size) { scanSecrets(x, `${path}.env`, out, new Set(Object.keys(v["files"]).flatMap((f) => [f, `file:${f}`]))); continue; }
     if (SECRET_KEY.test(k) && typeof x === "string" && !mounted.has(x)) out.push(err("PSO-DEC-SECRET", `${path}.${k}`, `\`${k}\` holds a literal: declarations hold references only`));
@@ -376,7 +382,12 @@ function validateKubernetes(d: DeploymentDecl, out: DeclDiagnostic[]): void {
     const files = isObj(sv.files) ? Object.entries(sv.files) : [];
     for (const [path, ref] of files) {
       if (!FILE_PATH.test(path)) out.push(err(K, `${p}.files`, `"${path}" is not a file under ${FILES_DIR}/ (letters, digits . _ -): files get a directory of their own, so they never hide what the image has`));
-      if (typeof ref !== "string" || !/^[A-Za-z][A-Za-z0-9._-]{0,63}$/.test(ref)) out.push(err(K, `${p}.files`, `"${path}" names a secret of the environment (pso environment:secret), never the content`));
+      if (isObj(ref)) {
+        const { secret, key } = ref as unknown as Record<string, unknown>;
+        if (Object.keys(ref).sort().join() !== "key,secret" || typeof secret !== "string" || typeof key !== "string") out.push(err(K, `${p}.files`, `"${path}": a Secret of another tool is { secret: "<Secret name>", key: "<key in it>" }`));
+        else if (secret.length > 253 || !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(secret) || !/^[A-Za-z0-9._-]{1,253}$/.test(key) || /^\.{1,2}$/.test(key)) out.push(err(K, `${p}.files`, `"${path}": secret is the name of a Kubernetes Secret and key is one of its keys (such as tls.crt), never the content`));
+        else if (secret.startsWith("pso-secret-")) out.push(err(K, `${p}.files`, `"${path}": ${secret} belongs to PSO: write the name it has in pso environment:secret, as plain text`));
+      } else if (typeof ref !== "string" || !/^[A-Za-z][A-Za-z0-9._-]{0,63}$/.test(ref)) out.push(err(K, `${p}.files`, `"${path}" names a secret of the environment (pso environment:secret), never the content`));
       if (files.some(([x]) => x.startsWith(`${path}/`))) out.push(err(K, `${p}.files`, `"${path}" is a file and also the directory of another file`));
     }
     const cc = sv.health?.clientCertificate as unknown;

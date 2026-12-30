@@ -162,6 +162,19 @@ test("a service that requires a client certificate: the probes run in its contai
   } finally { server.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("files from a Secret of another tool (cert-manager): declared by name and key, checked in the plan, mounted read-only", () => {
+  const imgs = { orchestrator: `r.example/shop/o@sha256:${"a".repeat(64)}`, catalog: `r.example/shop/c@sha256:${"b".repeat(64)}` }, meta = { release: "s1-x", sequence: 1, signerKeyId: "k", manifestSha256: "m", highestSequence: 1, knownGood: [] };
+  const [orchestrator, catalog] = decl("prod").services!, make = (files: object, extra: object = {}) => decl("prod", { services: [orchestrator!, { ...catalog!, ...extra, files } as never] });
+  const errs = (files: object, extra?: object) => validateDeployment(make(files, extra)).filter((x) => x.level === "error").map((x) => `${x.path} ${x.message}`).join("\n");
+  const T = "/run/pso/tls", files = { [`${T}/tls.crt`]: { secret: "catalog-tls", key: "tls.crt" }, [`${T}/tls.key`]: { secret: "catalog-tls", key: "tls.key" }, [`${T}/ca.crt`]: "shop-ca" };
+  assert.equal(errs(files), ""); assert.equal(errs(files, { env: { SERVER_SSL_CERTIFICATE_PRIVATE_KEY: `file:${T}/tls.key` } }), "", "the variable holds the path of a declared file");
+  const dep = renderRelease(make(files), imgs, meta, "shop").find((o) => o.kind === "Deployment" && o.metadata.name === "catalog") as any;
+  assert.deepEqual(dep.spec.template.spec.volumes.at(-1).projected, { defaultMode: 0o440, sources: [["pso-secret-shop-ca", "value", "tls/ca.crt"], ["catalog-tls", "tls.crt", "tls/tls.crt"], ["catalog-tls", "tls.key", "tls/tls.key"]].map(([name, key, path]) => ({ secret: { name, items: [{ key, path }] } })) });
+  for (const [bad, why] of [[{ secret: "catalog-tls" }, /is \{ secret/], [{ secret: "catalog-tls", key: "tls.crt", optional: true }, /is \{ secret/], [{ secret: "Catalog_TLS", key: "tls.crt" }, /name of a Kubernetes Secret/], [{ secret: "a", key: "../x" }, /name of a Kubernetes Secret/],
+    [{ secret: "a", key: "-----BEGIN PRIVATE KEY-----" }, /never the content|looks like a credential/], [{ secret: "pso-secret-shop-ca", key: "value" }, /belongs to PSO/]] as const) assert.match(errs({ [`${T}/x`]: bad }), why, JSON.stringify(bad));
+  assert.match(validateDeployment({ name: "shop", environment: "production", connection: { provider: "ssh", credentials: "vps" }, source: { provider: "artifact", path: "x.tgz" }, service: { name: "app", runtime: "node", start: ["node", "x.js"], files }, strategy: { type: "recreate", downtimeAcknowledged: true } } as never).map((x) => x.code).join(), /PSO-DEC-K8S-ONLY/);
+});
+
 test("release:logs reads every pod of a service, except one that is still being stopped", () => {
   const pod = (name: string, at: string, ready: string, extra: object = {}) => ({ metadata: { name, creationTimestamp: at, ...extra }, status: { conditions: [{ type: "Ready", status: ready }] } });
   const read = (items: object[] | null, gone = "", log?: string): { from: string[]; text: string } => {

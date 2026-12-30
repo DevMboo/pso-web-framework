@@ -5,7 +5,7 @@
  * (`Cloud`) that the CLI and Studio share. The agent (a separate bundled file, see agent/) and its engine run on the target server.
  */
 export { defineDeployment, definePipeline, validateDeployment, validatePipeline, servicesOf, DEFAULT_PIPELINE, declarationHash } from "./declare.ts";
-export type { DeploymentDecl, PipelineDecl, ServiceDecl, StageDecl, StageType, StrategyType, StrategyDecl, SourceDecl, GitSource, ArtifactSource, NginxDecl, MigrationDecl, DeclDiagnostic } from "./declare.ts";
+export type { DeploymentDecl, PipelineDecl, ServiceDecl, ClusterSecretKey, StageDecl, StageType, StrategyType, StrategyDecl, SourceDecl, GitSource, ArtifactSource, NginxDecl, MigrationDecl, DeclDiagnostic } from "./declare.ts";
 export { loadDeclarationFile, parseDeclaration } from "./static-load.ts";
 export { Cloud, discoverDeclarations, declFor, safe } from "./cloud.ts";
 export type { DeclarationFile, AddConnectionSpec, TestStep } from "./cloud.ts";
