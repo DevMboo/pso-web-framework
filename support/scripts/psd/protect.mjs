@@ -45,7 +45,7 @@ if (wantObfuscation) {
   try { Obfuscator = createRequire(join(toolsDir, "package.json"))("javascript-obfuscator"); }
   catch { console.error(`--obfuscate needs javascript-obfuscator installed in ${toolsDir} (maintainer tooling, never part of the repository or an artifact)`); process.exit(2); }
 }
-const PROFILE_B = ["core", "http", "security", "nestjs", "dispatch", "channels", "channels-client", "react-channels", "frontend-client", "frontend-react", "frontend-angular", "frontend-vue", "testing"];
+const PROFILE_B = ["core", "http", "security", "nestjs", "fastify", "dispatch", "channels", "channels-client", "react-channels", "frontend-client", "frontend-react", "frontend-angular", "frontend-vue", "testing"];
 const posix = (p) => p.split(sep).join("/");
 const walk = (d, acc = []) => { if (!existsSync(d)) return acc; for (const n of readdirSync(d).sort()) { const f = join(d, n); statSync(f).isDirectory() ? walk(f, acc) : acc.push(f); } return acc; };
 const put = (rel, data) => { const f = join(out, ...rel.split("/")); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, data); };

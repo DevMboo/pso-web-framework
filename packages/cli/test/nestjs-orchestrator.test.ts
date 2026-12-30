@@ -183,7 +183,7 @@ test("commands whose code this orchestrator does not have refuse it, from the ro
 
 test("--runtime chooses; an unknown one, and options of the PSO orchestrator only, are refused before anything is written", async () => {
   const count = services().length;
-  assert.match((await pso(root, "create", "orchestrator", "b", "--runtime", "nx")).out, /Unsupported orchestrator runtime "nx"[\s\S]*nestjs \(the default\), pso/);
+  assert.match((await pso(root, "create", "orchestrator", "b", "--runtime", "nx")).out, /Unsupported orchestrator runtime "nx"[\s\S]*nestjs \(the default\), fastify, pso/);
   assert.match((await pso(root, "create", "orchestrator", "b", "--runtime", "nestjs", "--structure", "legacy")).out, /--structure legacy\) does not exist for a NestJS/);
   assert.equal(services().length, count);
   for (const [name, args] of [["one", ["--runtime", "pso"]], ["two", ["--runtime", "node"]], ["three", ["--structure", "legacy"]]] as const) {

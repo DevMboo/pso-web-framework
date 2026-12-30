@@ -37,7 +37,7 @@ gateway/
 
 ## Which orchestrator
 
-There are two, and the reader's selector at the top of the page chooses which one the examples of this documentation show:
+There are three. The selector at the top of the page chooses which form the examples of this documentation show, NestJS or PSO; a Fastify orchestrator is written like the PSO one:
 
 ```bash tech="nestjs"
 pso create orchestrator gateway
@@ -47,16 +47,21 @@ pso create orchestrator gateway
 pso create orchestrator gateway --runtime pso
 ```
 
-| | [NestJS](/orchestrator/nestjs/overview) (default) | [PSO](/orchestrator/pso/overview) (`--runtime pso`) |
-|---|---|---|
-| controllers and injection | NestJS 12, `@nestjs/common` | `@pso/http` |
-| modules, routes, scopes, DTOs, problems, limits | the same: `MODULE.pso.ts`, `ROUTES.pso.ts`, `@pso/security`, `@pso/http` | the same |
-| generators, reference CRUD, frontend types | yes | yes |
-| `pso dev`, tests, container, mutual TLS | yes | yes |
-| [Channels](/orchestrator/connections/channels), [file uploads](/orchestrator/requests/file-uploads), [Dispatch](/dispatch/overview) in the orchestrator | not yet | yes |
-| the 0.1 layout (`--structure legacy`) | no | yes |
+```bash
+pso create orchestrator gateway --runtime fastify
+```
 
-Choose NestJS when your team knows it or wants its controllers and injection. Choose PSO when the orchestrator itself needs real-time channels, file transfer or events. A workspace may have both kinds.
+| | [NestJS](/orchestrator/nestjs/overview) (default) | [Fastify](/orchestrator/fastify/overview) (`--runtime fastify`) | [PSO](/orchestrator/pso/overview) (`--runtime pso`) |
+|---|---|---|---|
+| controllers and injection | NestJS 12, `@nestjs/common` | `@pso/http` | `@pso/http` |
+| plugins of the framework | no | Fastify 5 plugins and hooks | no |
+| modules, routes, scopes, DTOs, problems, limits | the same: `MODULE.pso.ts`, `ROUTES.pso.ts`, `@pso/security`, `@pso/http` | the same | the same |
+| generators, reference CRUD, frontend types | yes | yes | yes |
+| `pso dev`, tests, container, mutual TLS | yes | yes | yes |
+| [Channels](/orchestrator/connections/channels), [file uploads](/orchestrator/requests/file-uploads), [Dispatch](/dispatch/overview) in the orchestrator | not yet | not yet | yes |
+| the 0.1 layout (`--structure legacy`) | no | no | yes |
+
+Choose NestJS when your team knows it or wants its controllers and injection. Choose Fastify when you want few dependencies or a Fastify plugin. Choose PSO when the orchestrator itself needs real-time channels, file transfer or events. A workspace may have more than one kind.
 
 ## What it is responsible for
 
@@ -111,7 +116,7 @@ A workspace may declare any number of orchestrators, for example a public API an
 
 ```bash
 pso create orchestrator gateway
-pso create orchestrator backoffice --runtime pso   # each one is NestJS or PSO, as you need
+pso create orchestrator backoffice --runtime pso   # each one is NestJS, Fastify or PSO, as you need
 pso create fei admin --orchestrator backoffice
 ```
 

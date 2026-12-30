@@ -38,7 +38,11 @@ connection. All of it is below. Compare the SHA-256 with the release page.
   `frontend:contracts`. `make:route --upstream` generates a call with `relay` of `@pso/nestjs`; a route with a body needs `--dto`.
   Its container is the one the PSO orchestrator has (`docker:build`, `docker:up`): an unprivileged user, a read-only file system, TLS from
   the edge, and mutual TLS to the services that require it. Documentation: Orchestrator > NestJS orchestrator. `@pso/nestjs/testing` starts the real orchestrator in a test.
-- An orchestrator in `pso.workspace.json` may declare `"framework": "nestjs"`. Without it, it is the PSO orchestrator.
+- **Fastify orchestrator**, `pso create orchestrator <name> --runtime fastify`, package `@pso/fastify` (Fastify 5.12.10). Fastify receives the
+  requests and runs its plugins and hooks (`configure` in `src/main.ts`), which cannot open a route; controllers, `MODULE.pso.ts`,
+  `ROUTES.pso.ts`, security, DTOs, problems, generators, tests and container are those of PSO. Like the NestJS one, it has no Channels, Dispatch
+  or file uploads yet: the commands refuse. NestJS is still the default. Documentation: Orchestrator > Fastify orchestrator.
+- An orchestrator in `pso.workspace.json` may declare `"framework": "nestjs"` or `"fastify"`. Without it, it is the PSO orchestrator.
 - The documentation has an Orchestrator selector (NestJS or PSO), like the Backend one: controllers, services, dependency injection, DTOs,
   guards, calls to services and the tutorials show both. New page: Orchestrator > PSO orchestrator.
 

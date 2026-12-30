@@ -461,17 +461,17 @@ test("a 409 problem of the service (a duplicate) becomes this API's 409", async 
   assertMatches(e as Record<string, unknown>, { status: 409 });
 });
 `,
-    ...(o.runtime === "nestjs" ? { [`tests/${o.module}/${n.kebab}.api.test.ts`]: apiTest(r, sampleRec, o.module) } : {}),
+    ...(o.runtime === "nestjs" || o.runtime === "fastify" ? { [`tests/${o.module}/${n.kebab}.api.test.ts`]: apiTest(r, sampleRec, o.module, o.runtime) } : {}),
   };
 }
 
-/** The module through HTTP: the real NestJS orchestrator with a test identity provider and a test double of the microservice. */
-function apiTest(r: ResourceSpec, sample: string, module: string): string {
+/** The module through HTTP: the real orchestrator with a test identity provider and a test double of the microservice. */
+function apiTest(r: ResourceSpec, sample: string, module: string, runtime: "nestjs" | "fastify"): string {
   const n = names(r), SERVICE = `${n.kebab.replace(/-/g, "_").toUpperCase()}_SERVICE`;
   return `import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { UpstreamClient } from "@pso/http";
-import { createTestOrchestrator, type TestOrchestrator } from "@pso/nestjs/testing";
+import { createTestOrchestrator, type TestOrchestrator } from "@pso/${runtime}/testing";
 import { assertProblem, fakeUpstreams } from "@pso/testing/http";
 import { TestIssuer } from "@pso/testing/security";
 import { ${SERVICE} } from "../../src/modules/${module}/contracts/${n.kebab}.contract";

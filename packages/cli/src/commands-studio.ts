@@ -134,7 +134,7 @@ Press Ctrl+C to stop.`);
         const n = d.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
         if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(n)) continue;
         if (existsSync(join(root, d.name, "pom.xml"))) found.push({ name: n, path: d.name, runtime: "spring-boot", role: "service", port: nextSvc++, health: "/actuator/health" });
-        else if (existsSync(join(root, d.name, "package.json")) && existsSync(join(root, d.name, "src", "main.ts"))) found.push({ name: n, path: d.name, runtime: "node", role: "orchestrator", port: 3000, health: "/health/ready", ...(orchestratorRuntimeAt(join(root, d.name)) === "nestjs" ? { framework: "nestjs" as const } : {}) });
+        else if (existsSync(join(root, d.name, "package.json")) && existsSync(join(root, d.name, "src", "main.ts"))) found.push({ name: n, path: d.name, runtime: "node", role: "orchestrator", port: 3000, health: "/health/ready", ...(orchestratorRuntimeAt(join(root, d.name)) !== "pso" ? { framework: orchestratorRuntimeAt(join(root, d.name)) } : {}) });
       }
       const orchs = found.filter((s) => s.role === "orchestrator");
       // another Node project is an orchestrator only when it has the structure of one; anything else is a service

@@ -13,7 +13,7 @@ export type ServiceRuntime = (typeof SERVICE_RUNTIMES)[number];
  * PSO rules: MODULE.pso.ts and ROUTES.pso.ts decide what exists and who may call it. They differ in what runs the controllers.
  * A new one is an entry here, a template and an integration in the CLI.
  */
-export const ORCHESTRATOR_RUNTIMES = ["nestjs", "pso"] as const;
+export const ORCHESTRATOR_RUNTIMES = ["nestjs", "fastify", "pso"] as const;
 export type OrchestratorRuntime = (typeof ORCHESTRATOR_RUNTIMES)[number];
 export const DEFAULT_ORCHESTRATOR_RUNTIME: OrchestratorRuntime = "nestjs";
 export interface OrchestratorFacts {
@@ -27,6 +27,7 @@ export interface OrchestratorFacts {
 }
 export const ORCHESTRATORS: Readonly<Record<OrchestratorRuntime, OrchestratorFacts>> = {
   nestjs: { id: "nestjs", framework: "NestJS", template: "orchestrator-nestjs", structures: ["modular"], messaging: false },
+  fastify: { id: "fastify", framework: "Fastify", template: "orchestrator-fastify", structures: ["modular"], messaging: false },
   pso: { id: "pso", framework: "PSO orchestrator (Node.js)", template: "orchestrator-modular", structures: ["modular", "legacy"], messaging: true },
 };
 export const isOrchestratorRuntime = (v: unknown): v is OrchestratorRuntime => typeof v === "string" && (ORCHESTRATOR_RUNTIMES as readonly string[]).includes(v);

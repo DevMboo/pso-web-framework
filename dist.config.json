@@ -65,6 +65,14 @@
           "to": "node_modules/@pso/nestjs/dist"
         },
         {
+          "from": "packages/fastify/package.json",
+          "to": "node_modules/@pso/fastify"
+        },
+        {
+          "from": "packages/fastify/dist",
+          "to": "node_modules/@pso/fastify/dist"
+        },
+        {
           "from": "packages/react-channels/package.json",
           "to": "node_modules/@pso/react-channels"
         },

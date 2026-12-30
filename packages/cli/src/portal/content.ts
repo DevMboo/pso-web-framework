@@ -40,6 +40,7 @@ export const GROUPS: Record<string, GroupDef[]> = {
   ],
   orchestrator: [
     { id: "nestjs", title: "NestJS orchestrator", blurb: "The default of pso create orchestrator: controllers, generators, tests and containers.", mark: true },
+    { id: "fastify", title: "Fastify orchestrator", blurb: "The light alternative, --runtime fastify: Fastify and its plugins under the rules of PSO.", mark: true },
     { id: "pso", title: "PSO orchestrator", blurb: "The original orchestrator, --runtime pso: what it adds and when to choose it.", mark: true },
     { id: "requests", title: "Requests and data", blurb: "DTOs, validation, guards, middleware, uploads and the request lifecycle.", icon: "arrow-left-right" },
     { id: "connections", title: "Calls and real time", blurb: "Clients of remote services and Channels.", icon: "radio" },

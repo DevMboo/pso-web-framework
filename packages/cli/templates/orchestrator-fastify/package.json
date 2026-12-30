@@ -1,0 +1,32 @@
+{
+  "name": "{{name}}",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "dev": "tsc -p . && node --env-file-if-exists=.env dist/main.js",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node --import @pso/testing/register --test --test-force-exit \"tests/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@pso/core": "{{coreSpec}}",
+    "@pso/fastify": "{{fastifySpec}}",
+    "@pso/http": "{{httpSpec}}",
+    "@pso/security": "{{securitySpec}}",
+    "fastify": "5.12.10",
+    "reflect-metadata": "^0.2.2"
+  },
+  "devDependencies": {
+    "@pso/testing": "{{testingSpec}}",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.3"
+  },
+  "files": [
+    "dist",
+    "package.json"
+  ]
+}

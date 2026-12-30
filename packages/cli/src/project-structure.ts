@@ -27,7 +27,10 @@ export const declaredStructure = (projectDir: string): string | undefined => dec
 export function orchestratorRuntimeAt(dir: string): OrchestratorRuntime {
   const declared = declarationOf(dir);
   if (declared) return orchestratorRuntimeOf(declared);
-  try { return (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { dependencies?: Record<string, string> }).dependencies?.["@pso/nestjs"] ? "nestjs" : "pso"; } catch { return "pso"; }
+  try {
+    const deps = (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { dependencies?: Record<string, string> }).dependencies ?? {};
+    return deps["@pso/nestjs"] ? "nestjs" : deps["@pso/fastify"] ? "fastify" : "pso";
+  } catch { return "pso"; }
 }
 
 export interface OrchestratorStructure { finding: StructureFinding<NodeStructure>; layout: NodeLayout; src: string }

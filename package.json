@@ -10,7 +10,7 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "tsc -b packages/core packages/security packages/dispatch packages/http packages/nestjs packages/channels-client packages/react-channels packages/channels packages/deploy packages/frontend packages/frontend-client packages/frontend-react packages/frontend-angular packages/frontend-vue packages/testing packages/infra packages/cli && node support/scripts/bundle-agent.mjs && node support/scripts/gen-diagnostic-codes.mjs",
+    "build": "tsc -b packages/core packages/security packages/dispatch packages/http packages/nestjs packages/fastify packages/channels-client packages/react-channels packages/channels packages/deploy packages/frontend packages/frontend-client packages/frontend-react packages/frontend-angular packages/frontend-vue packages/testing packages/infra packages/cli && node support/scripts/bundle-agent.mjs && node support/scripts/gen-diagnostic-codes.mjs",
     "typecheck": "tsc -b packages/core packages/dispatch packages/http packages/cli",
     "test": "npm run build && node --test --test-concurrency=4 --test-timeout=300000 \"packages/*/test/*.test.ts\""
   },
@@ -38,6 +38,7 @@
     "@vue/test-utils": "2.6.0",
     "axe-core": "^4.14.0",
     "esbuild": "^0.25.5",
+    "fastify": "5.12.10",
     "jose": "^6.2.15",
     "jsdom": "31.0.1",
     "playwright-core": "^1.65.0",

@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ServiceDecl } from "@pso/core";
+import { orchestratorRuntimeOf, type ServiceDecl } from "@pso/core";
 import { CliError } from "./fsx.ts";
 import { str } from "./args.ts";
 import { emit, requireWorkspace, type Command } from "./commands.ts";
@@ -85,7 +85,7 @@ export const MIGRATE_COMMANDS: Record<string, Command> = {
     run(ctx) {
       const { root, config } = requireWorkspace(ctx);
       const only = str(ctx.flags["service"]);
-      const targets: ServiceDecl[] = config.services.filter((s) => s.runtime === "node" && s.framework !== "nestjs" && (!only || s.name === only));
+      const targets: ServiceDecl[] = config.services.filter((s) => s.runtime === "node" && orchestratorRuntimeOf(s) === "pso" && (!only || s.name === only));
       if (only && !config.services.some((s) => s.name === only)) throw new CliError(`Unknown Node service "${only}"`, `Known: ${config.services.filter((s) => s.runtime === "node").map((s) => s.name).join(", ") || "(none)"}`);
       const apply = ctx.flags["apply"] === true;
       const rows: Array<{ service: string; file: string; migration: string; state: ShutdownState; action: "none" | "would-update" | "updated" | "manual"; changes: string[]; reason?: string; backup?: string }> = [];
