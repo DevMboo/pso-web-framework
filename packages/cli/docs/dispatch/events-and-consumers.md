@@ -50,6 +50,8 @@ export class UsersService {
 
 `publish` resolves when the provider acknowledged the event; the result states what that acknowledgement means for the provider. It never means "consumed". With dispatch disabled, `Dispatch.publish` fails with `PSO_DISPATCH_DISABLED`.
 
+When the broker does not answer, `publish` fails after 5 seconds and the request is answered with `503`, unless your code handles the error. The error says whether the event can still arrive: see [When the broker does not answer](/dispatch/operate/reliability#when-the-broker-does-not-answer).
+
 ## Java (Spring Boot)
 
 Declarations are JSON files: `src/main/resources/dispatch/*.events.json` (on the classpath) in Spring Boot, `dispatch/*.events.json` in Laravel, FastAPI and Django, `src/<Project>/dispatch/*.events.json` in ASP.NET Core:

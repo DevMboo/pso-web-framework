@@ -259,10 +259,10 @@ export const DISPATCH_COMMANDS: Record<string, Command> = {
         if (!m) throw new CliError("application.yml has no pso.dispatch section in the standard place", "Add `provider: " + provider + "` and the provider block manually");
         const before = yml;
         if (m[2] !== provider) { yml = yml.replace(/^(  dispatch:[^\n]*\n    enabled: [^\n]*\n    provider: )[A-Za-z]+/m, `$1${provider}`); changes.push(`application.yml: pso.dispatch.provider = ${provider} (enabled stays false)`); }
-        if (!new RegExp(`^    ${provider}:`, "m").test(yml)) {
-          const idx = yml.search(/^  database:/m);
-          if (idx < 0) throw new CliError("application.yml has no database: section to anchor the provider settings");
-          yml = yml.slice(0, idx) + YML_BLOCK[provider] + yml.slice(idx);
+        // the settings go at the end of the dispatch section, whatever follows it (channels, storage, database, ...)
+        const from = yml.search(/^  dispatch:/m), rest = yml.indexOf("\n", from) + 1, next = yml.slice(rest).search(/^(?:\S| {1,2}\S)/m), to = next < 0 ? yml.length : rest + next;
+        if (!new RegExp(`^    ${provider}:`, "m").test(yml.slice(from, to))) {
+          yml = `${yml.slice(0, to)}${yml[to - 1] === "\n" ? "" : "\n"}${YML_BLOCK[provider]}${yml.slice(to)}`;
           changes.push(`application.yml: + pso.dispatch.${provider} (values come from environment variables)`);
         }
         if (yml !== before) writes.push([ymlFile, yml]);

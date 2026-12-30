@@ -50,7 +50,7 @@ const ALIASES: Record<string, string> = {
   PSO_DISPATCH_ENABLED: "dispatch.enabled", PSO_DISPATCH_PROVIDER: "dispatch.provider", PSO_DISPATCH_REDIS_URL: "dispatch.redis.url",
   PSO_DISPATCH_RABBITMQ_URL: "dispatch.rabbitmq.url", PSO_DISPATCH_KAFKA_BROKERS: "dispatch.kafka.brokers", PSO_DISPATCH_TRUST_MODE: "dispatch.trust.mode",
   PSO_DISPATCH_IDEMPOTENCY_STORE: "dispatch.idempotency.store", PSO_DISPATCH_IDEMPOTENCY_REDIS_URL: "dispatch.idempotency.redisUrl",
-  PSO_DISPATCH_RETRY_MODE: "dispatch.retry.mode", PSO_DISPATCH_RETRY_DELAYS: "dispatch.retry.delays",
+  PSO_DISPATCH_PUBLISH_TIMEOUT: "dispatch.publishTimeout", PSO_DISPATCH_RETRY_MODE: "dispatch.retry.mode", PSO_DISPATCH_RETRY_DELAYS: "dispatch.retry.delays",
   PSO_DISPATCH_BACKLOG_INTERVAL: "dispatch.observability.backlogInterval", PSO_DISPATCH_BACKLOG_TIMEOUT: "dispatch.observability.backlogTimeout",
 };
 
@@ -106,8 +106,9 @@ export function loadDispatchConfig(opts: { projectDir: string; source: string; e
     deadLetter: { enabled: get("dispatch.deadLetter.enabled") !== false },
     maxMessageBytes: num("dispatch.maxMessageBytes", DEFAULT_SETTINGS.maxMessageBytes),
     idempotencyTtlMs: dur("dispatch.idempotency.retention", DEFAULT_SETTINGS.idempotencyTtlMs), shutdownTimeoutMs: DEFAULT_SETTINGS.shutdownTimeoutMs,
-    idempotencyLeaseMs: dur("dispatch.idempotency.lease", 30_000),
+    idempotencyLeaseMs: dur("dispatch.idempotency.lease", 30_000), publishTimeoutMs: dur("dispatch.publishTimeout", 5000),
   };
+  if (settings.publishTimeoutMs !== 0 && (settings.publishTimeoutMs! < 100 || settings.publishTimeoutMs! > 600_000)) issues.push({ code: "PSO_DISPATCH_PUBLISH_TIMEOUT", key: "dispatch.publishTimeout", message: "dispatch.publishTimeout must be 0s (no limit) or between 100ms and 10m" });
   if (settings.idempotencyLeaseMs! < 1000 || settings.idempotencyLeaseMs! > 3_600_000) issues.push({ code: "PSO_DISPATCH_LEASE", key: "dispatch.idempotency.lease", message: "dispatch.idempotency.lease must be between 1s and 1h (it is renewed while a handler runs; it bounds how long a crashed consumer blocks an event)" });
   // publisher authentication: the mode is ordinary configuration; keys are secrets and come from the environment only
   const mode = String(get("dispatch.trust.mode") ?? "off") as TrustMode;

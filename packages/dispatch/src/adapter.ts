@@ -1,4 +1,4 @@
-import type { DispatchEnvelope } from "./envelope.ts";
+import { DispatchError, type DispatchEnvelope } from "./envelope.ts";
 
 /** What a transport can and cannot do. The runtime refuses a configuration the provider cannot honour instead of faking it. */
 export interface Capabilities {
@@ -54,7 +54,20 @@ export interface SubscriptionHandle {
   stop(timeoutMs: number): Promise<void>;
 }
 
-export interface PublishOptions { key?: string; timeoutMs?: number; signal?: AbortSignal; headers?: Record<string, string> }
+export interface PublishOptions {
+  key?: string; timeoutMs?: number; signal?: AbortSignal; headers?: Record<string, string>;
+  /**
+   * The deadline of the runtime. An adapter that knows whether the message left the process sets `waiting` while it did not, and never
+   * sends after `signal` is aborted: the runtime then tells a message that was not sent from one whose outcome is unknown.
+   */
+  handover?: { waiting: boolean; signal: AbortSignal };
+}
+/** Before a message is handed to the broker: refuses when the deadline has passed, and marks that from here on the outcome can be unknown. */
+export function handOver(o: PublishOptions): void {
+  if (!o.handover) return;
+  if (o.handover.signal.aborted) throw new DispatchError("PSO_DISPATCH_UNAVAILABLE", "the deadline passed before the message was sent");
+  o.handover.waiting = false;
+}
 export interface PublishResult { id: string; channel: string; provider: string; /** provider position (stream id, offset, ...) when known */ position?: string; acknowledgement: string }
 
 export interface DispatchHealth { status: "up" | "down"; detail: string }

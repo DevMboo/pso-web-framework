@@ -142,6 +142,7 @@ export const SCHEMA: Record<string, Spec> = {
   "dispatch.observability.backlogTimeout": { kind: "string" }, // default: 2s, or the interval when shorter
   "dispatch.idempotency.retention": { kind: "string", default: "24h" },
   "dispatch.idempotency.lease": { kind: "string", default: "30s" },
+  "dispatch.publishTimeout": { kind: "string", default: "5s" },
   // where processed event ids are remembered: auto = the provider's Redis when the provider is redis, otherwise this process's memory
   "dispatch.idempotency.store": { kind: "string", default: "auto", enum: ["auto", "memory", "redis"] },
   "dispatch.idempotency.redisUrl": { kind: "string" },

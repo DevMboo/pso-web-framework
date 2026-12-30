@@ -5,7 +5,7 @@ import { VERIFIABLE_TYPES, parseSize } from "@pso/http";
 import { CliError, writeFiles } from "./fsx.ts";
 import { str } from "./args.ts";
 import { pascal } from "./templates.ts";
-import { findJavaPackage } from "./generators.ts";
+import { requireConsistent, springStructure } from "./project-structure.ts";
 import { emit, requireWorkspace, type Command, type Ctx } from "./commands.ts";
 import { validateSpring } from "./spring-config.ts";
 import { addPomDependency } from "./commands-java.ts";
@@ -95,7 +95,7 @@ function sampleFor(mime: string): { java: string; type: string } {
 export function filesController(o: { pkg: string; cls: string; route: string; scope: string; field: string; namespace: string; maxBytes: number; mime: string[]; ext: string[] }): string {
   const types = `.withContentTypes(${o.mime.map((m) => JSON.stringify(m)).join(", ")})`;
   const exts = o.ext.length ? `.withExtensions(${o.ext.map((e) => JSON.stringify(e)).join(", ")})` : "";
-  return `package ${o.pkg}.routes;
+  return `package ${o.pkg};
 
 import com.pso.spring.autoconfigure.PsoProperties;
 import com.pso.spring.storage.PsoStorageService;
@@ -189,7 +189,7 @@ public class ${o.cls}FilesController {
 export function filesControllerTest(o: { pkg: string; cls: string; route: string; scope: string; field: string; mime: string; ext?: string }): string {
   const s = sampleFor(o.mime);
   const fname = "report" + (o.ext ?? EXT_OF[s.type] ?? ".bin");
-  return `package ${o.pkg}.routes;
+  return `package ${o.pkg};
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -377,12 +377,14 @@ export const STORAGE_COMMANDS: Record<string, Command> = {
       const route = normalizePath(str(ctx.flags["route"]) ?? `/${name}`);
       if (!/^\/[A-Za-z0-9/_-]*$/.test(route) || route === "/") throw new CliError(`Invalid --route "${route}"`);
       const cls = pascal(name);
-      const pkg = findJavaPackage(dir);
+      const st = springStructure(dir);
+      requireConsistent(st.finding, svc.name);
+      const pkg = `${st.pkg}.${st.layout.pkg("controller")!.split("/").join(".")}`; // application.rest, or routes in the 0.1 structure
       const pkgPath = pkg.split(".").join("/");
       const dry = ctx.flags["dry-run"] === true;
       const files: Record<string, string> = {
-        [`src/main/java/${pkgPath}/routes/${cls}FilesController.java`]: filesController({ pkg, cls, route, scope: name, field, namespace: `files/${name}`, maxBytes, mime, ext }),
-        [`src/test/java/${pkgPath}/routes/${cls}FilesControllerTests.java`]: filesControllerTest({ pkg, cls, route, scope: name, field, mime: mime[0]!, ...(ext[0] ? { ext: ext[0] } : {}) }).replace("{{prefix}}", servicePrefix(svc as ServiceDecl)),
+        [`src/main/java/${pkgPath}/${cls}FilesController.java`]: filesController({ pkg, cls, route, scope: name, field, namespace: `files/${name}`, maxBytes, mime, ext }),
+        [`src/test/java/${pkgPath}/${cls}FilesControllerTests.java`]: filesControllerTest({ pkg, cls, route, scope: name, field, mime: mime[0]!, ...(ext[0] ? { ext: ext[0] } : {}) }).replace("{{prefix}}", servicePrefix(svc as ServiceDecl)),
       };
       const res = writeFiles(dir, files, { dryRun: dry, force: ctx.flags["force"] === true });
       emit(ctx, { dryRun: dry, files: res }, res.map((r) => `${dry ? "[dry-run] " : ""}${r.action.padEnd(10)} ${svc.path}/${r.path}`).join("\n") + `\n\nscopes: ${name}:read, ${name}:write   field: ${field}   storage namespace: files/${name}\nroute it through the orchestrator: pso make:route <module> upload --method POST --path ${route} --upstream ${svc.name} --dto <dto-with-file-fields>`);

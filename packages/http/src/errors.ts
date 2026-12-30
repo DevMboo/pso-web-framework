@@ -14,6 +14,17 @@ export class HttpError extends Error {
     super(message); this.status = status; this.detail = extra.detail; this.errors = extra.errors;
   }
 }
+/**
+ * The answer when an action publishes an event and the broker does not take it in time (`Dispatch.publish`): 503 instead of an internal
+ * error, saying whether trying again can deliver the event twice. By name, not by class: @pso/dispatch is optional and may be another copy.
+ */
+export function eventFailure(error: unknown): HttpError | undefined {
+  const e = error as { name?: unknown; code?: unknown } | undefined;
+  if (e?.name !== "DispatchError") return undefined;
+  if (e.code === "PSO_DISPATCH_UNAVAILABLE") return new HttpError(503, "event_not_sent");
+  if (e.code === "PSO_DISPATCH_TIMEOUT") return new HttpError(503, "event_not_confirmed");
+  return undefined;
+}
 /** Start-up was refused: nothing is listening. `diagnostics` carries the stable codes of what was wrong. */
 export class StartupError extends Error {
   readonly diagnostics: Diagnostic[];

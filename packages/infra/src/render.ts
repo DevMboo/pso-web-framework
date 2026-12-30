@@ -166,8 +166,9 @@ const q = (s: string): string => (s.startsWith(RAW) ? JSON.stringify(s.slice(RAW
  * The user a container runs as: its image's own unprivileged user by default; PSO_CONTAINER_USER (uid:gid) when the mounted keys and secret
  * files belong to another user, as operator-supplied material on a Linux host does (the remote deployment sets it to their owner, never root).
  */
-/** The one command of the redis-volume init container: a numeric <uid>:<gid> or nothing happens (exit 64). */
-export const REDIS_VOLUME_SCRIPT = "case \"$PSO_RUN_AS\" in *[!0-9:]*|:*|*:|*:*:*|0:*) ;; *:*) exec chown -- \"$PSO_RUN_AS\" /data ;; esac; echo 'PSO_CONTAINER_USER must be a numeric <uid>:<gid> other than root' >&2; exit 64";
+/** The one command of an init container that gives volumes away: a numeric <uid>:<gid> or nothing happens (exit 64). */
+const volumeScript = (dirs: string): string => `case "$PSO_RUN_AS" in *[!0-9:]*|:*|*:|*:*:*|0:*) ;; *:*) exec chown -- "$PSO_RUN_AS" ${dirs} ;; esac; echo 'PSO_CONTAINER_USER must be a numeric <uid>:<gid> other than root' >&2; exit 64`;
+export const REDIS_VOLUME_SCRIPT = volumeScript("/data");
 const REDIS_DATA_MOUNT = { type: "volume", source: "redis-data", target: "/data", volume: { nocopy: true } };
 const runAs = (def: string): string => `${RAW}\${PSO_CONTAINER_USER:-${def}}`;
 function yaml(v: Y, indent = 0): string[] {
@@ -408,6 +409,19 @@ export function renderCompose(t: Topology, c: InfraContract, mode: "stack" | "de
       const named = Object.entries(s.volumes).sort(([a], [b]) => (a < b ? -1 : 1));
       for (const [v] of named) volumes[`${s.name}-${v}`] = {};
       vols.push(...named.map(([v, target]) => `${s.name}-${v}:${target}`));
+      // Docker creates a volume owned by root and the service runs without privileges: like the Redis volume, a one-shot container gives
+      // the root of each declared volume (never what is inside) to the user the service runs as, with CHOWN as its only capability
+      if (named.length) {
+        services[`${s.name}-volumes`] = {
+          image: t.images.nginx, restart: "no", user: "0:0",
+          entrypoint: ["/bin/sh", "-c", volumeScript(named.map(([v]) => `/volumes/${v}`).join(" "))],
+          environment: { PSO_RUN_AS: runAs(isOrch || s.runtime === "node" ? "1000:1000" : "10001:10001") },
+          volumes: named.map(([v]) => ({ type: "volume", source: `${s.name}-${v}`, target: `/volumes/${v}`, volume: { nocopy: true } })), network_mode: "none",
+          read_only: true, cap_drop: ["ALL"], cap_add: ["CHOWN"], security_opt: ["no-new-privileges:true"], logging,
+          deploy: { resources: { limits: { memory: "16M", cpus: "0.10", pids: 8 } } },
+        };
+        dependsOn[`${s.name}-volumes`] = { condition: "service_completed_successfully" };
+      }
       services[s.name] = {
         build: { context: `./${s.decl.path}` }, image: `${t.project}-${s.name}:${t.env}`, restart: "unless-stopped",
         user: runAs(isOrch || s.runtime === "node" ? "1000:1000" : "10001:10001"),

@@ -24,6 +24,25 @@ related: [dispatch/overview, dispatch/contracts, dispatch/operate/outbox, dispat
 5. When attempts are exhausted: publish the original bytes to `<channel>.dlq` with headers `x-pso-reason`, `x-pso-attempts`, `x-pso-group`, `x-pso-original-channel`, `x-pso-dead-letter-id`, and only then acknowledge.
 6. If publishing to the dead-letter channel fails, the message is **not** acknowledged and the transport redelivers it. With `dead-letter.enabled=false` an exhausted message is dropped and counted.
 
+## When the broker does not answer
+
+In an orchestrator (NestJS, Fastify or PSO), `Dispatch.publish` waits at most `dispatch.publishTimeout`, `5s` by default. A shorter outage only makes the request slower. After the limit the call fails with one of two errors, and an action that does not catch it answers `503`:
+
+| Error of `publish` | Answer (`code`) | What happened to the event |
+|---|---|---|
+| `PSO_DISPATCH_UNAVAILABLE` | `503` `PSO_EVENT_NOT_SENT` | the broker was not reachable. The event was not sent and will not be delivered later: publishing it again is safe |
+| `PSO_DISPATCH_TIMEOUT` | `503` `PSO_EVENT_NOT_CONFIRMED` | the event was sent and the broker did not confirm it. It may still be delivered: publish it again with the same `id`, and the consumers drop the duplicate |
+
+```ts
+await this.dispatch.publish("orders.placed", payload, { id: orderId });            // the same id when it is repeated
+await this.dispatch.publish("orders.placed", payload, { timeoutMs: 2000 });        // another limit for one event
+```
+
+- Change the limit with `dispatch.publishTimeout` or `PSO_DISPATCH_PUBLISH_TIMEOUT`: `100ms` to `10m`, or `0s` for no limit.
+- RabbitMQ answers `PSO_EVENT_NOT_SENT` at once while the connection is lost. Kafka repeats a request by itself, so an outage is usually `PSO_EVENT_NOT_CONFIRMED`.
+- What the action did before publishing is not undone. When a saved record and its event must not be separated, use the [transactional outbox](/dispatch/operate/outbox) of the service.
+- The limit belongs to the orchestrators. The services in Java and in the native runtimes keep the behaviour of their own client.
+
 ## Delayed redelivery
 
 Opt-in. The default, `inline`, is the behaviour every earlier version had. With `delayed`, a failing message waits in the broker instead of in the consumer: other messages keep flowing, and a scheduled retry survives a consumer restart.
@@ -106,6 +125,7 @@ A consumer whose handler always fails, with `max-attempts 3`: three `WARN consum
 
 | Symptom | Cause | Check | Fix |
 |---|---|---|---|
+| `503` with `PSO_EVENT_NOT_SENT` or `PSO_EVENT_NOT_CONFIRMED` | the broker did not answer within `dispatch.publishTimeout` | `pso dispatch:doctor` | start the broker or correct its address; see [When the broker does not answer](#when-the-broker-does-not-answer) |
 | duplicates | all providers are at-least-once | the handler | make it idempotent; deduplicate on the event `id` |
 | messages in `<channel>.dlq` (the `pso.dispatch.dead_letter_depth` gauge, Studio's Dispatch backlog panel) | the retry budget ended | the consumer logs under the message's correlation id | fix the cause, then replay deliberately |
 | events lost when a service crashes between saving and publishing | publishing after the database commit is not atomic | the code path | use the transactional outbox ([tutorial](/tutorials/transactional-outbox)) |

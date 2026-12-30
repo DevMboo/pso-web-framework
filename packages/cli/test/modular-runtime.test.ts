@@ -119,3 +119,22 @@ test("a build that mixes the modular and 0.1 structures does not start", { timeo
   const fx = modularApp({ "routes/legacy/MODULE.pso.js": "exports.default = {};" });
   await assert.rejects(() => bootstrap({ appDir: fx.appDir, projectDir: fx.project, port: 0, host: "127.0.0.1" }), (e: unknown) => e instanceof StartupError && e.diagnostics.some((d) => d.code === "PSO_STRUCTURE_MIXED"));
 });
+
+test("an event the broker did not take in time is a 503 that says whether it can still arrive; another Dispatch error stays a 500", { timeout: 60_000 }, async () => {
+  quiet();
+  const fx = modularApp({ "modules/products/controllers/product.controller.js": `const http = require(${dist("http")});
+class ProductController { find(id) { throw Object.assign(new Error("redis://u:p@10.0.0.5 is down"), { name: "DispatchError", code: id }); } }
+http.Controller()(ProductController); http.RestController("/products")(ProductController);
+http.Get("/:id")(ProductController.prototype, "find"); http.Param("id")(ProductController.prototype, "find", 0); http.Public()(ProductController.prototype, "find");
+exports.ProductController = ProductController;
+`, "modules/products/routes/ROUTES.pso.js": `const http = require(${dist("http")}); const { ProductController } = require("../controllers/product.controller.js");
+exports.default = http.defineRoutes({ routes: [{ method: "GET", path: "/products/:id", controller: ProductController, action: "find", security: { public: true } }] });
+` });
+  const port = await unusedPort();
+  const app = await bootstrap({ appDir: fx.appDir, projectDir: fx.project, port, host: "127.0.0.1" }); apps.push(app);
+  for (const [code, status, answer] of [["PSO_DISPATCH_UNAVAILABLE", 503, "PSO_EVENT_NOT_SENT"], ["PSO_DISPATCH_TIMEOUT", 503, "PSO_EVENT_NOT_CONFIRMED"], ["PSO_DISPATCH_SCHEMA", 500, "PSO_INTERNAL_ERROR"]] as const) {
+    const r = await fetch(`http://127.0.0.1:${port}/products/${code}`), text = await r.text();
+    assert.deepEqual([r.status, (JSON.parse(text) as { code: string }).code], [status, answer]);
+    assert.doesNotMatch(text, /redis|10\.0\.0\.5/);
+  }
+});

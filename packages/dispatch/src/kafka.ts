@@ -1,4 +1,5 @@
 import type { Capabilities, Delivery, DispatchAdapter, DispatchHealth, PublishOptions, PublishResult, Subscription, SubscriptionHandle } from "./adapter.ts";
+import { handOver } from "./adapter.ts";
 import type { DispatchConfig } from "./config.ts";
 import { DispatchError, serializeEnvelope, type DispatchEnvelope } from "./envelope.ts";
 import { DUE_HEADER, retryNames } from "./retry.ts";
@@ -80,7 +81,9 @@ export class KafkaAdapter implements DispatchAdapter {
 
   private async send(channel: string, body: Buffer, o: PublishOptions, id?: string): Promise<PublishResult> {
     if (!this.producer) throw new DispatchError("PSO_DISPATCH_NOT_CONNECTED", "Kafka adapter is not connected");
+    if (o.handover) o.handover.waiting = true;
     await this.ensureTopic(channel);
+    handOver(o); // from here on kafkajs repeats the request by itself: after the deadline the message may still be written
     // a topic another instance has just created can answer "does not host this topic-partition" / "leader not available" for a
     // moment; those errors mean nothing was written, so only they are retried (transientRetry), never a timeout or an unknown outcome
     const producer = this.producer;

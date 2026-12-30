@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Capabilities, ClaimResult, Delivery, DispatchAdapter, DispatchHealth, IdempotencyStore, PublishOptions, PublishResult, Subscription, SubscriptionHandle } from "./adapter.ts";
 import type { DispatchConfig } from "./config.ts";
+import { handOver } from "./adapter.ts";
 import { DispatchError, serializeEnvelope, type DispatchEnvelope } from "./envelope.ts";
 import { retryNames } from "./retry.ts";
 
@@ -48,10 +49,26 @@ export class RedisStreamsAdapter implements DispatchAdapter {
     const args: (string | Buffer)[] = [channel, "MAXLEN", "~", String(this.cfg.maxLength), "*", "envelope", body];
     if (o.key) args.push("key", o.key);
     for (const [k, v] of Object.entries(o.headers ?? {})) args.push(`h:${k}`, v);
+    await this.ready(o); // nothing waits in the client's own queue, from which it would be sent long after the caller gave up
+    handOver(o);
     const op = this.redis.xadd(...args) as Promise<string>;
     const guarded = o.timeoutMs ? Promise.race([op, sleep(o.timeoutMs).then(() => { throw new DispatchError("PSO_DISPATCH_TIMEOUT", `publish to ${channel} timed out`); })]) : op;
     const position = await guarded;
     return { id: id ?? position, channel, provider: "redis", position, acknowledgement: this.capabilities.publishAck };
+  }
+
+  /** Waits until the connection works again, or until the deadline of the publication. */
+  private async ready(o: PublishOptions): Promise<void> {
+    const r = this.redis;
+    if (r.status === "ready") return;
+    if (o.handover) o.handover.waiting = true;
+    const signal = o.handover?.signal;
+    await new Promise<void>((resolve, reject) => {
+      const done = (fail?: string): void => { r.off("ready", ok); r.off("end", ended); signal?.removeEventListener("abort", late); if (fail) reject(new DispatchError("PSO_DISPATCH_UNAVAILABLE", fail)); else resolve(); };
+      const ok = (): void => done(), ended = (): void => done("the connection to Redis is closed"), late = (): void => done("Redis is not reachable: the message was not sent");
+      r.once("ready", ok); r.once("end", ended); signal?.addEventListener("abort", late, { once: true });
+      if (r.status === "end") ended(); else if (signal?.aborted) late();
+    });
   }
 
   async subscribe(s: Subscription): Promise<SubscriptionHandle> {

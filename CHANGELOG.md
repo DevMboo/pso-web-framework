@@ -13,14 +13,18 @@ The files of this release were replaced on 2026-12-29 and the version number sta
 this section lists. `pso update install` refuses a version that is already installed, so an installation made from them is replaced by
 extracting the new ZIP into a new folder. The Java libraries and the native development kits did not change.
 They were replaced three more times on the same day: for the correction of `pso release:logs`, for the corrections of `pso deploy:init` and of
-Kubernetes updates, and for HTTPS services on a Kubernetes connection. On 2026-12-30 they were replaced six more times, for the correction of
+Kubernetes updates, and for HTTPS services on a Kubernetes connection. On 2026-12-30 they were replaced seven more times, for the correction of
 `pso release:logs` on Kubernetes, for the log of a failed rollout, for mutual TLS and certificates of cert-manager on a Kubernetes
-connection, for the Fastify orchestrator, and for Channels, Dispatch and files in the NestJS and Fastify orchestrators. All of it is below. Compare the SHA-256 with the release page.
+connection, for the Fastify orchestrator, for Channels, Dispatch and files in the NestJS and Fastify orchestrators, and for the limit of
+`Dispatch.publish` with the corrections found in the complete container environment. All of it is below. Compare the SHA-256 with the release page.
 
 #### Changed
 - **`pso create orchestrator <name>` creates a NestJS orchestrator.** The orchestrator PSO always had is `--runtime pso` (`--runtime node`
   is still accepted and means the same, and `--structure legacy` still creates the 0.1 layout of it). Scripts that create an orchestrator
   and then edit its controllers as those of PSO must add `--runtime pso`. Existing workspaces and projects do not change.
+- **`Dispatch.publish` waits at most 5 seconds for the broker, in the three orchestrators.** It waited without a limit, and an event given up by
+  the caller could still be delivered later. The request is now answered with `503`: `PSO_EVENT_NOT_SENT` (not sent, never delivered later) or
+  `PSO_EVENT_NOT_CONFIRMED` (sent, may still arrive). `dispatch.publishTimeout` or `PSO_DISPATCH_PUBLISH_TIMEOUT` changes the limit; `0s` removes it.
 
 #### Added
 - `files` of a Kubernetes connection reads a Secret that another tool keeps, such as a certificate of cert-manager:
@@ -54,12 +58,21 @@ connection, for the Fastify orchestrator, and for Channels, Dispatch and files i
   guards, calls to services and the tutorials show both. New page: Orchestrator > PSO orchestrator.
 
 #### Tested
-- Channels, Dispatch and files in the NestJS and Fastify orchestrators with a Spring service and the browser client, on Redis, RabbitMQ and Kafka.
+- Channels, Dispatch and files in the NestJS and Fastify orchestrators with a Spring service and the browser client, on Redis, RabbitMQ and Kafka, and
+  with Redis in the complete container environment (`pso docker:up`): two replicas, Keycloak, mutual TLS, a replica that stops.
 - The NestJS orchestrator on a Linux server: published over SSH with a Spring service and PostgreSQL, updated and rolled back under traffic.
 - The NestJS orchestrator and a Spring service on a local Kubernetes cluster (kind), with the generated manifests and with signed releases. The limits found are in the
   documentation: Operations > Kubernetes.
 
 #### Fixed
+- `pso docker:up`: a volume of `services.<name>.volumes` belongs to the user the service runs as. It belonged to root, so a service that stores
+  files in it did not start.
+- `pso channels:enable` in a Spring service without a database adds `spring-tx`. That service did not start once Dispatch was enabled. Run the
+  command again in a service made before.
+- `pso dispatch:install` in a Spring service writes the settings of the broker in the `dispatch` section also after `pso storage:enable` or
+  `pso channels:enable`. It wrote them in the section that came last, and the service did not start.
+- `pso make:files` writes the controller in `application/rest/` of a service with the current structure. It wrote it in `routes/`, which
+  `pso validate` refuses.
 - A second `pso make:route --upstream` in a controller of a Fastify orchestrator imported `FastifyRequest` twice, and the project did not compile.
 - `pso deploy:init` writes the endpoint prefix of each service (`PSO_UPSTREAM_<NAME>_PREFIX`) for the four targets. Without it, every call from
   the orchestrator to a service with a prefix answered `404`. A .NET, Laravel, Python or Rust service receives its name and the same prefix

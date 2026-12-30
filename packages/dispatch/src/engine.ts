@@ -23,6 +23,8 @@ export interface DispatchSettings {
    */
   idempotencyLeaseMs?: number;
   shutdownTimeoutMs: number;
+  /** how long publish() waits for the broker (default 5 s, 0 = no limit); `timeoutMs` of a publication wins */
+  publishTimeoutMs?: number;
   /** publisher authentication (see trust.ts); absent = off, exactly the behaviour before signatures existed */
   trust?: DispatchTrust;
 }
@@ -41,6 +43,8 @@ export abstract class Dispatch {
   /**
    * Validates the payload against the declared contract and hands the event to the transport. The result's `acknowledgement` states
    * exactly what the transport guaranteed when publish resolved (see the provider capabilities); publish never means "consumed".
+   * Without an answer of the broker it fails after `dispatch.publishTimeout` (5 s): PSO_DISPATCH_UNAVAILABLE when the event was not sent and
+   * never will be, PSO_DISPATCH_TIMEOUT when it was sent and not confirmed, so it may still be delivered.
    */
   abstract publish(type: string, payload: unknown, options?: PublishInput): Promise<PublishResult>;
   abstract health(): Promise<DispatchHealth>;
@@ -67,6 +71,8 @@ export interface DispatchMetrics {
 }
 
 const emptyMetrics = (): DispatchMetrics => ({ published: 0, publishFailed: 0, consumed: 0, failed: 0, retried: 0, deadLettered: 0, dropped: 0, duplicates: 0, poison: 0, untrusted: 0, unverified: 0, contended: 0, leaseLost: 0, processing: { count: 0, totalMs: 0, maxMs: 0 }, byType: {} });
+
+const DEFAULT_PUBLISH_TIMEOUT_MS = 5000;
 
 /** a held claim on one event id: `lost` turns true when a renewal finds the lease gone; stop() ends the renewals */
 interface Claim { owner: string; lost: boolean; stop(): void }
@@ -197,13 +203,30 @@ export class DispatchRuntime extends Dispatch {
     const headers = this.trust.signingKey ? { [SIGNATURE_HEADER]: signMessage(this.trust.signingKey, decl.channel, body) } : undefined;
     const t = this.m.byType[type] ??= { published: 0, consumed: 0, failed: 0 };
     try {
-      const r = await this.adapter.publish(decl.channel, env, { ...(key ? { key } : {}), ...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}), ...(o.signal ? { signal: o.signal } : {}), ...(headers ? { headers } : {}) });
+      const r = await this.bounded(type, o.timeoutMs ?? this.settings.publishTimeoutMs ?? DEFAULT_PUBLISH_TIMEOUT_MS, (handover) =>
+        this.adapter.publish(decl.channel, env, { ...(key ? { key } : {}), ...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}), ...(o.signal ? { signal: o.signal } : {}), ...(headers ? { headers } : {}), ...(handover ? { handover } : {}) }));
       this.m.published++; t.published++;
       return r;
     } catch (e) {
       this.m.publishFailed++;
       throw e instanceof DispatchError ? e : new DispatchError("PSO_DISPATCH_PUBLISH_FAILED", `publishing "${type}" failed (${e instanceof Error ? e.name : "error"})`, { cause: e });
     }
+  }
+
+  /** One publication within the deadline. An adapter that says nothing about the hand-over is taken as "sent": the outcome is unknown. */
+  private async bounded<T>(type: string, ms: number, run: (handover?: { waiting: boolean; signal: AbortSignal }) => Promise<T>): Promise<T> {
+    if (!(ms > 0)) return run();
+    const deadline = new AbortController(), handover = { waiting: false, signal: deadline.signal };
+    let timer: NodeJS.Timeout | undefined;
+    const expired = new Promise<never>((_ok, reject) => {
+      timer = setTimeout(() => {
+        reject(handover.waiting
+          ? new DispatchError("PSO_DISPATCH_UNAVAILABLE", `the broker did not answer within ${ms} ms: "${type}" was not sent`)
+          : new DispatchError("PSO_DISPATCH_TIMEOUT", `the broker did not confirm "${type}" within ${ms} ms: it may still be delivered`));
+        deadline.abort();
+      }, ms);
+    });
+    try { return await Promise.race([run(handover), expired]); } finally { clearTimeout(timer); }
   }
 
   private async process(d: Delivery, group: string, handlers: HandlerReg[], policy: RetryPolicy = this.settings.retry): Promise<void> {

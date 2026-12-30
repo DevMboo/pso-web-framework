@@ -56,6 +56,7 @@ Every error the framework itself produces (not your application's domain errors)
 | `PSO_UPSTREAM_BAD_GATEWAY`, `PSO_UPSTREAM_RESPONSE_TOO_LARGE`, `PSO_UPSTREAM_UNKNOWN_SERVICE` | 502 | invalid upstream response / response over the limit / route names an unconfigured service |
 | `PSO_UPSTREAM_TLS` | 502 | the TLS connection to an upstream could not be verified (untrusted, expired or wrong-name certificate, or the upstream rejected the client certificate); see [Service identity](/security/transport/service-identity) |
 | `PSO_UPSTREAM_UNAVAILABLE`, `PSO_SERVER_BUSY`, `PSO_RATE_LIMIT_UNAVAILABLE`, `PSO_STORAGE_UNAVAILABLE` | 503 | upstream unreachable / concurrency limit (also `MAX_CONCURRENT_UPLOADS`) / shared limiter down with a fail-closed policy / the file storage backend failed (provider detail stays in the server log) |
+| `PSO_EVENT_NOT_SENT`, `PSO_EVENT_NOT_CONFIRMED` | 503 | orchestrators: an action published an event and the broker did not take it in time; not sent / sent without confirmation, so it may still arrive ([Dispatch](/dispatch/operate/reliability#when-the-broker-does-not-answer)) |
 | `PSO_UPSTREAM_TIMEOUT` | 504 | upstream did not answer in time |
 
 An error raised deliberately by application code with `HttpError(status, message)` keeps its status and its message as `detail`; its code is `PSO_HTTP_ERROR_<status>`. Custom guards and filters can still write their own responses.

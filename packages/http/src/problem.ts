@@ -49,7 +49,12 @@ export const PROBLEM_CATALOG: readonly ProblemKind[] = [
   kind("rate_limit_unavailable", 503, "PSO_RATE_LIMIT_UNAVAILABLE", "Rate limiting unavailable", "The shared rate limit backend is unavailable and the policy is to refuse requests."),
   kind("upstream_timeout", 504, "PSO_UPSTREAM_TIMEOUT", "Upstream timeout", "An upstream service did not answer in time."),
 ];
-const BY_LEGACY = new Map(PROBLEM_CATALOG.map((k) => [k.legacy, k]));
+/** Kinds only an orchestrator answers: an action published an event and the broker did not take it in time. Not part of the shared catalog. */
+const EVENT_KINDS: readonly ProblemKind[] = [
+  kind("event_not_sent", 503, "PSO_EVENT_NOT_SENT", "Event not sent", "The event broker is not available. The event was not sent; try again later."),
+  kind("event_not_confirmed", 503, "PSO_EVENT_NOT_CONFIRMED", "Event not confirmed", "The event broker did not confirm the event in time. The event may still be delivered."),
+];
+const BY_LEGACY = new Map([...PROBLEM_CATALOG, ...EVENT_KINDS].map((k) => [k.legacy, k]));
 
 export interface ProblemOptions {
   /** request path of this occurrence; the query string is removed */

@@ -121,6 +121,20 @@ test("the nginx configuration of the key server is accepted by the real nginx", 
   assert.equal(r.status, 0, r.stderr);
 });
 
+test("a volume a service declares belongs to the user the service runs as", skipNoCompose, () => {
+  const { root, hooks } = workspace({ ...PSO_DEV, services: { catalog: { volumes: { uploads: "/var/lib/app/uploads", reports: "/var/lib/app/reports" } } } });
+  apply(root, { hooks });
+  const m = composeModel(root), init = m.services["catalog-volumes"]!, catalog = m.services["catalog"]!;
+  assert.equal(init.environment!["PSO_RUN_AS"], catalog.user);
+  assert.deepEqual([init.user, init.cap_drop, init.cap_add, init.network_mode, init.read_only, init.restart, init.secrets, init.security_opt], ["0:0", ["ALL"], ["CHOWN"], "none", true, "no", undefined, ["no-new-privileges:true"]]);
+  assert.deepEqual(init.volumes?.map((v) => [v.source, v.target]).sort(), [["catalog-reports", "/volumes/reports"], ["catalog-uploads", "/volumes/uploads"]]);
+  const script = init.entrypoint!.at(-1)!.split("$$").join("$");
+  assert.match(script, /exec chown -- "\$PSO_RUN_AS" \/volumes\/reports \/volumes\/uploads ;;/);
+  assert.equal((script.match(/chown/g) ?? []).length, 1);
+  assert.equal(catalog.depends_on?.["catalog-volumes"]?.condition, "service_completed_successfully");
+  assert.equal(m.services["gateway-volumes"], undefined, "only for a service that declares volumes");
+});
+
 test("D3: Redis is provisioned only where it is declared: private network, password, persistent volume, health check, clients wired", skipNoCompose, () => {
   const declared = { ...PSO_DEV, redis: { clients: { gateway: ["REDIS_URL", "PSO_CHANNELS_REDIS_URL"], catalog: ["REDIS_URL"] } } };
   const { root, hooks } = workspace(declared);

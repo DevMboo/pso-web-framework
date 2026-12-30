@@ -26,7 +26,7 @@ import { createRateLimiting, clientAddress, rateHeaders, RateLimitConfigError, t
 import { OwnedResources } from "./resources.ts";
 import { SecretFilesError, loadSecretFiles } from "./secret-files.ts";
 import { Readiness } from "./readiness.ts";
-import { HttpError, StartupError, startupDiagnostics } from "./errors.ts";
+import { eventFailure, HttpError, StartupError, startupDiagnostics } from "./errors.ts";
 import { contexts, currentRequest, midstream, rawBodies, runWithRequest } from "./context.ts";
 import { send, sendAndClose, sendProblem } from "./responses.ts";
 import { isActionResult } from "./results.ts";
@@ -632,6 +632,10 @@ async function start(opts: BootstrapOptions, owned: OwnedResources): Promise<App
           log(kind === "upstream_policy" ? "error" : "warn", "an upstream call failed and the action did not handle it", { component: route ? `${route.controller}.${route.action}` : "request", correlationId, traceId: trace.traceId, spanId: trace.spanId, route: route ? `${route.method} ${route.path}` : undefined, service: err.service, reason: err.kind, ...(err.status !== undefined ? { upstreamStatus: err.status } : {}), ...(err.kind === "policy" ? { detail: err.message } : {}), problem: kind });
           if (err.circuitOpen && err.retryAfterSeconds !== undefined && !res.headersSent) res.setHeader("retry-after", String(err.retryAfterSeconds)); // the circuit of that service is open: when to try again
           answer(res, req, kind, correlationId);
+        } else if (eventFailure(err)) {
+          const e = eventFailure(err)!;
+          log("warn", "an event could not be published and the action did not handle it", { component: route ? `${route.controller}.${route.action}` : "request", correlationId, traceId: trace.traceId, spanId: trace.spanId, route: route ? `${route.method} ${route.path}` : undefined, reason: (err as { code?: string }).code });
+          answer(res, req, e.message, correlationId, e.status);
         } else {
           // The client always gets the same sanitized answer. The log says what failed and where: the error type, a stable code and
           // the place in the code in every environment; the message and the stack as well outside production (both pass through the

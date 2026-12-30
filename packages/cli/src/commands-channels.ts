@@ -166,7 +166,11 @@ export const CHANNEL_COMMANDS: Record<string, Command> = {
         let pom = readFileSync(pomFile, "utf8");
         const r = addPomDependency(pom, "pso-channels-spring-boot-starter", "    <dependency>\n      <groupId>com.pso</groupId>\n      <artifactId>pso-channels-spring-boot-starter</artifactId>\n    </dependency>\n");
         if (!r) throw new CliError("pom.xml has an unexpected shape: add com.pso:pso-channels-spring-boot-starter yourself");
-        if (r.changed) { changes.push("pom.xml: + pso-channels-spring-boot-starter"); writes.push([pomFile, r.text]); pom = r.text; }
+        if (r.changed) { changes.push("pom.xml: + pso-channels-spring-boot-starter"); pom = r.text; }
+        // the publisher asks Spring whether a transaction is active: a service without a database does not have that library
+        const tx = addPomDependency(pom, "spring-tx", "    <dependency>\n      <groupId>org.springframework</groupId>\n      <artifactId>spring-tx</artifactId>\n    </dependency>\n");
+        if (tx?.changed) { changes.push("pom.xml: + spring-tx (needed by a service without a database)"); pom = tx.text; }
+        if (r.changed || tx?.changed) writes.push([pomFile, pom]);
         const yml = join(dir, "src/main/resources/application.yml");
         let y = readFileSync(yml, "utf8");
         if (!/^  channels:/m.test(y)) {

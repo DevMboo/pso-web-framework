@@ -57,7 +57,7 @@ This is the contract of the reference workspace (`support/fixtures/pso-reference
 | `services.<name>` | `mtls: true` (callers must present a client certificate), `calls` (the services this one calls directly, see below), `resources` (`memory`, `cpus`), `secrets` (declared secret names mounted as files) | - |
 | `services.<name>.environment` | the application's own variables for that service: a plain value, or `secret://<declared secret>` (mounted as a file in a container, resolved by `pso dev` for a process; never written in a generated file) | - |
 | `services.<name>.authentication` | `infrastructure` (the service validates tokens of the environment's identity provider, configured by PSO) or `application` (the application configures token validation itself; PSO gives this service no `PSO_JWT_*` setting) | `infrastructure` |
-| `services.<name>.volumes` | persistent named volumes: `{ "uploads": "/var/lib/app/uploads" }` becomes the volume `<service>-uploads`, kept by `pso docker:down` | - |
+| `services.<name>.volumes` | persistent named volumes: `{ "uploads": "/var/lib/app/uploads" }` becomes the volume `<service>-uploads`, kept by `pso docker:down`. A one-shot container (`<service>-volumes`) gives it to the user the service runs as | - |
 | `services.<name>.replicas` | containers of the service in the docker runtime; the edge balances the orchestrator's instances | `1` |
 | `services.<name>.healthcheck.startPeriod` | how long a slow start is tolerated before failed health checks count (`"90s"`) | `60s` Spring, `15s` Node |
 | `environments.<name>.services.<service>` | what one environment changes for one service: `authentication`, `environment` (merged over the workspace-wide variables), `replicas` | - |

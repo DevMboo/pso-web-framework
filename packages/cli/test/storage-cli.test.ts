@@ -106,6 +106,23 @@ test("storage:enable and storage:validate: starter, provider SDK, settings, safe
   assert.equal(t.code, 1); assert.match(t.out, /SPR002[\s\S]*bukket/);
 });
 
+test("a service in the layered structure: Storage, Dispatch and Channels in any order give a valid application.yml, and make:files follows the structure", async () => {
+  const base = tmp("pso-sto-layered-"); dirs.push(base);
+  await pso(base, "create", "workspace", "w");
+  const root = join(base, "w"), steps = [["storage:enable", "local"], ["dispatch:install", "redis"], ["channels:enable"]];
+  for (const [name, order] of [["one", [0, 1, 2]], ["two", [1, 0, 2]], ["three", [1, 2, 0]]] as const) {
+    await pso(root, "create", "service", name, "--template", "empty");
+    for (const i of order) { const r = await pso(root, ...steps[i]!, "--service", name); assert.equal(r.code, 0, r.out + r.err); }
+    const yml = read(join(root, "services", name), "src/main/resources/application.yml"), dispatch = /^  dispatch:[\s\S]*?(?=^  \S)/m.exec(yml)![0];
+    assert.match(dispatch, /^    redis:\r?\n      url: \$\{REDIS_URL:\}/m, name);
+    assert.equal(yml.match(/^    redis:/gm)!.length, 1);
+    assert.match(read(join(root, "services", name), "pom.xml"), /<artifactId>spring-tx<\/artifactId>/, "PSO Channels needs it, also in a service without a database");
+    const f = await pso(root, "make:files", "documents", "--service", name, "--mime", "application/pdf"); assert.equal(f.code, 0, f.out + f.err);
+    assert.match(read(join(root, "services", name), `src/main/java/com/pso/${name}/application/rest/DocumentsFilesController.java`), new RegExp(`^package com\\.pso\\.${name}\\.application\\.rest;`));
+  }
+  const v = await pso(root, "validate"); assert.equal(v.code, 0, v.out + v.err);
+});
+
 test("make:files + storage:enable generate a Spring files controller and test that compile and pass against the real framework (local provider)", { skip: skipJava, timeout: 900_000 }, async () => {
   const { root, svc } = await workspace();
   const pre = await pso(root, "make:files", "documents", "--service", "docs-service", "--mime", "application/pdf");

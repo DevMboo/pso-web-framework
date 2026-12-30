@@ -11,6 +11,7 @@ import { resetLogging } from "@pso/http";
 import { fakeUpstreams } from "@pso/testing/http";
 import { TestIssuer } from "@pso/testing/security";
 import { dockerAvailable, up } from "../../../support/scripts/dispatch-brokers.mjs";
+import { cuttable } from "../../dispatch/test/cuttable.ts";
 
 /**
  * Files, PSO Channels and PSO Dispatch in an orchestrator of a web framework: the same application, written with the decorators of each
@@ -206,6 +207,31 @@ export function filesAndMessagingSuite(kit: Kit): void {
     const fake = fakeUpstreams().on("store", "GET", "/files/:id").reply(200, "PDF", { "content-type": "application/pdf" }).on("store", "POST", "/photos").reply(201, { ok: 1 });
     const t = await start({ plain: true, replace: [[kit.UpstreamClient, fake]] });
     try { const r = await fetch(`${t.url}/files/7`, { headers: { authorization: `Bearer ${token()}` } }); assert.deepEqual([r.status, r.headers.get("content-type"), await r.text()], [200, "application/pdf", "PDF"]); } finally { await t.close(); }
+  });
+
+  test("Dispatch without its broker: 503 within the limit, saying whether the event can still arrive; the refused one is not delivered later", async (c) => {
+    if (skip) return c.skip(skip);
+    const link = await cuttable(redis), t = await start({ env: { PSO_DISPATCH_REDIS_URL: link.url, PSO_DISPATCH_PUBLISH_TIMEOUT: "800ms" } });
+    const order = (orderId: string) => t.request("POST", "/files/orders", { token: token(), body: { orderId, user: "ana" } });
+    const refused = async (orderId: string, code: string): Promise<void> => {
+      const t0 = Date.now(), r = await order(orderId), body = await r.json() as Record<string, unknown>;
+      assert.deepEqual([r.status, body["code"], body["status"]], [503, code, 503], JSON.stringify(body));
+      assert.ok(Date.now() - t0 < 3000, `${Date.now() - t0} ms`);
+      assert.doesNotMatch(JSON.stringify(body), /redis|127\.0\.0\.1|orders\.created/i);
+    };
+    try {
+      assert.equal((await order("before")).status, 201);
+      await link.cut();
+      await new Promise((r) => setTimeout(r, 100));
+      await refused("lost", "PSO_EVENT_NOT_SENT");
+      await link.restore();
+      await until("publishing works again", async () => (await order("after")).status === 201);
+      const seen = async () => (await Promise.all([s, t].map(async (o) => (await (await o.request("GET", "/files/ledger/all", { token: token() })).json()) as string[]))).flat(); // one consumer group: either may handle it
+      await until("the consumer", async () => (await seen()).includes("consumed after"));
+      assert.ok(!(await seen()).includes("consumed lost"));
+      link.freeze();
+      await refused("unknown", "PSO_EVENT_NOT_CONFIRMED");
+    } finally { await link.restore(); await t.close(); await link.close(); }
   });
 
   test("shutdown closes the connections of the browsers and ends promptly", async () => {

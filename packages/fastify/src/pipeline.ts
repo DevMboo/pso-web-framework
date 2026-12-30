@@ -4,7 +4,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import type { ActiveRoute } from "@pso/core";
 import { currentPrincipal, evaluate, isEmptyRequirement, setPrincipal, type Principal, type SecurityRuntime } from "@pso/security";
 import {
-  buildProblem, clientAddress, describeError, HttpError, log, PROBLEM_CONTENT_TYPE, problemKindOf, UpstreamCallError, validateDto, validateParam, ValidationError,
+  buildProblem, clientAddress, describeError, eventFailure, HttpError, log, PROBLEM_CONTENT_TYPE, problemKindOf, UpstreamCallError, validateDto, validateParam, ValidationError,
   type FieldError, type FieldValidator, type ParamBinding, type RateDecision, type RateLimitConfig, type RateLimiter,
 } from "@pso/http";
 import type { Components } from "./components.ts";
@@ -132,6 +132,11 @@ export async function answerError(error: unknown, req: IncomingMessage, res: Ser
   if (error instanceof ValidationError) return send(400, "validation_failed", { errors: error.truncated ? [...error.errors, { message: "more errors were found and are not listed" }] : error.errors });
   if (error instanceof HttpError) return send(error.status, error.message, { ...(error.detail ? { detail: error.detail } : {}), ...(error.errors ? { errors: error.errors } : {}) });
   const where = { component: route ? `${route.controller}.${route.action}` : "request", correlationId: ctx?.correlationId, traceId: ctx?.trace.traceId, route: route ? `${route.method} ${route.path}` : undefined };
+  const event = eventFailure(error);
+  if (event) {
+    log("warn", "an event could not be published and the action did not handle it", { ...where, reason: (error as { code?: string }).code });
+    return send(event.status, event.message);
+  }
   if (error instanceof UpstreamCallError) {
     const kind = problemKindOf(error); // a stable problem, never the body the service answered
     log(kind === "upstream_policy" ? "error" : "warn", "an upstream call failed and the action did not handle it", { ...where, service: error.service, reason: error.kind, ...(error.status ? { status: error.status } : {}), problem: kind });

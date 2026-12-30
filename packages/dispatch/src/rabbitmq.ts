@@ -1,4 +1,5 @@
 import type { Capabilities, Delivery, DispatchAdapter, DispatchHealth, PublishOptions, PublishResult, Subscription, SubscriptionHandle } from "./adapter.ts";
+import { handOver } from "./adapter.ts";
 import type { DispatchConfig } from "./config.ts";
 import { DispatchError, serializeEnvelope, type DispatchEnvelope } from "./envelope.ts";
 import { retryNames } from "./retry.ts";
@@ -79,7 +80,10 @@ export class RabbitMqAdapter implements DispatchAdapter {
 
   private async send(channel: string, body: Buffer, routingKey: string, id: string | undefined, o: PublishOptions): Promise<PublishResult> {
     if (!this.pub) throw new DispatchError("PSO_DISPATCH_NOT_CONNECTED", "RabbitMQ adapter is not connected");
+    if (!this.connected) throw new DispatchError("PSO_DISPATCH_UNAVAILABLE", "the connection to RabbitMQ is lost: the message was not sent");
+    if (o.handover) o.handover.waiting = true;
     await this.declareExchange(this.pub, channel);
+    handOver(o);
     const messageId = id ?? `raw-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const op = new Promise<void>((resolve, reject) => {
       this.pub.publish(this.ex(channel), routingKey, body, { persistent: true, mandatory: true, contentType: "application/json", messageId, headers: o.headers ?? {} }, (err: Error | null) => (err ? reject(err) : resolve()));

@@ -1,6 +1,7 @@
 export * from "./decorators.ts";
 export { defineRoutes, type RouteEntry, type RoutesDefinition } from "./routes.ts";
 export { loadModules, modelFromDefinitions, controllerModel, type LoadModulesOptions } from "./model.ts";
+export { eventFailure } from "./errors.ts";
 export { bootstrap, Upstream, HttpError, StartupError, loadUpstreams, type Guard, type GuardResult, type ForwardOptions, type Middleware, type Filter, type Interceptor, type BootstrapOptions, type App } from "./runtime.ts";
 export { created, noContent, withStatus, isActionResult, type ActionResult } from "./results.ts";
 export { UpstreamClient, UpstreamCallError, buildServicePath, type UpstreamCallOptions, type UpstreamResponse, type UpstreamCallKind, type UpstreamProblem, type UpstreamMethod } from "./client.ts";
