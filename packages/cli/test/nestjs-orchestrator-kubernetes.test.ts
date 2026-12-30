@@ -192,6 +192,13 @@ test("signed releases through a Kubernetes connection: deploy, update, broken re
   assert.equal(uids("catalog").length, 2);
   assert.equal(kc("get", "deployment", "gateway", "-o", "jsonpath={.spec.template.spec.containers[0].image}"), images["v1"], "back to the first release");
   const t = await token("products:read"); for (let i = 0; i < 6; i++) assert.equal(ask([{ path: "/products", token: t }])[0]!.status, 200); // each one a new connection, to either pod
-  assert.match(await ok("release:logs", "production", "--service", "gateway"), /"path":"\/products"/);
+  // the log of both replicas, each under the name of its pod, with its own lines
+  const podNames = kc("get", "pods", "-l", "app.kubernetes.io/name=gateway", "-o", "json"), live = (JSON.parse(podNames).items as any[]).filter((p) => !p.metadata.deletionTimestamp).map((p) => p.metadata.name as string); assert.equal(live.length, 2);
+  const logs = await ok("release:logs", "production", "--service", "gateway", "--bytes", "1000000"), sections = logs.split(/^### /m).slice(1);
+  assert.deepEqual(sections.map((s) => s.split(" ")[0]).sort(), live.sort()); for (const s of sections) assert.match(s, /^\S+ \(ready, release s1-[0-9a-f]+\)\n(\(older lines[^\n]*\n)?\d{4}-[^ ]+Z {"ts":/);
+  assert.match(logs, /"path":"\/products"/);
+  // the default limit keeps the newest lines: the last one of the whole log is there
+  const short = (await ok("release:logs", "production", "--service", "gateway")).split(/^### /m).slice(1); assert.equal(short.length, 2);
+  for (const s of short) { const whole = sections.find((x) => x.split(" ")[0] === s.split(" ")[0])!; assert.match(s, /older lines left out/); assert.ok(s.includes(whole.trimEnd().split("\n").at(-1)!.slice(0, 30))); }
   for (const s of [redisUrl, dbPassword, tls["catalog-tls-key"]!.split("\n")[1]!]) assert.ok(!outputs.join("\n").includes(s), "a secret is never printed"); assert.ok(existsSync(file));
 });

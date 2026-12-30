@@ -129,20 +129,30 @@ test("an HTTPS service: the probes use HTTPS and its certificate arrives as file
   assert.equal(ssh.filter((x) => x.code === "PSO-DEC-K8S-ONLY").length, 2, "never ignored on a server");
 });
 
-test("release:logs reads a pod of the running release, not one that is still being stopped", () => {
+test("release:logs reads every pod of a service, except one that is still being stopped", () => {
   const pod = (name: string, at: string, ready: string, extra: object = {}) => ({ metadata: { name, creationTimestamp: at, ...extra }, status: { conditions: [{ type: "Ready", status: ready }] } });
-  const read = (items: object[]): string => {
-    let from = "";
+  const read = (items: object[] | null, gone = "", log?: string): { from: string[]; text: string } => {
+    const from: string[] = [];
     const run: KubeRunner = (args) => {
       const a = args.join(" ");
-      if (/\blogs\b/.test(a)) { from = args.find((x) => /^(pod|deployment)\//.test(x))!; return { status: 0, stdout: "line", stderr: "" }; }
-      const list = / deployments?\b/.test(" " + a) ? [{ kind: "Deployment", metadata: { name: "catalog", labels: { "app.kubernetes.io/managed-by": "pso", "app.kubernetes.io/part-of": "shop" } } }] : items;
-      return { status: 0, stdout: JSON.stringify({ items: list }), stderr: "" };
+      if (/\blogs\b/.test(a)) { const t = args.find((x) => /^(pod|deployment)\//.test(x))!; from.push(t); assert.ok(!a.includes("--limit-bytes"), "kubectl's limit keeps the oldest lines"); return t === gone ? { status: 1, stdout: "", stderr: "pods not found" } : { status: 0, stdout: log ?? `line of ${t}\n`, stderr: "" }; }
+      if (/ deployments?\b/.test(" " + a)) return { status: 0, stdout: JSON.stringify({ items: ["catalog", "orders"].map((name) => ({ kind: "Deployment", metadata: { name, labels: { "app.kubernetes.io/managed-by": "pso", "app.kubernetes.io/part-of": "shop" } } })) }), stderr: "" };
+      return items ? { status: 0, stdout: JSON.stringify({ items }), stderr: "" } : { status: 1, stdout: "", stderr: "pods is forbidden" };
     };
-    new KubernetesProvider({ context: "c", namespace: "n" } as never, run).logs("shop", "catalog", 1000); return from;
+    return { text: new KubernetesProvider({ context: "c", namespace: "n" } as never, run).logs("shop", "catalog", 5000).text, from };
   };
-  const old = pod("old", "2026-01-01T00:00:00Z", "True", { deletionTimestamp: "2026-01-02T00:00:00Z" }), now = pod("now", "2026-01-02T00:00:00Z", "True"), broken = pod("broken", "2026-01-03T00:00:00Z", "False");
-  assert.equal(read([old, now]), "pod/now"); assert.equal(read([broken, now]), "pod/now"); assert.equal(read([broken]), "pod/broken"); assert.equal(read([old]), "deployment/catalog");
+  const old = pod("old", "2026-01-01T00:00:00Z", "True", { deletionTimestamp: "2026-01-02T00:00:00Z" }), a = pod("a", "2026-01-02T00:00:00Z", "True"), b = pod("b", "2026-01-02T00:00:00Z", "True"), broken = pod("broken", "2026-01-03T00:00:00Z", "False", { annotations: { "pso.devmboo.github.io/release": "s3-x" } });
+  const all = read([old, broken, b, a]);
+  assert.deepEqual(all.from, ["pod/a", "pod/b", "pod/broken"], "ready first, then the others, never the one being stopped");
+  assert.equal(all.text, "## catalog\n### a (ready)\nline of pod/a\n### b (ready)\nline of pod/b\n### broken (not ready, release s3-x)\nline of pod/broken");
+  // over the limit, the newest lines stay, whole, for each pod; a secret is masked before the cut, so the cut cannot split it
+  const lines = Array.from({ length: 500 }, (_, i) => `${i} ação password=hunter2-${i}`), long = read([a, b], "", lines.join("\n") + "\n").text.split(/^### .*\n/m).slice(1);
+  assert.equal(long.length, 2);
+  for (const s of long) { const got = s.trimEnd().split("\n"); assert.match(got[0]!, /^\(older lines left out: over 5000 bytes/); assert.match(got.at(-1)!, /^499 ação/); assert.match(got[1]!, /^\d+ ação/); assert.ok(got.length > 100 && Buffer.byteLength(got.slice(1).join("\n")) <= 5000); assert.ok(!s.includes("hunter2")); }
+  const single = read([a], "", "é".repeat(4000) + "END").text; assert.match(single, /éEND$/); assert.ok(!single.includes("\ufffd") && Buffer.byteLength(single) < 5200);
+  assert.match(read([a, b], "pod/a").text, /### a \(ready\)\n\(no logs: pods not found\)\n### b \(ready\)\nline of pod\/b/, "a pod that disappears does not hide the others");
+  assert.deepEqual(read([old]).from, ["deployment/catalog"]);
+  assert.match(read(null).text, /### one pod only: the pods could not be listed \(pods is forbidden\)\nline of deployment\/catalog/);
 });
 
 const skip = skipReason();

@@ -62,6 +62,13 @@ export function kubectlRunner(t: KubeTarget, bin: string = process.env["PSO_KUBE
   };
 }
 
+/** The newest whole lines of a log within `bytes`, and a first line that says so when older ones were left out. A single line over the limit keeps its end. */
+function newestLines(text: string, bytes: number): string {
+  const b = Buffer.from(text, "utf8"); if (b.length <= bytes) return text;
+  let i = b.length - bytes; const nl = b.indexOf(10, i - 1);
+  if (nl >= 0 && nl < b.length - 1) i = nl + 1; else while ((b[i]! & 0xc0) === 0x80) i++; // never in the middle of a character
+  return `(older lines left out: over ${bytes} bytes, see --bytes)\n${b.subarray(i).toString("utf8")}`;
+}
 const firstLine = (s: string): string => redactText(s.trim().split(/\r?\n/).filter((l) => !/^\s*$/.test(l)).slice(-2).join(" | ") || "no output");
 const minorOf = (v: { major?: string; minor?: string } | undefined): number => Number(String(v?.minor ?? "").replace(/\D.*$/, "")) || 0;
 
@@ -479,18 +486,26 @@ export class KubernetesProvider {
     for (const d of this.appDeployments(app)) { const rev = d.metadata.annotations?.["deployment.kubernetes.io/revision"]; for (const rs of this.replicaSetsOf(d)) { const a = rs.spec?.template?.metadata?.annotations ?? {}; out.push({ service: d.metadata.name, revision: Number(rs.metadata.annotations?.["deployment.kubernetes.io/revision"] ?? 0), release: a[ANN.release] ?? null, sequence: a[ANN.sequence] ? Number(a[ANN.sequence]) : null, signer: a[ANN.signer] ?? null, createdAt: rs.metadata.creationTimestamp, replicas: rs.status?.replicas ?? 0, active: rs.metadata.annotations?.["deployment.kubernetes.io/revision"] === rev }); } }
     return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.service.localeCompare(b.service));
   }
-  /** The pod whose log represents a Deployment: never one that is being stopped (it keeps running for a moment after an update), a ready one first, then the newest. */
-  private logPodOf(d: any): string {
+  /** The pods whose logs represent a Deployment, ready ones first, then the newest: every replica, except one that is being stopped (it keeps running for a moment after an update). */
+  private logPodsOf(d: any): Array<{ target: string; title: string | null }> {
     const r = this.run(["get", "pods", "-l", `${NAME}=${d.metadata.name},${PART_OF}=${d.metadata.labels?.[PART_OF]}`, "-o", "json"]);
-    const pods = r.status === 0 ? ((JSON.parse(r.stdout) as { items?: any[] }).items ?? []).filter((p) => !p.metadata.deletionTimestamp) : [];
-    const ready = (p: any): number => Number((p.status?.conditions ?? []).some((c: any) => c.type === "Ready" && c.status === "True"));
-    const pod = pods.sort((a, b) => ready(b) - ready(a) || String(b.metadata.creationTimestamp).localeCompare(String(a.metadata.creationTimestamp)))[0];
-    return pod ? `pod/${pod.metadata.name}` : `deployment/${d.metadata.name}`;
+    const one = `deployment/${d.metadata.name}`; // kubectl chooses one pod
+    if (r.status !== 0) return [{ target: one, title: `one pod only: the pods could not be listed (${firstLine(r.stderr)})` }];
+    const pods = ((JSON.parse(r.stdout) as { items?: any[] }).items ?? []).filter((p) => !p.metadata.deletionTimestamp);
+    if (!pods.length) return [{ target: one, title: null }];
+    const ready = (p: any): boolean => (p.status?.conditions ?? []).some((c: any) => c.type === "Ready" && c.status === "True");
+    return pods.sort((a, b) => Number(ready(b)) - Number(ready(a)) || String(b.metadata.creationTimestamp).localeCompare(String(a.metadata.creationTimestamp)) || String(a.metadata.name).localeCompare(String(b.metadata.name)))
+      .map((p) => { const release = p.metadata.annotations?.[ANN.release]; return { target: `pod/${p.metadata.name}`, title: `${p.metadata.name} (${ready(p) ? "ready" : "not ready"}${release ? `, release ${release}` : ""})` }; });
   }
+  /** The log of every pod of each service: the newest of its last 500 lines, up to `bytes` for each pod. */
   logs(app: string, service: string | undefined, bytes: number): { source: string; text: string } {
     const deps = this.appDeployments(app).filter((d) => !service || d.metadata.name === service); if (!deps.length) throw new CloudError(service ? `no service ${service} of ${app}` : `no deployed service of ${app}`, "NOT_FOUND");
-    const parts = deps.map((d) => { const r = this.run(["logs", this.logPodOf(d), "--all-containers", "--timestamps", "--tail=500", `--limit-bytes=${Math.max(1000, Math.min(1_000_000, bytes))}`]); return `## ${d.metadata.name}\n${r.status === 0 ? r.stdout : `(no logs: ${firstLine(r.stderr)})`}`; });
-    return { source: `kubectl logs (namespace ${this.target.namespace}, context ${this.target.context}); sanitized`, text: redactText(parts.join("\n")) };
+    const limit = Math.max(1000, Math.min(1_000_000, bytes || 16_000)); // not kubectl's --limit-bytes: it keeps the oldest bytes
+    const parts = deps.flatMap((d) => [`## ${d.metadata.name}`, ...this.logPodsOf(d).flatMap(({ target, title }) => {
+      const r = this.run(["logs", target, "--all-containers", "--timestamps", "--tail=500"]);
+      return [...(title ? [`### ${title}`] : []), r.status === 0 ? newestLines(redactText(r.stdout.trimEnd()), limit) || "(no output yet)" : `(no logs: ${firstLine(r.stderr)})`];
+    })]);
+    return { source: `kubectl logs (namespace ${this.target.namespace}, context ${this.target.context}); sanitized`, text: parts.join("\n") };
   }
 
   // ------------------------------------------------------------ secrets: Kubernetes Secrets owned by PSO, values only through standard input

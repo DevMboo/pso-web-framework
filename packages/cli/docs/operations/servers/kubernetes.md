@@ -194,7 +194,7 @@ Those variables are the ones of Spring Boot. A .NET, Laravel, Python or Rust ser
 
 - **Mutual TLS.** A probe presents no certificate. A service that requires one from every client never becomes ready.
 - **Certificates from cert-manager.** `files` reads only secrets stored with `pso environment:secret`, not a Secret that another tool created.
-- **Logs.** `release:logs` reads one pod of each service, not every replica. A failed rollout shows the last three lines of the pod; for the rest, use `kubectl logs --previous`.
+- **Logs.** A failed rollout shows the last three lines of the pod; for the rest, use `kubectl logs --previous`.
 
 ## 4. Trust, sign, plan, deploy
 
@@ -247,8 +247,10 @@ pso release:status production                 # active and previous release, rea
 pso release:history production                # every kept ReplicaSet revision with its release, sequence and signer
 pso release:rollback production --yes         # to the previous known-good release (never a release that failed)
 pso release:rollback production --to s1-0c9a4b1e22f3 --yes
-pso release:logs production --service catalog
+pso release:logs production --service catalog   # the log of every pod of the service
 ```
+
+`release:logs` shows each pod under its own heading, with its state and release, the ready ones first. A pod that is being stopped is left out. PSO reads the last 500 lines of each pod and shows the newest ones, up to `--bytes` (16000) for each pod. When older lines are left out, the first line says so.
 
 A rollback needs the release to be kept (`revisionHistoryLimit`) and its signer to be **still trusted**: after `pso trust:revoke`, releases that key signed no longer qualify, not even for rollback. Application rollback does not undo database changes.
 

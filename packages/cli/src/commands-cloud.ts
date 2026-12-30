@@ -574,7 +574,7 @@ export const CLOUD_COMMANDS: Record<string, Command> = {
     run: (ctx) => wrap(async () => { yes(ctx, "recovering"); const e = envContext(ctx, need(ctx, 0, "environment")); const r = await e.cloud.with(e.conn, (c) => c.call<any>("release.recover", { app: e.decl.name })); e.cloud.store.audit("release.recover", { connection: e.conn, result: r.action }); emit(ctx, r, `${r.action}: ${r.note}`); return r.action === "needs-operator" ? 1 : 0; }),
   },
   "release:logs": {
-    usage: "pso release:logs <environment> [--deployment <id>] [--service <name>] [--bytes 16000] [--json]", summary: "Sanitized logs from the server: a deployment's log (default: the latest) or the active release's application log of a service. Secrets known to the server are masked",
+    usage: "pso release:logs <environment> [--deployment <id>] [--service <name>] [--bytes 16000] [--json]", summary: "Sanitized logs from the server: a deployment's log (default: the latest) or the active release's application log of a service. Secrets known to the server are masked. On Kubernetes: the log of every pod of the service; --bytes is the limit for each pod",
     run: (ctx) => wrap(async () => { const e = envContext(ctx, need(ctx, 0, "environment")); const r = await e.cloud.with(e.conn, (c) => c.call<any>("logs.read", { app: e.decl.name, ...(str(ctx.flags["deployment"]) ? { deployment: str(ctx.flags["deployment"]) } : {}), ...(str(ctx.flags["service"]) ? { service: str(ctx.flags["service"]) } : {}), bytes: Number(str(ctx.flags["bytes"]) ?? 16000) })); emit(ctx, r, `# ${r.source}\n${r.text}`); return 0; }),
   },
   "release:service": {
