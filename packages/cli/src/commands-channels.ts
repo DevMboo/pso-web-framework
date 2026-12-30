@@ -19,6 +19,18 @@ import { installedNativeProvider } from "./runtimes/dispatch-native.ts";
 import { eventsFileOf } from "./runtimes/dispatch-make.ts";
 
 /**
+ * Adds @pso/channels to a package.json; false when there is nothing to add. A NestJS or Fastify orchestrator copies the PSO packages
+ * (install-links=true), so npm looks for what a copied package needs in the registry unless the project names it too.
+ */
+function addChannelsPackages(dir: string, pkg: { dependencies?: Record<string, string> }): boolean {
+  const specs = frameworkSpecs(), wanted: Record<string, string> = { "@pso/channels": specs.channelsSpec };
+  if (orchestratorRuntimeAt(dir) !== "pso") wanted["@pso/channels-client"] = specs.channelsClientSpec;
+  const missing = Object.entries(wanted).filter(([name]) => !pkg.dependencies?.[name]);
+  if (missing.length) pkg.dependencies = { ...pkg.dependencies, ...Object.fromEntries(missing) };
+  return missing.length > 0;
+}
+
+/**
  * PSO Channels on the CLI side. `make:channel` writes a channel class (and, for a resource channel, a deny-by-default access provider and the
  * event contract), registers it in MODULE.pso.ts and adds the dependency; `channels:enable` connects a service to Channels through Dispatch;
  * `make:notifier` writes a typed Spring publisher; `channels:validate` checks declarations statically (nothing is executed).
@@ -124,7 +136,7 @@ export const CHANNEL_COMMANDS: Record<string, Command> = {
       plan.update[mRel] = m;
       const pkgRel = "package.json";
       const pkg = JSON.parse(read(pkgRel) ?? "{}") as { dependencies?: Record<string, string> };
-      if (!pkg.dependencies?.["@pso/channels"]) { pkg.dependencies = { ...pkg.dependencies, "@pso/channels": frameworkSpecs().channelsSpec }; plan.update[pkgRel] = JSON.stringify(pkg, null, 2) + "\n"; }
+      if (addChannelsPackages(root, pkg)) { plan.update[pkgRel] = JSON.stringify(pkg, null, 2) + "\n"; }
       const code = runPlan(ctx, root, plan);
       if (code === 0 && ctx.flags["dry-run"] !== true && ctx.flags["json"] !== true) {
         ctx.print(["", `channel "${pattern}" is registered in ${mod}/MODULE.pso.ts (visibility ${visibility}${publishers.length ? `, publishers ${publishers.join(", ")}` : ""})`,
@@ -173,7 +185,7 @@ export const CHANNEL_COMMANDS: Record<string, Command> = {
         if (!installed) throw new CliError(`${svc.name} has no Dispatch provider: PSO Channels delivers the services' events to browsers through Dispatch, so the orchestrator needs one first. Nothing was changed`, `Run: pso dispatch:install <redis|rabbitmq|kafka> --service ${svc.name}, then pso channels:enable --service ${svc.name} again`);
         const pkgFile = join(dir, "package.json");
         const pkg = JSON.parse(readFileSync(pkgFile, "utf8")) as { dependencies?: Record<string, string> };
-        if (!pkg.dependencies?.["@pso/channels"]) { pkg.dependencies = { ...pkg.dependencies, "@pso/channels": frameworkSpecs().channelsSpec }; writes.push([pkgFile, JSON.stringify(pkg, null, 2) + "\n"]); changes.push("package.json: + @pso/channels"); }
+        if (addChannelsPackages(dir, pkg)) { writes.push([pkgFile, JSON.stringify(pkg, null, 2) + "\n"]); changes.push("package.json: + @pso/channels"); }
         const d = join(dir, "src/dispatch/channels");
         if (!existsSync(join(d, "EVENTS.pso.ts"))) {
           writes.push([join(d, "EVENTS.pso.ts"), `import { defineEvents } from "@pso/dispatch";\nimport { ChannelEvents } from "./channels.consumer";\n\n// The only event the Channels bridge consumes: services publish channel events to it, the orchestrator delivers them to browsers.\nexport default defineEvents({\n  events: [{ name: "channels.publish", version: 1, channel: "channels-events", key: "channel", schema: ${JSON.stringify(PUBLISH_SCHEMA)} }],\n  consumers: [ChannelEvents],\n});\n`]);

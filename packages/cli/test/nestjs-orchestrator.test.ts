@@ -140,7 +140,7 @@ test("files, Channels and Dispatch use the same commands as the PSO orchestrator
   assert.match(ctl, /relayDownload\(this\.services, "catalog", "\/billing\/:id\/pdf", \{ params: \{ id \}, [^\n]*credentials: "caller", maxResponseBytes: 20971520 \}\)/);
   assert.match(read(gw, "src/modules/billing/channels/invoice-access.ts"), /import \{ Injectable \} from "@nestjs\/common"/);
   const deps = (JSON.parse(read(gw, "package.json")) as { dependencies: Record<string, string> }).dependencies;
-  for (const d of ["@pso/channels", "@pso/dispatch", "ioredis"]) assert.ok(deps[d], d);
+  for (const d of ["@pso/channels", "@pso/channels-client", "@pso/dispatch", "ioredis"]) assert.ok(deps[d], d); // the client: @pso/channels needs it, and npm would ask the registry for it
   const vendored = vendorFramework(gw).packages.map((p) => p.name); // what the container image receives
   for (const d of ["@pso/channels", "@pso/dispatch"]) assert.ok(vendored.includes(d), d);
 });
