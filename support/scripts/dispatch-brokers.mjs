@@ -220,7 +220,7 @@ function onExit() { for (const [name, session] of exitCleanup) removeVerified(na
  * it needs to restart or stop a broker, so the session's shared containers (and anything else on the machine) are never disturbed.
  */
 export async function ownedBroker(kind, opts = {}) {
-  if (kind !== "redis" && kind !== "rabbitmq") throw new Error(`ownedBroker: unsupported kind "${kind}" (redis, rabbitmq)`);
+  if (!["redis", "rabbitmq", "kafka"].includes(kind)) throw new Error(`ownedBroker: unsupported kind "${kind}" (redis, rabbitmq, kafka)`);
   if (!dockerAvailable()) throw new Error("the Docker engine is not running");
   const session = sessionId(opts.session);
   const name = `${containerName(session, kind)}-${process.pid}-${Math.random().toString(16).slice(2, 10)}`;

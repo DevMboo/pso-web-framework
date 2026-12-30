@@ -54,6 +54,7 @@ connection, for the Fastify orchestrator, and for Channels, Dispatch and files i
   guards, calls to services and the tutorials show both. New page: Orchestrator > PSO orchestrator.
 
 #### Tested
+- Channels, Dispatch and files in the NestJS and Fastify orchestrators with a Spring service and the browser client, on Redis, RabbitMQ and Kafka.
 - The NestJS orchestrator on a Linux server: published over SSH with a Spring service and PostgreSQL, updated and rolled back under traffic.
 - The NestJS orchestrator and a Spring service on a local Kubernetes cluster (kind), with the generated manifests and with signed releases. The limits found are in the
   documentation: Operations > Kubernetes.

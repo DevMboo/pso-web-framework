@@ -6,7 +6,9 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createPsoChannels, type ChannelEvent, type ChannelsError } from "@pso/channels/client";
-import { DEFAULT_SETTINGS, DispatchRuntime, EventRegistry } from "@pso/dispatch";
+import { DEFAULT_SETTINGS, DispatchRuntime, EventRegistry, type DispatchAdapter } from "@pso/dispatch";
+import { KafkaAdapter } from "@pso/dispatch/kafka";
+import { RabbitMqAdapter } from "@pso/dispatch/rabbitmq";
 import { RedisStreamsAdapter } from "@pso/dispatch/redis";
 import { TestIssuer } from "@pso/testing/security";
 import { ownedBroker, dockerAvailable } from "../../../support/scripts/dispatch-brokers.mjs";
@@ -16,7 +18,8 @@ import { killTree, startNode, unusedPort } from "./helpers.ts";
 
 /**
  * A NestJS and a Fastify orchestrator written with the commands of PSO, compiled and started as their container starts them
- * (node dist/main.js), in front of a real Spring Boot service that stores files, with a real Redis broker and the browser client.
+ * (node dist/main.js), in front of a real Spring Boot service that stores files, with a real broker (Redis, RabbitMQ and Kafka, one container for
+ * each test) and the browser client.
  * Without a JDK, the compiled Java tests (`./mvnw -pl pso-integration-tests test-compile`) or Docker it is skipped, never passed silently.
  */
 const repo = join(import.meta.dirname, "..", "..", ".."), target = join(repo, "dependency/java/pso-integration-tests/target");
@@ -26,7 +29,7 @@ const PDF = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.from("invoice line 
 const sha = (b: Buffer): string => createHash("sha256").update(b).digest("hex");
 const until = async (what: string, f: () => boolean, ms = 20_000): Promise<void> => { for (const end = Date.now() + ms; Date.now() < end;) { if (f()) return; await new Promise((r) => setTimeout(r, 25)); } assert.fail(`not reached in time: ${what}`); };
 
-let base: string, root: string, spring: ChildProcess, springPort: number, springLogs = "", broker: { url: string; remove(): void };
+let base: string, root: string, spring: ChildProcess, springPort: number, springLogs = "";
 async function pso(...args: string[]): Promise<void> {
   let out = "";
   const code = await run(args, root ?? base, (s) => { out += `${s}\n`; }, (s) => { out += `${s}\n`; });
@@ -44,24 +47,30 @@ before(async () => {
     "--pso.limits.multipart.enabled=true", "--pso.limits.multipart.max-file-size=2MB", "--pso.limits.multipart.max-request-size=3MB", "--pso.storage.provider=local", `--pso.storage.local.root=${join(base, "data")}`, "--pso.storage.upload.max-size=2MB",
     `--pso.security.jwt.jwks-uri=${e["PSO_JWT_JWKS_URI"]}`, `--pso.security.jwt.issuer=${e["PSO_JWT_ISSUER"]}`, "--pso.security.jwt.audience=pso-api", `--pso.security.jwt.algorithms=${e["PSO_JWT_ALGORITHMS"]}`], { stdio: ["ignore", "pipe", "pipe"] });
   for (const s of [spring.stdout!, spring.stderr!]) s.on("data", (d: Buffer) => { springLogs += d; });
-  broker = await ownedBroker("redis") as typeof broker;
   await pso("create", "workspace", "shop");
   root = join(base, "shop");
   await pso("create", "service", "hr", "--template", "empty", "--db", "postgres");
   await until("the Spring service", () => /Started DocsApp/.test(springLogs) || spring.exitCode !== null, 90_000);
   assert.match(springLogs, /Started DocsApp/, springLogs.slice(-3000));
 });
-after(async () => { if (spring) killTree(spring); broker?.remove(); if (!missing) await issuer.close(); if (base) rmSync(base, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); });
+after(async () => { if (spring) killTree(spring); if (!missing) await issuer.close(); if (base) rmSync(base, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); });
 
-for (const runtime of ["nestjs", "fastify"] as const) test(`${runtime}: a file goes to the Spring service and back, an event goes through the broker, and the browser is told`, { skip: missing, timeout: 240_000 }, async () => {
-  const on = ["--service", runtime], dir = join(root, "orchestrators", runtime), employees = join(dir, "src/modules/employees"), secured = (scope: string): string[] => ["--scopes", scope, ...on];
-  await pso("create", "orchestrator", runtime, "--runtime", runtime);
+/** The other service of the workspace on the same broker, and the setting that gives the orchestrator its address. */
+const BROKERS = {
+  redis: { setting: "PSO_DISPATCH_REDIS_URL", adapter: (url: string): DispatchAdapter => new RedisStreamsAdapter({ url, maxLength: 1000, minIdleMs: 60_000, blockMs: 300, streamCreation: "auto" }) },
+  rabbitmq: { setting: "PSO_DISPATCH_RABBITMQ_URL", adapter: (url: string): DispatchAdapter => new RabbitMqAdapter({ url, exchangePrefix: "pso." }) },
+  kafka: { setting: "PSO_DISPATCH_KAFKA_BROKERS", adapter: (url: string): DispatchAdapter => new KafkaAdapter({ brokers: [url], clientId: "hr", topicCreation: "auto", partitions: 1, replicationFactor: 1, ssl: false }) },
+};
+
+for (const provider of ["redis", "rabbitmq", "kafka"] as const) for (const runtime of ["nestjs", "fastify"] as const) test(`${runtime} with ${provider}: a file goes to the Spring service and back, an event goes through the broker, and the browser is told`, { skip: missing, timeout: 240_000 }, async () => {
+  const name = `${runtime}-${provider}`, on = ["--service", name], dir = join(root, "orchestrators", name), employees = join(dir, "src/modules/employees"), secured = (scope: string): string[] => ["--scopes", scope, ...on];
+  await pso("create", "orchestrator", name, "--runtime", runtime);
   await pso("make:module", "employees", ...on);
   await pso("make:controller", "employees", ...on);
   await pso("make:dto", "employees", "upload-document", "--fields", "title:string,document:file:mime=application/pdf:size=1MB:ext=.pdf", ...on);
   await pso("make:route", "employees", "upload", "--method", "POST", "--path", "/:id/documents", "--upstream", "hr", "--dto", "upload-document", ...secured("documents:write"));
   await pso("make:route", "employees", "download", "--method", "GET", "--path", "/:id/documents/:fileId", "--upstream", "hr", "--download", "--max-download", "5MB", ...secured("documents:read"));
-  await pso("dispatch:install", "redis", ...on);
+  await pso("dispatch:install", provider, ...on);
   await pso("make:dispatch-event", "documents.approved", "--fields", "employeeId:string,document:string", ...on);
   await pso("make:dispatch-handler", "documents.approved", ...on);
   await pso("channels:enable", ...on);
@@ -78,9 +87,11 @@ for (const runtime of ["nestjs", "fastify"] as const) test(`${runtime}: a file g
   const tsc = spawnSync(process.execPath, [join(repo, "node_modules/typescript/bin/tsc"), "-p", "."], { cwd: dir, encoding: "utf8" });
   assert.equal(tsc.status, 0, tsc.stdout);
 
-  const port = await unusedPort(), tmp = join(base, `tmp-${runtime}`); mkdirSync(tmp);
-  const app = await startNode(dir, { ...issuer.env(), PSO_ENV: "development", PORT: String(port), PSO_UPSTREAM_HR: `127.0.0.1:${springPort}`, PSO_UPSTREAM_HR_PREFIX: "/hr", PSO_DISPATCH_ENABLED: "true", PSO_DISPATCH_REDIS_URL: broker.url, TEMP: tmp, TMP: tmp, TMPDIR: tmp });
-  const url = `http://127.0.0.1:${port}`, clients: Array<{ close(): void }> = [], adapter = new RedisStreamsAdapter({ url: broker.url, maxLength: 1000, minIdleMs: 60_000, blockMs: 300, streamCreation: "auto" });
+  const port = await unusedPort(), tmp = join(base, `tmp-${name}`); mkdirSync(tmp);
+  const broker = await ownedBroker(provider) as { url: string; remove(): void };
+  try {
+  const app = await startNode(dir, { ...issuer.env(), PSO_ENV: "development", PORT: String(port), PSO_UPSTREAM_HR: `127.0.0.1:${springPort}`, PSO_UPSTREAM_HR_PREFIX: "/hr", PSO_DISPATCH_ENABLED: "true", [BROKERS[provider].setting]: broker.url, TEMP: tmp, TMP: tmp, TMPDIR: tmp });
+  const url = `http://127.0.0.1:${port}`, clients: Array<{ close(): void }> = [], adapter = BROKERS[provider].adapter(broker.url);
   try {
     const hr = issuer.token({ sub: "hr-1", scopes: ["documents:write", "documents:read"], roles: ["HR"] }), ana = issuer.token({ sub: "ana", scopes: ["documents:read"] }), eva = issuer.token({ sub: "eva", scopes: ["documents:read"] });
     const call = (method: string, path: string, token: string, body?: BodyInit, headers: Record<string, string> = {}) => fetch(`${url}/employees${path}`, { method, headers: { authorization: `Bearer ${token}`, ...headers }, ...(body ? { body } : {}) });
@@ -133,4 +144,5 @@ for (const runtime of ["nestjs", "fastify"] as const) test(`${runtime}: a file g
     assert.deepEqual([ready.status, ready.checks["dispatch"]?.status], ["UP", "UP"]);
   } catch (e) { (e as Error).message += `\n--- orchestrator ---\n${app.logs().slice(-3000)}`; throw e; }
   finally { for (const c of clients) c.close(); await adapter.close().catch(() => undefined); killTree(app.child); }
+  } finally { broker.remove(); }
 });
