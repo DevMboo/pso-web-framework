@@ -142,6 +142,7 @@ What PSO renders for each service is the same hardened posture as [`pso deploy:i
 | `instances` | `replicas` |
 | `health.readyPath` / `health.path` | readiness / liveness probe paths |
 | `health.scheme: "https"` | both probes use HTTPS, for a service that serves HTTPS itself |
+| `health.clientCertificate` | both probes run inside the container and present a certificate, for a service that requires one ([mutual TLS](#mutual-tls-with-a-service)) |
 | `health.timeoutSeconds` | the rollout deadline (`progressDeadlineSeconds`), 30 to 3600 seconds, default 300 |
 | `shutdownGraceSeconds` | the time the application has to stop. `terminationGracePeriodSeconds` is this plus the 5-second pause below |
 | `resources.memoryMb`, `resources.cpus` | memory limit, CPU limit |
@@ -190,9 +191,46 @@ Those variables are the ones of Spring Boot. A .NET, Laravel, Python or Rust ser
 - The kubelet does not verify the certificate of a probe. The orchestrator does verify it, with the authority you give it.
 - To renew a certificate, store it again under the same names and restart the pods: `kubectl rollout restart deployment/catalog`. A rollback uses the stored certificate, not the one of that time.
 
+### Mutual TLS with a service
+
+With mutual TLS, the service refuses a caller without a client certificate. A probe of Kubernetes presents none, so that service would never become ready. Declare `health.clientCertificate`: the probes then run inside the container and present the certificate you name.
+
+Store the certificate of the orchestrator too, issued by the same authority:
+
+```bash
+pso environment:secret production gateway-client-crt < gateway.crt
+pso environment:secret production gateway-client-key < gateway.key
+```
+
+These are the changes to the example above:
+
+```ts title="deploy/production.deployment.pso.ts (the services)"
+services: [
+  { name: "catalog", runtime: "java", port: 8081, instances: 2,
+    health: { readyPath: "/actuator/health", scheme: "https", timeoutSeconds: 300,
+      clientCertificate: { cert: "/run/pso/tls/tls.crt", key: "/run/pso/tls/tls.key", ca: "/run/pso/tls/ca.crt" } },
+    files: { "/run/pso/tls/tls.crt": "catalog-tls-crt", "/run/pso/tls/tls.key": "catalog-tls-key", "/run/pso/tls/ca.crt": "shop-ca" },
+    env: { SERVER_SSL_CERTIFICATE: "file:/run/pso/tls/tls.crt", SERVER_SSL_CERTIFICATE_PRIVATE_KEY: "file:/run/pso/tls/tls.key",
+      SERVER_SSL_CLIENT_AUTH: "need", SERVER_SSL_TRUST_CERTIFICATE: "file:/run/pso/tls/ca.crt" } },
+  { name: "gateway", runtime: "node", port: 3000, instances: 2, route: { path: "/" }, dependsOn: ["catalog"],
+    health: { readyPath: "/health/ready", timeoutSeconds: 120 },
+    files: { "/run/pso/tls/ca.crt": "shop-ca", "/run/pso/client/tls.crt": "gateway-client-crt", "/run/pso/client/tls.key": "gateway-client-key" },
+    env: { PSO_UPSTREAM_CATALOG: "catalog:8081", PSO_UPSTREAM_CATALOG_PREFIX: "/catalog", PSO_UPSTREAM_CATALOG_TLS: "true",
+      PSO_UPSTREAM_CATALOG_TLS_CA_FILE: "/run/pso/tls/ca.crt", PSO_UPSTREAM_CATALOG_TLS_CERT_FILE: "/run/pso/client/tls.crt",
+      PSO_UPSTREAM_CATALOG_TLS_KEY_FILE: "/run/pso/client/tls.key" } },
+],
+```
+
+A .NET, Laravel, Python or Rust service reads `PSO_TLS_CLIENT_AUTH=require` and `PSO_TLS_CLIENT_CA_FILE`.
+
+- `cert`, `key` and `ca` are files of the same service. Here the probe presents the service's own certificate, which must then be valid for a client too (extended key usage `clientAuth`). You may give it another one.
+- This probe verifies the certificate of the service, which must have the service's name (`catalog`), as for the orchestrator.
+- The probe needs `node` in the image when `runtime` is `node`, and `curl` in every other. The images PSO generates have them.
+- To turn it on without an interruption, first publish the orchestrator with its client certificate, then a release in which the service requires it.
+- When a pod does not become ready, `kubectl describe pod` shows why the probe failed.
+
 ### Limits of a connection today
 
-- **Mutual TLS.** A probe presents no certificate. A service that requires one from every client never becomes ready.
 - **Certificates from cert-manager.** `files` reads only secrets stored with `pso environment:secret`, not a Secret that another tool created.
 
 ## 4. Trust, sign, plan, deploy

@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
+import { createServer } from "node:https";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { Cloud, KubernetesProvider, LocalStore, MemoryCredentialProvider, rbacManifests, renderRelease, validateDeployment, type DeploymentDecl, type KubeRunner } from "@pso/deploy";
-import { orchestratorIsolation, type WorkspaceConfig } from "@pso/core";
+import { Cloud, clientCertificateProbe, KubernetesProvider, LocalStore, MemoryCredentialProvider, rbacManifests, renderRelease, validateDeployment, type DeploymentDecl, type KubeRunner } from "@pso/deploy";
+import { createDevCertificate, orchestratorIsolation, type WorkspaceConfig } from "@pso/core";
 import { checkDescriptor } from "../src/deploy-templates.ts";
 import { setCloudFactory, setInput, defaultInput } from "../src/commands-cloud.ts";
 import { BASE_IMAGE, KindCluster, must, reuse, sh, skipReason } from "./kind.ts";
@@ -127,6 +128,38 @@ test("an HTTPS service: the probes use HTTPS and its certificate arrives as file
   assert.match(errs({ files: { "/run/pso/a": "shop.ca", "/run/pso/b": "shop-ca" } }), /map to the same Kubernetes Secret/);
   const ssh = validateDeployment({ name: "shop", environment: "production", connection: { provider: "ssh", credentials: "vps" }, source: { provider: "artifact", path: "x.tgz" }, service: { name: "app", runtime: "node", start: ["node", "x.js"], files: { "/run/pso/a": "b" }, health: { scheme: "https" } }, strategy: { type: "recreate", downtimeAcknowledged: true } });
   assert.equal(ssh.filter((x) => x.code === "PSO-DEC-K8S-ONLY").length, 2, "never ignored on a server");
+});
+
+test("a service that requires a client certificate: the probes run in its container and present one", async () => {
+  const imgs = { orchestrator: `r.example/shop/o@sha256:${"a".repeat(64)}`, catalog: `r.example/shop/c@sha256:${"b".repeat(64)}` }, meta = { release: "s1-x", sequence: 1, signerKeyId: "k", manifestSha256: "m", highestSequence: 1, knownGood: [] };
+  const [orchestrator, catalog] = decl("prod").services!, T = "/run/pso/tls", cc = { cert: `${T}/tls.crt`, key: `${T}/tls.key`, ca: `${T}/ca.crt` };
+  const files = { [cc.key]: "catalog-tls-key", [cc.cert]: "catalog-tls-crt", [cc.ca]: "shop-ca" };
+  const make = (health: object, extra: object = {}) => decl("prod", { services: [orchestrator!, { ...catalog!, runtime: "java", files, ...extra, health: { ...catalog!.health, ...health } } as never] });
+  const errs = (health: object, extra?: object) => validateDeployment(make(health, extra)).filter((x) => x.level === "error").map((x) => `${x.path} ${x.message}`).join("\n");
+  assert.equal(errs({ scheme: "https", clientCertificate: cc }), "");
+  const out = renderRelease(make({ scheme: "https", clientCertificate: cc }), imgs, meta, "shop"), dep = (name: string) => out.find((o) => o.kind === "Deployment" && o.metadata.name === name) as any;
+  const c = dep("catalog").spec.template.spec.containers[0], port = catalog!.port;
+  assert.equal(c.readinessProbe.httpGet, undefined); assert.equal(c.readinessProbe.timeoutSeconds, 5); assert.equal(c.livenessProbe.exec.command[0], "curl");
+  assert.deepEqual(c.readinessProbe.exec.command.slice(-9), ["--cacert", cc.ca, "--cert", cc.cert, "--key", cc.key, "--resolve", `catalog:${port}:127.0.0.1`, `https://catalog:${port}${catalog!.health!.readyPath ?? catalog!.health!.path}`]);
+  assert.ok(dep("orchestrator").spec.template.spec.containers[0].readinessProbe.httpGet, "the other services keep the probe of the kubelet");
+  assert.deepEqual(checkDescriptor("kubernetes", "catalog.yaml", toYaml(dep("catalog"))), []);
+  assert.match(errs({ clientCertificate: cc }), /needs health\.scheme "https"/); assert.match(errs({ scheme: "https", clientCertificate: { cert: cc.cert, key: cc.key } }), /clientCertificate is \{ cert, key, ca \}/);
+  assert.match(errs({ scheme: "https", clientCertificate: { ...cc, key: "/run/pso/other.key" } }), /clientCertificate\.key "\/run\/pso\/other\.key" is not one of the files/);
+  const ssh = validateDeployment({ name: "shop", environment: "production", connection: { provider: "ssh", credentials: "vps" }, source: { provider: "artifact", path: "x.tgz" }, service: { name: "app", runtime: "node", start: ["node", "x.js"], health: { clientCertificate: cc } }, strategy: { type: "recreate", downtimeAcknowledged: true } });
+  assert.ok(ssh.some((x) => x.code === "PSO-DEC-K8S-ONLY" && x.path.endsWith("health.clientCertificate")), "never ignored on a server");
+
+  // the Node.js probe against a real server that refuses a connection without a certificate (the curl one runs in the cluster test)
+  const dir = mkdtempSync(join(tmpdir(), "pso-probe-")), later = new Date(Date.now() + 864e5), ca = createDevCertificate({ commonName: "test CA", ca: true, notAfter: later } as never), other = createDevCertificate({ commonName: "other CA", ca: true, notAfter: later } as never);
+  const leaf = (names: string[], issuer = ca) => createDevCertificate({ commonName: names[0]!, names, issuer, client: true, notAfter: later } as never), put = (n: string, v: string) => { writeFileSync(join(dir, n), v); return join(dir, n); };
+  const mine = leaf(["gateway"]), stranger = leaf(["gateway"], other), server = createServer({ cert: mine.certPem, key: mine.keyPem, ca: ca.certPem, requestCert: true, rejectUnauthorized: true }, (q, r) => { r.statusCode = q.url === "/health/ready" ? 200 : 503; r.end(); });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  try {
+    const good = { ca: put("ca.crt", ca.certPem), cert: put("c.crt", mine.certPem), key: put("c.key", mine.keyPem) };
+    const probe = (path: string, name = "gateway", cert: object = {}) => new Promise<{ code: number; err: string }>((done) => { const [bin, ...args] = clientCertificateProbe({ name, runtime: "node", port: (server.address() as { port: number }).port, health: { clientCertificate: { ...good, ...cert } } } as never, path); assert.equal(bin, "node"); execFile(process.execPath, args, (e, _o, err) => done({ code: e ? Number(e.code) : 0, err })); });
+    assert.deepEqual(await probe("/health/ready"), { code: 0, err: "" }); assert.deepEqual(await probe("/down"), { code: 1, err: "status 503\n" });
+    assert.equal((await probe("/health/ready", "catalog")).code, 1, "the certificate has another name");
+    assert.equal((await probe("/health/ready", "gateway", { cert: put("s.crt", stranger.certPem), key: put("s.key", stranger.keyPem) })).code, 1, "a certificate of another authority is refused");
+  } finally { server.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("release:logs reads every pod of a service, except one that is still being stopped", () => {

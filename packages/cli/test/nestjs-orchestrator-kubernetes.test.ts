@@ -83,11 +83,11 @@ before(async () => {
   await k.start();
   // the authority of the private identity provider, the service and Redis
   const ca = createDevCertificate({ commonName: "test CA", ca: true, notAfter: new Date(Date.now() + 864e5) } as never);
-  const cert = (names: string[]) => { const c = createDevCertificate({ commonName: names[0]!, names, issuer: ca, notAfter: new Date(Date.now() + 864e5) } as never); return { "tls.crt": c.certPem, "tls.key": c.keyPem, "ca.crt": ca.certPem }; };
+  const cert = (names: string[]) => { const c = createDevCertificate({ commonName: names[0]!, names, issuer: ca, client: true, notAfter: new Date(Date.now() + 864e5) } as never); return { "tls.crt": c.certPem, "tls.key": c.keyPem, "ca.crt": ca.certPem }; };
   const reg = `${k.registryHost}/shop`, push = (tag: string) => /digest: (sha256:[0-9a-f]{64})/.exec(must(sh("docker", ["push", tag]), `push ${tag}`))![1]!;
   for (const [name, dir] of [["gateway", gwDir], ["catalog", join(root, "services", "catalog")]] as const) { must(sh("docker", ["build", "-q", "-t", `${reg}/${name}:1.0.0`, dir], { timeout: 900_000 }), `docker build ${name}`); images[name] = `${reg}/${name}@${push(`${reg}/${name}:1.0.0`)}`; }
-  const variant = join(base, "variant"); mkdirSync(variant); const c = cert(["catalog"]);
-  tls = { "shop-ca": ca.certPem, "catalog-tls-crt": c["tls.crt"], "catalog-tls-key": c["tls.key"] };
+  const variant = join(base, "variant"); mkdirSync(variant); const c = cert(["catalog"]), g = cert(["gateway"]);
+  tls = { "shop-ca": ca.certPem, "catalog-tls-crt": c["tls.crt"], "catalog-tls-key": c["tls.key"], "gateway-client-crt": g["tls.crt"], "gateway-client-key": g["tls.key"] };
   for (const [v, extra] of [["v1", ""], ["v2", ""], ["broken", `RUN printf '%s\\n' 'throw new Error("broken release");' > dist/main.js\n`]] as const) {
     writeFileSync(join(variant, "Dockerfile"), `FROM ${reg}/gateway:1.0.0\nLABEL release=${v}\n${extra}`);
     must(sh("docker", ["build", "-q", "-t", `${reg}/gateway:${v}`, variant]), `docker build ${v}`); images[v] = `${reg}/gateway@${push(`${reg}/gateway:${v}`)}`;
@@ -161,10 +161,14 @@ test("signed releases through a Kubernetes connection: deploy, update, broken re
   const decl: DeploymentDecl = { name: "shop", environment: "production", connection: { provider: "kubernetes", credentials: "prod" }, source: { provider: "artifact", path: "deploy/production.images.json" },
     services: [{ name: "catalog", runtime: "java", port: 8081, instances: 2, health: { readyPath: "/actuator/health", scheme: "https", timeoutSeconds: 300 }, shutdownGraceSeconds: 40, resources: { memoryMb: 768 }, secrets: { DB_PASSWORD: "db-password" },
       files: { "/run/pso/tls/tls.crt": "catalog-tls-crt", "/run/pso/tls/tls.key": "catalog-tls-key", "/run/pso/tls/ca.crt": "shop-ca" }, env: { ...jwt, ...privateIdp, ...catalogEnv } },
-    { name: "gateway", dependsOn: ["catalog"], files: { "/run/pso/tls/ca.crt": "shop-ca" }, runtime: "node", port: 3000, instances: 2, route: { path: "/" }, health: { path: "/health/live", readyPath: "/health/ready", timeoutSeconds: 120 }, shutdownGraceSeconds: 20, secrets: { RATE_LIMIT_REDIS_URL: "redis-url" },
-      env: { ...jwt, ...privateIdp, NODE_EXTRA_CA_CERTS: "/run/pso/tls/ca.crt", PSO_UPSTREAM_CATALOG: "catalog:8081", PSO_UPSTREAM_CATALOG_PREFIX: "/catalog", PSO_UPSTREAM_CATALOG_TLS: "true", PSO_UPSTREAM_CATALOG_TLS_CA_FILE: "/run/pso/tls/ca.crt", RATE_LIMIT_PROVIDER: "redis", RATE_LIMIT_PER_MINUTE: "6000" } }],
+    { name: "gateway", dependsOn: ["catalog"], files: { "/run/pso/tls/ca.crt": "shop-ca", "/run/pso/client/tls.crt": "gateway-client-crt", "/run/pso/client/tls.key": "gateway-client-key" }, runtime: "node", port: 3000, instances: 2, route: { path: "/" }, health: { path: "/health/live", readyPath: "/health/ready", timeoutSeconds: 120 }, shutdownGraceSeconds: 20, secrets: { RATE_LIMIT_REDIS_URL: "redis-url" },
+      env: { ...jwt, ...privateIdp, NODE_EXTRA_CA_CERTS: "/run/pso/tls/ca.crt", PSO_UPSTREAM_CATALOG: "catalog:8081", PSO_UPSTREAM_CATALOG_PREFIX: "/catalog", PSO_UPSTREAM_CATALOG_TLS: "true", PSO_UPSTREAM_CATALOG_TLS_CA_FILE: "/run/pso/tls/ca.crt", PSO_UPSTREAM_CATALOG_TLS_CERT_FILE: "/run/pso/client/tls.crt", PSO_UPSTREAM_CATALOG_TLS_KEY_FILE: "/run/pso/client/tls.key", RATE_LIMIT_PROVIDER: "redis", RATE_LIMIT_PER_MINUTE: "6000" } }],
     strategy: { type: "rolling", autoRollback: true, retention: { keep: 5 } } } as DeploymentDecl;
-  writeFileSync(join(root, "deploy", "production.deployment.pso.ts"), `import { defineDeployment } from "@pso/deploy";\nexport default defineDeployment(${JSON.stringify(decl, null, 2)});\n`);
+  const declare = (d: DeploymentDecl) => writeFileSync(join(root, "deploy", "production.deployment.pso.ts"), `import { defineDeployment } from "@pso/deploy";\nexport default defineDeployment(${JSON.stringify(d, null, 2)});\n`); declare(decl);
+  // the same, and catalog refuses a caller without a client certificate
+  const mutual = structuredClone(decl), cat = mutual.services![0]!; cat.health!.clientCertificate = { cert: "/run/pso/tls/tls.crt", key: "/run/pso/tls/tls.key", ca: "/run/pso/tls/ca.crt" }; Object.assign(cat.env!, { SERVER_SSL_CLIENT_AUTH: "need", SERVER_SSL_TRUST_CERTIFICATE: "file:/run/pso/tls/ca.crt" });
+  // called from inside the pod of catalog, where no network policy decides
+  const bare = (...x: string[]) => k.try(["-n", ns, "exec", "deploy/catalog", "--", "curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "--cacert", "/run/pso/tls/ca.crt", ...x, "--resolve", "catalog:8081:127.0.0.1", "https://catalog:8081/actuator/health"]);
   const publish = async (v: string, seq: number) => { writeFileSync(join(root, "deploy", "production.images.json"), JSON.stringify({ images: { gateway: images[v], catalog: images["catalog"] } })); const f = join(base, `signed-${seq}.json`); await ok("release:sign", "production", "--signer", "bot", "--sequence", String(seq), "--out", f); return run("release:deploy", "production", "--signed", f, "--yes"); };
   setCloudFactory(() => deployer);
   await ok("connection:add", "prod", "--provider", "kubernetes", "--context", "d", "--namespace", ns, "--kubeconfig", file); await ok("signer:generate", "bot");
@@ -172,17 +176,19 @@ test("signed releases through a Kubernetes connection: deploy, update, broken re
   setCloudFactory(() => admin);
   await ok("connection:add", "prod", "--provider", "kubernetes", "--context", k.context, "--namespace", ns, "--kubeconfig", k.kubeconfig); await ok("trust:add", "production", "--public-key-file", join(base, "bot.pub.pem"), "--name", "bot", "--yes");
   setCloudFactory(() => deployer);
-  await ok("pipeline:validate", "production"); for (const s of ["redis-url", "db-password", "catalog-tls-crt", "catalog-tls-key"]) await ok("environment:secret", "production", s);
+  await ok("pipeline:validate", "production"); for (const s of ["redis-url", "db-password", "catalog-tls-crt", "catalog-tls-key", "gateway-client-crt", "gateway-client-key"]) await ok("environment:secret", "production", s);
   const early = await publish("v1", 1); assert.equal(early.code, 1); assert.match(early.out + early.err, /secret "shop-ca" .* does not exist/, "a missing file is found before anything is applied"); assert.equal(pods("gateway").length, 0);
   await ok("environment:secret", "production", "shop-ca");
   const first = await publish("v1", 1); assert.equal(first.code, 0, first.out + first.err);
   assert.match(kc("exec", "deploy/catalog", "--", "ls", "-lnL", "/run/pso/tls/tls.key"), /^-r--r----- .* 10001 /, "only the user of the pod reads the key");
   assert.equal(ask([{ path: "/actuator/health" }], `https://catalog.${ns}.svc:8081`)[0]!.status, 0, "only the orchestrator reaches the service");
-  await contract("K8S-2");
+  await contract("K8S-2"); assert.equal(bare().stdout, "200", "HTTPS, and no client certificate is asked for");
 
   const v1 = uids("gateway"); let v2: string[] = [];
   const load = await underLoad(async () => {
-    const up = await publish("v2", 2); assert.equal(up.code, 0, up.out + up.err); v2 = uids("gateway"); assert.ok(v2.every((u) => !v1.includes(u)), "every pod is new");
+    declare(mutual); const up = await publish("v2", 2); assert.equal(up.code, 0, up.out + up.err); await contract("K8S-3");
+    assert.notEqual(bare().status, 0, "no certificate, no answer"); assert.equal(bare("--cert", "/run/pso/tls/tls.crt", "--key", "/run/pso/tls/tls.key").stdout, "200");
+    v2 = uids("gateway"); assert.ok(v2.every((u) => !v1.includes(u)), "every pod is new");
     const bad = await publish("broken", 3); assert.equal(bad.code, 1); assert.match(bad.out, /ROLLED_BACK/); assert.match(bad.out, /cannot start: (CrashLoopBackOff|Error|restarting)[\s\S]*last lines of gateway-[\s\S]*\| .*Error: broken release\n +\| +at /, "the whole error, with where it happened");
     assert.ok(v2.some((u) => uids("gateway").includes(u)), "the running release kept serving");
     const back = await run("release:rollback", "production", "--yes"); assert.equal(back.code, 0, back.out + back.err);

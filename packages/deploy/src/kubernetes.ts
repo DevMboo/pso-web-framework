@@ -112,6 +112,19 @@ export const rolloutTimeoutOf = (s: ServiceDecl): number => Math.max(30, Math.mi
 /** `knownGood`: the releases whose rollout completed, oldest first (a rollback returns to the newest one that is not active) */
 export interface RenderMeta { release: string; sequence: number; signerKeyId: string; manifestSha256: string; highestSequence: number; knownGood: string[] }
 
+/**
+ * A kubelet presents no client certificate, so the probe of a service that requires one runs inside the container and calls the service over the
+ * loopback address, like the health checks of the containers PSO generates: with `node` in a Node.js image, with `curl` in the others. It verifies the
+ * certificate of the service under the name of the service. Everything is an argument (no shell).
+ */
+const NODE_PROBE = "const [,port,path,servername,ca,cert,key]=process.argv,r=require('fs').readFileSync,no=(m)=>{console.error(m);process.exit(1)};"
+  + "require('https').get({host:'127.0.0.1',port,path,servername,headers:{host:servername},ca:r(ca),cert:r(cert),key:r(key),timeout:4000},(s)=>s.statusCode<400?process.exit(0):no('status '+s.statusCode)).on('timeout',()=>no('timeout')).on('error',(e)=>no(e.message))";
+export function clientCertificateProbe(s: ServiceDecl, path: string): string[] {
+  const c = s.health!.clientCertificate!, port = String(s.port);
+  if (s.runtime === "node") return ["node", "-e", NODE_PROBE, port, path, s.name, c.ca, c.cert, c.key];
+  return ["curl", "-q", "-fsS", "-o", "/dev/null", "--noproxy", "*", "--max-time", "4", "--cacert", c.ca, "--cert", c.cert, "--key", c.key, "--resolve", `${s.name}:${port}:127.0.0.1`, `https://${s.name}:${port}${path}`];
+}
+
 export function renderRelease(decl: DeploymentDecl, images: Record<string, string>, meta: RenderMeta, namespace: string): KubeObject[] {
   const app = decl.name; const services = servicesOf(decl); const out: KubeObject[] = [];
   const common = (svc?: string): Record<string, string> => ({ [MANAGED_BY]: "pso", [PART_OF]: app, ...(svc ? { [NAME]: svc } : {}) });
@@ -124,6 +137,7 @@ export function renderRelease(decl: DeploymentDecl, images: Record<string, strin
     for (const [envName, ref] of Object.entries(s.secrets ?? {}).sort(([a], [b]) => a.localeCompare(b))) env.push({ name: envName, valueFrom: { secretKeyRef: { name: secretObjectName(ref), key: "value" } } });
     const memory = s.resources?.memoryMb ?? 512; const cpu = s.resources?.cpus;
     const timeout = rolloutTimeoutOf(s); const scheme = s.health?.scheme === "https" ? { scheme: "HTTPS" } : {};
+    const probe = (path: string): object => (s.health?.clientCertificate ? { exec: { command: clientCertificateProbe(s, path) }, timeoutSeconds: 5 } : { httpGet: { path, port: "http", ...scheme } });
     const files = Object.entries(s.files ?? {}).sort(([a], [b]) => a.localeCompare(b));
     // one read-only volume with every file; the group of the pod's user may read it and nobody else
     const filesVolume = files.length ? [{ name: "files", projected: { defaultMode: 0o440, sources: files.map(([path, ref]) => ({ secret: { name: secretObjectName(ref), items: [{ key: "value", path: path.slice(FILES_DIR.length + 1) }] } })) } }] : [];
@@ -143,8 +157,8 @@ export function renderRelease(decl: DeploymentDecl, images: Record<string, strin
               name: s.name, image: images[s.name], imagePullPolicy: "IfNotPresent",
               ports: [{ name: "http", containerPort: port, protocol: "TCP" }], env,
               lifecycle: { preStop: { exec: { command: ["sleep", String(STOP_PAUSE_SECONDS)] } } },
-              readinessProbe: { httpGet: { path: readyPath, port: "http", ...scheme }, periodSeconds: 5, failureThreshold: 6 },
-              livenessProbe: { httpGet: { path: livePath, port: "http", ...scheme }, initialDelaySeconds: 30, periodSeconds: 20 },
+              readinessProbe: { ...probe(readyPath), periodSeconds: 5, failureThreshold: 6 },
+              livenessProbe: { ...probe(livePath), initialDelaySeconds: 30, periodSeconds: 20 },
               resources: { requests: { cpu: "100m", memory: `${Math.min(256, memory)}Mi` }, limits: { memory: `${memory}Mi`, ...(cpu ? { cpu: String(cpu) } : {}) } },
               securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
               volumeMounts: [{ name: "tmp", mountPath: "/tmp" }, ...(files.length ? [{ name: "files", mountPath: FILES_DIR, readOnly: true }] : [])],

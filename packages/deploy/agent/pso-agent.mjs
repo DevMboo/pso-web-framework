@@ -803,7 +803,7 @@ function validateDeployment(raw) {
     if (sv.port !== void 0 && sv.port !== "auto" && !(Number.isInteger(sv.port) && sv.port >= 1024 && sv.port <= 65535)) out2.push(err("PSO-DEC-PORT", `${p}.port`, 'port is "auto" or 1024-65535'));
     if (sv.internalPort !== void 0 && !(Number.isInteger(sv.internalPort) && sv.internalPort >= 1024 && sv.internalPort <= 65535)) out2.push(err("PSO-DEC-PORT", `${p}.internalPort`, "internalPort is 1024-65535"));
     if (sv.shutdownGraceSeconds !== void 0 && !(sv.shutdownGraceSeconds >= 1 && sv.shutdownGraceSeconds <= 600)) out2.push(err("PSO-DEC-GRACE", `${p}.shutdownGraceSeconds`, "1 to 600 seconds"));
-    for (const [k, v] of [["files", sv.files], ["health.scheme", sv.health?.scheme]]) if (v !== void 0) out2.push(err("PSO-DEC-K8S-ONLY", `${p}.${k}`, `${k} applies to a Kubernetes connection only: on a server the application listens on loopback behind nginx, and a file is already on the server`));
+    for (const [k, v] of [["files", sv.files], ["health.scheme", sv.health?.scheme], ["health.clientCertificate", sv.health?.clientCertificate]]) if (v !== void 0) out2.push(err("PSO-DEC-K8S-ONLY", `${p}.${k}`, `${k} applies to a Kubernetes connection only: on a server the application listens on loopback behind nginx, and a file is already on the server`));
     if (sv.shutdownGraceSeconds === void 0) out2.push(warn("PSO-DEC-GRACE-DEFAULT", `${p}.shutdownGraceSeconds`, "not set: the default of 30 seconds is used; set it to the application's real shutdown time"));
     if (sv.env) for (const [k, v] of Object.entries(sv.env)) {
       if (!/^[A-Z_][A-Z0-9_]*$/.test(k)) out2.push(err("PSO-DEC-ENVVAR", `${p}.env.${k}`, "environment variable names are UPPER_SNAKE_CASE"));
@@ -922,6 +922,13 @@ function validateKubernetes(d, out2) {
       if (!FILE_PATH.test(path)) out2.push(err(K, `${p}.files`, `"${path}" is not a file under ${FILES_DIR}/ (letters, digits . _ -): files get a directory of their own, so they never hide what the image has`));
       if (typeof ref !== "string" || !/^[A-Za-z][A-Za-z0-9._-]{0,63}$/.test(ref)) out2.push(err(K, `${p}.files`, `"${path}" names a secret of the environment (pso environment:secret), never the content`));
       if (files.some(([x]) => x.startsWith(`${path}/`))) out2.push(err(K, `${p}.files`, `"${path}" is a file and also the directory of another file`));
+    }
+    const cc = sv.health?.clientCertificate;
+    if (cc !== void 0) {
+      const at = `${p}.health.clientCertificate`;
+      if (!isObj(cc) || Object.keys(cc).sort().join() !== "ca,cert,key") out2.push(err(K, at, "clientCertificate is { cert, key, ca }: the certificate and key the probe presents, and the authority of the certificate of the service"));
+      else for (const [k, v] of Object.entries(cc)) if (!files.some(([path]) => path === v)) out2.push(err(K, `${at}.${k}`, `"${String(v).slice(0, 120)}" is not one of the files of this service (files)`));
+      if (sv.health?.scheme !== "https") out2.push(err(K, at, 'a client certificate needs health.scheme "https"'));
     }
     for (const ref of [...Object.values(sv.secrets ?? {}), ...files.map(([, r]) => r)]) if (typeof ref === "string") {
       const o = secretObjectName(ref);

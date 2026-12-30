@@ -22,6 +22,8 @@ Kubernetes updates, and for HTTPS services on a Kubernetes connection. On 2026-1
   and count on Channels, Dispatch or file uploads in it must add `--runtime pso`. Existing workspaces and projects do not change.
 
 #### Added
+- A Kubernetes connection publishes a service that requires a client certificate (mutual TLS). `health.clientCertificate` names the certificate,
+  key and authority, from `files`; the probes then run inside the container and present it. Before, that service never became ready.
 - A Kubernetes connection publishes a service that serves HTTPS itself. `health.scheme: "https"` makes the probes use HTTPS, and `files` gives
   the service its certificate and key as files under `/run/pso/`, from secrets stored with `pso environment:secret`. Before, that service never
   became ready and had to be published with the generated manifests. Declarations without them do not change, and no new permission is needed.
