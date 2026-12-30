@@ -96,6 +96,8 @@ pub(crate) struct Subscription {
     pub(crate) batch_size: u32,
     /// The delayed-redelivery delays; empty for inline retries.
     pub(crate) retry_tiers: Vec<u64>,
+    /// Where a transport reports what happens to the subscription itself.
+    pub(crate) logger: Arc<pso_core::log::Logger>,
 }
 
 /// A running subscription: its tasks, and the permits of the deliveries being handled.

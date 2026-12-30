@@ -26,6 +26,8 @@ import java.util.UUID;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Redis Streams (never Pub/Sub): XADD with approximate MAXLEN retention, consumer groups, XREADGROUP, XACK only after processing and
@@ -36,6 +38,7 @@ public final class RedisStreamsAdapter implements DispatchAdapter, com.pso.dispa
     public record Config(String url, long maxLength, Duration minIdle, Duration block, boolean createStreams) {
     }
 
+    private static final Logger LOG = LoggerFactory.getLogger(RedisStreamsAdapter.class);
     private static final RedisCodec<String, byte[]> CODEC = RedisCodec.of(StringCodec.UTF8, ByteArrayCodec.INSTANCE);
 
     private final Config cfg;
@@ -124,6 +127,30 @@ public final class RedisStreamsAdapter implements DispatchAdapter, com.pso.dispa
         }
     }
 
+    /**
+     * Redis lost the group (it restarted without its data, failed over to an empty replica, or the stream was deleted): every read fails from
+     * then on. The groups are created again from the start of the stream, so what was published meanwhile is still delivered.
+     *
+     * @return null when every group exists again, otherwise the reason
+     */
+    private String recreateGroups(Subscription s, List<String> streams) {
+        boolean created = false;
+        for (String stream : streams) {
+            try {
+                conn.sync().xgroupCreate(XReadArgs.StreamOffset.from(stream, "0"), s.group(), XGroupCreateArgs.Builder.mkstream(cfg.createStreams() || !stream.equals(s.channel())));
+                created = true;
+            } catch (RedisBusyException ignored) {
+                // another consumer of the group was faster
+            } catch (RuntimeException e) {
+                return String.valueOf(e.getMessage()).contains("requires the key to exist") ? "the stream does not exist and pso.dispatch.redis.stream-creation is REQUIRE" : e.getClass().getSimpleName();
+            }
+        }
+        if (created) {
+            LOG.warn("the consumer group {} of {} did not exist in Redis any more and was created again: Redis lost its data or the stream was deleted, and events that were not consumed before that are lost", s.group(), s.channel());
+        }
+        return null;
+    }
+
     @Override
     public SubscriptionHandle subscribe(Subscription s) {
         if (conn == null) {
@@ -154,6 +181,7 @@ public final class RedisStreamsAdapter implements DispatchAdapter, com.pso.dispa
         synchronized (readers) {
             readers.add(reader);
         }
+        List<String> streams = delayed ? List.of(s.channel(), retryStream) : List.of(s.channel());
         Semaphore permits = new Semaphore(s.concurrency());
         AtomicInteger inFlight = new AtomicInteger();
         boolean[] running = {true};
@@ -173,6 +201,7 @@ public final class RedisStreamsAdapter implements DispatchAdapter, com.pso.dispa
         });
         Thread loop = Thread.ofVirtual().name("pso-redis-" + s.channel()).start(() -> {
             long lastClaim = 0;
+            boolean reported = false;
             while (running[0]) {
                 try {
                     int free = permits.availablePermits();
@@ -184,7 +213,7 @@ public final class RedisStreamsAdapter implements DispatchAdapter, com.pso.dispa
                     List<StreamMessage<String, byte[]>> batch = new ArrayList<>();
                     if (System.currentTimeMillis() - lastClaim > Math.max(500, cfg.minIdle().toMillis() / 2)) {
                         lastClaim = System.currentTimeMillis();
-                        for (String stream : delayed ? List.of(s.channel(), retryStream) : List.of(s.channel())) {
+                        for (String stream : streams) {
                             var claimed = reader.sync().xautoclaim(stream, XAutoClaimArgs.Builder.xautoclaim(Consumer.from(s.group(), consumer), cfg.minIdle(), "0-0").count(count));
                             if (claimed != null && claimed.getMessages() != null) {
                                 for (StreamMessage<String, byte[]> cm : claimed.getMessages()) {
@@ -223,6 +252,17 @@ public final class RedisStreamsAdapter implements DispatchAdapter, com.pso.dispa
                 } catch (RuntimeException e) {
                     if (!running[0]) {
                         return;
+                    }
+                    if (e instanceof RedisCommandExecutionException && String.valueOf(e.getMessage()).startsWith("NOGROUP")) {
+                        String reason = recreateGroups(s, streams);
+                        if (reason == null) {
+                            reported = false;
+                            continue;
+                        }
+                        if (!reported && running[0]) {
+                            reported = true;
+                            LOG.error("the consumer group {} of {} does not exist in Redis any more and cannot be created again yet; nothing is consumed until it is ({})", s.group(), s.channel(), reason);
+                        }
                     }
                     try {
                         Thread.sleep(500); // transient connection problems: Lettuce reconnects; pending messages remain pending

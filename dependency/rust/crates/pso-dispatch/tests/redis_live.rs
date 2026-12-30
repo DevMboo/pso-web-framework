@@ -150,6 +150,40 @@ async fn signed_events_travel_once_through_redis_streams() {
     producer.stop().await;
 }
 
+/// A Redis that comes back without its data has no groups any more (NOGROUP at every read): deleting the streams does the same to one consumer.
+#[tokio::test]
+async fn a_consumer_goes_on_after_redis_lost_its_group() {
+    let Some(url) = url() else { return };
+    let ch = channel("orders");
+    let settings = DispatchSettings {
+        retry: RetryPolicy::new("delayed", true, 3, 10, 30_000, 2.0, &["200ms".to_owned()]).unwrap(),
+        ..DispatchSettings::default()
+    };
+    let d = runtime(&url, "orders", &ch, settings, None);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&seen);
+    let handler = move |p: Value, c: pso_dispatch::ConsumeContext| {
+        let id = p.get("orderId").and_then(Value::as_str).unwrap_or_default().to_owned();
+        sink.lock().unwrap().push((id, c.attempt));
+        // every event fails once and comes back through the retry stream
+        std::future::ready(if c.attempt == 1 { Err(HandlerError::new("FirstAttempt")) } else { Ok(()) })
+    };
+    d.handle("orders.placed", HandlerOptions { group: Some("g".to_owned()), ..HandlerOptions::default() }, handler).unwrap();
+    d.start(true).await.unwrap();
+    let client = raw(&url);
+    let retry_stream = pso_dispatch::retry::redis_retry_stream(&ch, "g");
+    for n in 1..=3 {
+        if n > 1 {
+            client.command(&[b"DEL", ch.as_bytes(), retry_stream.as_bytes()]).await.unwrap();
+        }
+        let id = format!("o-{n}");
+        d.publish("orders.placed", pso_json::object! { "orderId" => id.as_str() }, PublishOptions::default()).await.unwrap();
+        until("handled at the second attempt", || seen.lock().unwrap().contains(&(id.clone(), 2))).await;
+    }
+    assert_eq!(seen.lock().unwrap().len(), 6);
+    d.stop().await;
+}
+
 #[tokio::test]
 async fn a_failing_handler_ends_in_the_dead_letter_stream() {
     let Some(url) = url() else { return };

@@ -20,7 +20,7 @@ export default defineDeployment({
     name: "web", runtime: "node",
     build: [["npm", "ci"], ["npm", "run", "build"]],               // argv arrays: no shell strings
     start: ["node", "dist/main.js"],
-    health: { readyPath: "/health/ready", timeoutSeconds: 60 },
+    health: { path: "/health/live", readyPath: "/health/ready", timeoutSeconds: 60 },
     shutdownGraceSeconds: 30,                                       // the application's real shutdown time
     route: { path: "/" },
     secrets: { DB_PASSWORD: "shop-db-password" },                   // env var -> NAME of a server secret

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use pso_core::log::Logger;
 use pso_core::{Timestamp, Uuid};
 use pso_json::Value;
 use pso_redis::{Client, Connection, Options, RedisError, RedisUrl, Reply};
@@ -18,6 +19,7 @@ use super::{Delivery, Headers, Health, OnMessage, Outgoing, PublishResult, Subsc
 use crate::DispatchError;
 use crate::retry::{redis_delayed_key, redis_retry_stream};
 
+const LOG: &str = "pso.dispatch";
 const ACK: &str = "XADD acknowledged by Redis: in memory, durable only if the server persists (AOF) or replicates";
 
 /// Delayed redelivery, scheduling: `ZADD` into the group's delay set and `XACK` of the delivery, in one atomic step.
@@ -56,6 +58,23 @@ fn kind(e: &RedisError) -> &'static str {
 
 fn now_ms() -> u64 {
     u64::try_from(Timestamp::now().unix_millis()).unwrap_or(0)
+}
+
+/// Creates a consumer group from the start of its stream; `false` when it existed already.
+async fn create_group(client: &Client, stream: &str, group: &str, mkstream: bool) -> Result<bool, DispatchError> {
+    let mut args: Vec<&[u8]> = vec![b"XGROUP", b"CREATE", stream.as_bytes(), group.as_bytes(), b"0"];
+    if mkstream {
+        args.push(b"MKSTREAM");
+    }
+    match client.command(&args).await {
+        Ok(_) => Ok(true),
+        Err(e) if e.is_server("BUSYGROUP") => Ok(false),
+        Err(RedisError::Server(m)) if m.contains("requires the key to exist") => Err(DispatchError::new(
+            "PSO_DISPATCH_TOPOLOGY_MISSING",
+            format!("stream \"{stream}\" does not exist and stream creation is \"require\""),
+        )),
+        Err(e) => Err(DispatchError::new("PSO_DISPATCH_SUBSCRIBE", format!("cannot create the consumer group ({})", kind(&e)))),
+    }
 }
 
 /// The Redis Streams transport.
@@ -158,30 +177,14 @@ impl RedisTransport {
         })
     }
 
-    async fn create_group(&self, stream: &str, group: &str, mkstream: bool) -> Result<(), DispatchError> {
-        let mut args: Vec<&[u8]> = vec![b"XGROUP", b"CREATE", stream.as_bytes(), group.as_bytes(), b"0"];
-        if mkstream {
-            args.push(b"MKSTREAM");
-        }
-        match self.client.command(&args).await {
-            Ok(_) => Ok(()),
-            Err(e) if e.is_server("BUSYGROUP") => Ok(()),
-            Err(RedisError::Server(m)) if m.contains("requires the key to exist") => Err(DispatchError::new(
-                "PSO_DISPATCH_TOPOLOGY_MISSING",
-                format!("stream \"{stream}\" does not exist and stream creation is \"require\""),
-            )),
-            Err(e) => Err(DispatchError::new("PSO_DISPATCH_SUBSCRIBE", format!("cannot create the consumer group ({})", kind(&e)))),
-        }
-    }
-
     pub(crate) async fn subscribe(&self, subscription: Subscription, on: OnMessage) -> Result<SubscriptionHandle, DispatchError> {
-        self.create_group(&subscription.channel, &subscription.group, self.create_streams).await?;
+        create_group(&self.client, &subscription.channel, &subscription.group, self.create_streams).await?;
         let delayed = !subscription.retry_tiers.is_empty();
         let mut streams = vec![subscription.channel.clone()];
         if delayed {
             // the group also reads its retry stream, always created: it belongs to the group
             let retry_stream = redis_retry_stream(&subscription.channel, &subscription.group);
-            self.create_group(&retry_stream, &subscription.group, true).await?;
+            create_group(&self.client, &retry_stream, &subscription.group, true).await?;
             streams.push(retry_stream);
         }
         let concurrency = subscription.concurrency.max(1);
@@ -200,6 +203,8 @@ impl RedisTransport {
             permits: Arc::clone(&permits),
             running: Arc::clone(&running),
             wake: Arc::clone(&wake),
+            create_streams: self.create_streams,
+            logger: Arc::clone(&subscription.logger),
             on,
         };
         let mut tasks = vec![tokio::spawn(reader.run())];
@@ -317,6 +322,8 @@ struct Reader {
     permits: Arc<Semaphore>,
     running: Arc<AtomicBool>,
     wake: Arc<Notify>,
+    create_streams: bool,
+    logger: Arc<Logger>,
     on: OnMessage,
 }
 
@@ -336,6 +343,7 @@ impl Reader {
     async fn run(self) {
         let mut connection: Option<Connection> = None;
         let mut last_claim: Option<Instant> = None;
+        let mut reported = false;
         while self.running.load(Ordering::SeqCst) {
             let free = self.permits.available_permits();
             if free == 0 {
@@ -375,11 +383,49 @@ impl Reader {
                 continue;
             }
             let read = self.read(&mut conn, count).await;
-            if read.is_err() && self.running.load(Ordering::SeqCst) {
+            if let Err(e) = read
+                && self.running.load(Ordering::SeqCst)
+                && !(e.is_server("NOGROUP") && self.recreate(&mut reported).await)
+            {
                 self.pause().await;
             }
             connection = Some(conn);
         }
+    }
+
+    /// Redis lost the group (it restarted without its data, failed over to an empty replica, or the stream was deleted): every read fails
+    /// from then on. The groups are created again from the start of the stream, so what was published meanwhile is still delivered.
+    async fn recreate(&self, reported: &mut bool) -> bool {
+        let mut created = false;
+        for stream in &self.streams {
+            match create_group(&self.client, stream, &self.group, self.create_streams || *stream != self.channel).await {
+                Ok(new) => created |= new,
+                Err(e) => {
+                    if !*reported {
+                        *reported = true;
+                        self.logger.error(
+                            LOG,
+                            "the consumer group does not exist in Redis any more and cannot be created again yet; nothing is consumed until it is",
+                            &[
+                                ("channel", Value::from(self.channel.as_str())),
+                                ("group", Value::from(self.group.as_str())),
+                                ("error", Value::from(e.code)),
+                            ],
+                        );
+                    }
+                    return false;
+                }
+            }
+        }
+        *reported = false;
+        if created {
+            self.logger.warn(
+                LOG,
+                "the consumer group did not exist in Redis any more and was created again: Redis lost its data or the stream was deleted, and events that were not consumed before that are lost",
+                &[("channel", Value::from(self.channel.as_str())), ("group", Value::from(self.group.as_str()))],
+            );
+        }
+        true
     }
 
     async fn pause(&self) {

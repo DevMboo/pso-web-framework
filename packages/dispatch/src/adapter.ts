@@ -46,6 +46,8 @@ export interface Subscription {
   batchSize: number;
   /** delayed redelivery: the delays (ms) this subscription schedules; its retry topology is declared at subscribe. Absent = inline retries */
   retryTiers?: number[];
+  /** what an operator must know about the subscription itself (a consumer group that was lost and created again) */
+  log?: (level: "info" | "warn" | "error", msg: string, fields?: Record<string, unknown>) => void;
   onMessage(delivery: Delivery): Promise<void>;
 }
 

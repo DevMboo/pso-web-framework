@@ -163,6 +163,7 @@ export class DispatchRuntime extends Dispatch {
       const policy = policies.get(k)!;
       const tiers = policy.mode === "delayed" ? retryTiers(policy) : [];
       this.handles.push(await this.adapter.subscribe({
+        log: this.log,
         channel, group, concurrency: Math.max(...hs.map((h) => h.concurrency)), batchSize: this.settings.consumer.batchSize,
         ...(tiers.length ? { retryTiers: tiers } : {}),
         onMessage: (d) => this.process(d, group, hs, policy),

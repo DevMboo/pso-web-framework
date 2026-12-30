@@ -114,7 +114,7 @@ export default defineDeployment({
   source: { provider: "artifact", path: "deploy/production.images.json" },
   services: [
     { name: "orchestrator", runtime: "node", port: 8080, instances: 2, route: { path: "/" }, dependsOn: ["catalog"],
-      secrets: { DB_PASSWORD: "shop-db-password" }, health: { readyPath: "/health/ready", timeoutSeconds: 300 }, shutdownGraceSeconds: 30 },
+      secrets: { DB_PASSWORD: "shop-db-password" }, health: { path: "/health/live", readyPath: "/health/ready", timeoutSeconds: 300 }, shutdownGraceSeconds: 30 },
     { name: "catalog", runtime: "java", port: 8081, instances: 2, health: { readyPath: "/actuator/health", timeoutSeconds: 300 }, shutdownGraceSeconds: 30 },
   ],
   strategy: { type: "rolling", autoRollback: true, retention: { keep: 5 } },
@@ -140,7 +140,7 @@ What PSO renders for each service is the same hardened posture as [`pso deploy:i
 | `strategy: rolling` | RollingUpdate with `maxUnavailable: 0`, `maxSurge: 1`: the old pods serve until the new ones are ready (one instance is enough) |
 | `strategy: recreate` (`downtimeAcknowledged: true`) | Recreate: the old pods stop first |
 | `instances` | `replicas` |
-| `health.readyPath` / `health.path` | readiness / liveness probe paths |
+| `health.readyPath` / `health.path` | readiness / liveness probe paths. Without `path`, both use `readyPath`: give an orchestrator `path: "/health/live"`, or an outage of Redis restarts it |
 | `health.scheme: "https"` | both probes use HTTPS, for a service that serves HTTPS itself |
 | `health.clientCertificate` | both probes run inside the container and present a certificate, for a service that requires one ([mutual TLS](#mutual-tls-with-a-service)) |
 | `health.timeoutSeconds` | the rollout deadline (`progressDeadlineSeconds`), 30 to 3600 seconds, default 300 |
@@ -177,7 +177,7 @@ services: [
     files: { "/run/pso/tls/tls.crt": "catalog-tls-crt", "/run/pso/tls/tls.key": "catalog-tls-key" },
     env: { SERVER_SSL_CERTIFICATE: "file:/run/pso/tls/tls.crt", SERVER_SSL_CERTIFICATE_PRIVATE_KEY: "file:/run/pso/tls/tls.key" } },
   { name: "gateway", runtime: "node", port: 3000, instances: 2, route: { path: "/" }, dependsOn: ["catalog"],
-    health: { readyPath: "/health/ready", timeoutSeconds: 120 },
+    health: { path: "/health/live", readyPath: "/health/ready", timeoutSeconds: 120 },
     files: { "/run/pso/tls/ca.crt": "shop-ca" },
     env: { PSO_UPSTREAM_CATALOG: "catalog:8081", PSO_UPSTREAM_CATALOG_PREFIX: "/catalog", PSO_UPSTREAM_CATALOG_TLS: "true",
       PSO_UPSTREAM_CATALOG_TLS_CA_FILE: "/run/pso/tls/ca.crt" } },
@@ -190,6 +190,21 @@ Those variables are the ones of Spring Boot. A .NET, Laravel, Python or Rust ser
 - The plan stops when a secret that a file names does not exist. Nothing is applied.
 - The kubelet does not verify the certificate of a probe. The orchestrator does verify it, with the authority you give it.
 - To renew a certificate, store it again under the same names and restart the pods: `kubectl rollout restart deployment/catalog`. A rollback uses the stored certificate, not the one of that time.
+
+### Files, events and channels
+
+[Channels](/orchestrator/connections/channels), [Dispatch](/dispatch/overview) and [files](/orchestrator/requests/file-uploads) work across the replicas with these settings:
+
+| For | Settings |
+|---|---|
+| channels in every replica | `PSO_CHANNELS_BUS=redis`, `PSO_CHANNELS_REDIS_URL` and `PSO_CHANNELS_BUS_SECRET` as `secrets`, and `PSO_CHANNELS_ALLOWED_ORIGINS` with the address of the page. Connections do not have to return to the same replica |
+| events | `PSO_DISPATCH_ENABLED=true`, `PSO_DISPATCH_TRUST_MODE=required`, the address of the broker, and the [signing keys](/dispatch/operate/security-and-observability#publisher-authentication) as `secrets` |
+| files of a service | `s3` or `azure` in [PSO Storage](/backends/spring/storage). A declaration cannot ask for a persistent volume, and a file on the disk of a pod disappears with it |
+| Redis or a file store with a private authority | the orchestrator reads `NODE_EXTRA_CA_CERTS`; the image of a Spring service must have the certificate in the trust store of the JVM (`keytool -importcert -cacerts` in its Dockerfile) |
+
+With the [generated manifests](/operations/servers/cloud-descriptors) a Spring service can also keep its files on a `PersistentVolumeClaim` that you add in the overlay, with `fsGroup: 10001`, `PSO_STORAGE_PROVIDER=local` and `PSO_STORAGE_LOCAL_ROOT` in a folder of the volume. Replicas on several nodes need a volume that several nodes can write (`ReadWriteMany`).
+
+While Redis is away, publishing an event answers [`503`](/dispatch/operate/reliability#when-the-broker-does-not-answer) and the orchestrator leaves the Service after about 60 seconds with the generated manifests, for every route. To keep the other routes available, set `PSO_READINESS_OPTIONAL=dispatch,channels`.
 
 ### Mutual TLS with a service
 
@@ -213,7 +228,7 @@ services: [
     env: { SERVER_SSL_CERTIFICATE: "file:/run/pso/tls/tls.crt", SERVER_SSL_CERTIFICATE_PRIVATE_KEY: "file:/run/pso/tls/tls.key",
       SERVER_SSL_CLIENT_AUTH: "need", SERVER_SSL_TRUST_CERTIFICATE: "file:/run/pso/tls/ca.crt" } },
   { name: "gateway", runtime: "node", port: 3000, instances: 2, route: { path: "/" }, dependsOn: ["catalog"],
-    health: { readyPath: "/health/ready", timeoutSeconds: 120 },
+    health: { path: "/health/live", readyPath: "/health/ready", timeoutSeconds: 120 },
     files: { "/run/pso/tls/ca.crt": "shop-ca", "/run/pso/client/tls.crt": "gateway-client-crt", "/run/pso/client/tls.key": "gateway-client-key" },
     env: { PSO_UPSTREAM_CATALOG: "catalog:8081", PSO_UPSTREAM_CATALOG_PREFIX: "/catalog", PSO_UPSTREAM_CATALOG_TLS: "true",
       PSO_UPSTREAM_CATALOG_TLS_CA_FILE: "/run/pso/tls/ca.crt", PSO_UPSTREAM_CATALOG_TLS_CERT_FILE: "/run/pso/client/tls.crt",

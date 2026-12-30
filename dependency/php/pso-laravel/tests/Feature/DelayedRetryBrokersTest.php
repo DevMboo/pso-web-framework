@@ -215,4 +215,39 @@ final class DelayedRetryBrokersTest extends TestCase
             $this->assertSame(0, (int) $r->executeRaw(['EXISTS', "{$channel}:retry:{$group}", "{$channel}:retry:{$group}:delayed"]));
         }
     }
+
+    /** A Redis that comes back without its data has no groups any more (NOGROUP at every read): deleting the streams does the same to one consumer. */
+    public function testRedisLostTheConsumerGroup(): void
+    {
+        $this->need('PSO_TEST_REDIS_URL');
+        [$channel, $group] = self::names();
+        $seen = [];
+        $next = 1;
+        [$d] = $this->runtime('redis', $channel, $group, function (mixed $p, $ctx) use (&$seen): void {
+            $seen[] = "{$p->orderId}:{$ctx->attempt}";
+            if (str_starts_with($p->orderId, 'retry') && $ctx->attempt === 1) {
+                throw new \RuntimeException('no');
+            }
+        }, ['PSO_DISPATCH_RETRY_MODE' => 'delayed', 'PSO_DISPATCH_RETRY_DELAYS' => '200ms']);
+        $admin = RedisStreamsAdapter::connect((string) getenv('PSO_TEST_REDIS_URL'));
+        $publish = function () use ($d, &$next): void {
+            $d->publish('orders.placed', ['orderId' => "ok-{$next}"]);
+            $d->publish('orders.placed', ['orderId' => "retry-{$next}"]);
+        };
+        $this->work($d, $publish, function () use (&$seen, &$next, $publish, $admin, $channel, $group): bool {
+            if (!in_array("ok-{$next}:1", $seen, true) || !in_array("retry-{$next}:2", $seen, true)) {
+                return false;
+            }
+            if ($next === 3) {
+                return true;
+            }
+            $next++;
+            $admin->del([$channel, \Pso\Dispatch\RetryPolicy::redisRetryStream($channel, $group)]);
+            $publish();
+            return false;
+        }, 30);
+        $admin->disconnect();
+        self::assertCount(9, $seen, implode(' ', $seen));
+        self::assertContains('retry-3:2', $seen);
+    }
 }

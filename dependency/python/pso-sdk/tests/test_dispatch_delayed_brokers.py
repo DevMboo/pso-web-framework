@@ -149,3 +149,31 @@ def test_inline_mode_is_unchanged(provider: str) -> None:
         finally:
             await d.stop()
     asyncio.run(main())
+
+
+@pytest.mark.skipif("redis" not in PROVIDERS, reason="PSO_TEST_REDIS_URL is not set")
+def test_redis_lost_the_consumer_group(caplog: pytest.LogCaptureFixture) -> None:
+    """A Redis that comes back without its data has no groups any more (NOGROUP at every read): deleting the streams does the same to one consumer."""
+    async def main() -> None:
+        from pso.dispatch.retry import redis_retry_stream
+        channel, group = _names()
+        seen: list[tuple[str, int]] = []
+
+        def h(p: Any, c: Any) -> None:
+            seen.append((p["orderId"], c.attempt))
+            if p["orderId"].startswith("retry") and c.attempt == 1:
+                raise RuntimeError("no")
+        d, _ = _dispatch("redis", channel, group, h, retry_mode="delayed", retry_delays=("200ms",))
+        await d.start()
+        try:
+            for n in (1, 2, 3):
+                if n > 1:
+                    await d.adapter._r.delete(channel, redis_retry_stream(channel, group))
+                await d.publish("orders.placed", {"orderId": f"ok-{n}"})
+                await d.publish("orders.placed", {"orderId": f"retry-{n}"})
+                await _until(lambda: (f"ok-{n}", 1) in seen and (f"retry-{n}", 2) in seen, 15)
+            assert len(seen) == 9, seen
+        finally:
+            await d.stop()
+    asyncio.run(main())
+    assert any(r.levelname == "WARNING" and "created again" in r.getMessage() for r in caplog.records)

@@ -43,6 +43,10 @@ test("deploy:init + deploy:validate: four targets, hardened defaults, and every 
   assert.match(readFileSync(join(base, "deploy", "kubernetes", "namespace.yaml"), "utf8"), /pod-security\.kubernetes\.io\/enforce: restricted/);
   const gw = readFileSync(join(base, "deploy", "kubernetes", "gateway.yaml"), "utf8");
   assert.match(gw, /PSO_UPSTREAM_ORDERS/); assert.match(gw, /\/health\/ready/);
+  // a restart is decided by the process alone: an outage of Redis takes the orchestrator out of the traffic and restarts nothing
+  assert.match(gw, /readinessProbe:\n +httpGet: \{ path: \/health\/ready,[\s\S]*livenessProbe:\n +httpGet: \{ path: \/health\/live,/); assert.match(k8s, /livenessProbe:\n +httpGet: \{ path: \/actuator\/health,/);
+  assert.match(readFileSync(join(base, "deploy", "container-apps", "gateway.yaml"), "utf8"), /type: Readiness, httpGet: \{ path: \/health\/ready,[\s\S]*type: Liveness, httpGet: \{ path: \/health\/live,/);
+  assert.match(readFileSync(join(base, "deploy", "cloud-run", "gateway.service.yaml"), "utf8"), /startupProbe:\n +httpGet: \{ path: \/health\/ready \}[\s\S]*livenessProbe:\n +httpGet: \{ path: \/health\/live \}/);
   // the workspace file is not in the image: without the prefix every call to the service is a 404
   for (const f of ["kubernetes/gateway.yaml", "ecs/gateway.taskdef.json", "container-apps/gateway.yaml", "cloud-run/gateway.service.yaml"]) assert.match(readFileSync(join(base, "deploy", ...f.split("/")), "utf8"), /name"?: "?PSO_UPSTREAM_ORDERS_PREFIX"?,\s*"?value"?: "\/orders"/, f);
   for (const text of [k8s, gw]) { assert.match(text, /^      terminationGracePeriodSeconds: 35$/m); assert.match(text, /^          lifecycle:.*\n            preStop: \{ exec: \{ command: \[sleep, "5"\] \} \}$/m); }

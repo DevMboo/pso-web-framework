@@ -89,7 +89,7 @@ export class RedisStreamsAdapter implements DispatchAdapter {
     const streams = delayed ? [s.channel, retryStream] : [s.channel];
     const reader = await client(this.cfg.url); // a dedicated connection: XREADGROUP BLOCK would stall everything else
     this.extra.push(reader);
-    let running = true, inFlight = 0, lastClaim = 0;
+    let running = true, inFlight = 0, lastClaim = 0, reported = false;
     // stopping must never wait for Redis: while the reader is reconnecting, a blocked read stays queued inside the client and would
     // never settle (not even after disconnect()), so the loop races every read against this signal and leaves at once
     let halt: () => void = () => undefined;
@@ -114,6 +114,24 @@ export class RedisStreamsAdapter implements DispatchAdapter {
     // the mover: due retries go to the retry stream (several consumers may run it: each entry is moved once, inside one script)
     const mover = delayed ? setInterval(() => { this.redis?.eval(MOVE_DUE, 2, delayedKey, retryStream, String(Date.now()), "100", String(this.cfg.maxLength)).catch(() => undefined); }, 250) : undefined;
     mover?.unref();
+    // Redis lost the group (it restarted without its data, failed over to an empty replica, or the stream was deleted). Every read fails
+    // from then on, so the groups are created again, from the start of the stream: what was published meanwhile is still delivered.
+    const recreate = async (): Promise<boolean> => {
+      try {
+        let created = false;
+        for (const stream of streams) {
+          try { await read(reader.xgroup("CREATE", stream, s.group, "0", ...(stream !== s.channel || this.cfg.streamCreation === "auto" ? ["MKSTREAM"] : [])) as Promise<unknown>); created = true; }
+          catch (e) { if (!String((e as Error).message).includes("BUSYGROUP")) throw e; } // another consumer of the group was faster
+          if (!running) return false;
+        }
+        reported = false;
+        if (created) s.log?.("warn", "the consumer group did not exist in Redis any more and was created again: Redis lost its data or the stream was deleted, and events that were not consumed before that are lost", { channel: s.channel, group: s.group });
+        return true;
+      } catch (e) {
+        if (running && !reported) { reported = true; s.log?.("error", "the consumer group does not exist in Redis any more and cannot be created again yet; nothing is consumed until it is", { channel: s.channel, group: s.group, error: String((e as Error).message).includes("requires the key to exist") ? 'the stream does not exist and dispatch.redis.streamCreation is "require"' : (e as Error).name }); }
+        return false;
+      }
+    };
     const loop = (async () => {
       while (running) {
         try {
@@ -135,8 +153,9 @@ export class RedisStreamsAdapter implements DispatchAdapter {
           for (const [stream, entries] of (res ?? []) as Array<[string, Array<[string, string[]]>]>) for (const [id, f] of entries) run(id, f, String(stream));
         } catch (e) {
           if (!running) break;
+          if (String((e as Error).message).startsWith("NOGROUP") && await recreate()) continue;
+          if (!running) break;
           await sleep(500); // transient connection problems: ioredis reconnects; pending messages remain pending
-          void e;
         }
       }
     })();

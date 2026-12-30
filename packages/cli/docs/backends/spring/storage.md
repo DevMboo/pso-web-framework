@@ -13,7 +13,7 @@ related: [orchestrator/requests/file-uploads, backends/spring/configuration, bac
 | Provider | `pso.storage.provider` | For | Verified |
 |---|---|---|---|
 | Local filesystem | `local` | development, tests, self-hosted | real filesystem tests (symbolic-link tests need a platform that can create links: skipped on Windows without developer mode) |
-| Amazon S3 | `s3` | cloud | adapter tests against a **mocked** S3 client; not run against Amazon S3 or an emulator |
+| Amazon S3 | `s3` | cloud | adapter tests against a mocked S3 client, and uploads and downloads against an S3 compatible server (RustFS) on Kubernetes; not run against Amazon S3 |
 | Azure Blob Storage | `azure` | cloud | adapter tests against **mocked** Azure clients; not run against Azure or Azurite |
 
 The framework owns the infrastructure (streaming, validation, keys, providers, safe downloads, audit). **Your service owns business authorization.** Storage is optional: with no `pso.storage.provider`, nothing is configured and no provider SDK is loaded.

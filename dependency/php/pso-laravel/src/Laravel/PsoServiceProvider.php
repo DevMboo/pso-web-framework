@@ -65,7 +65,7 @@ final class PsoServiceProvider extends ServiceProvider
         $this->app->singleton(Adapter::class, function ($app): Adapter {
             $d = $app->make(PsoSettings::class)->dispatch;
             return match ($d['provider']) {
-                'redis' => new RedisStreamsAdapter($d['redisUrl']),
+                'redis' => new RedisStreamsAdapter($d['redisUrl'], log: $app->make('log')),
                 'rabbitmq' => new RabbitMqAdapter($d['rabbitmqUrl'], $d['exchangePrefix']),
                 'kafka' => new KafkaAdapter($d['kafkaBrokers'], $app->make(PsoSettings::class)->service),
                 default => new MemoryAdapter(),

@@ -10,7 +10,8 @@ public sealed record Delivery(string Channel, byte[] Body, IReadOnlyDictionary<s
     Func<int, IReadOnlyDictionary<string, string>, Task>? RetryLater = null);
 
 /// <param name="RetryTiers">the delays (ms) of delayed redelivery, one broker queue / topic each; empty = inline retries (nothing is declared)</param>
-public sealed record Subscription(string Channel, string Group, int Concurrency, int BatchSize, Func<Delivery, Task> OnMessage, IReadOnlyList<int>? RetryTiers = null);
+/// <param name="OnWarning">what an operator must know about the subscription itself (a consumer group that was lost and created again)</param>
+public sealed record Subscription(string Channel, string Group, int Concurrency, int BatchSize, Func<Delivery, Task> OnMessage, IReadOnlyList<int>? RetryTiers = null, Action<string>? OnWarning = null);
 
 public sealed record PublishResult(string Id, string Channel, string Provider, string Acknowledgement, string? Position = null);
 

@@ -115,7 +115,7 @@ public sealed class DispatchRuntime(PsoSettings settings, IDispatchAdapter adapt
             {
                 var hs = g.ToList();
                 _subs.Add(await adapter.SubscribeAsync(new Subscription(g.Key.Channel, g.Key.Group, hs.Max(h => h.Concurrency), _s.BatchSize, d => ProcessAsync(d, g.Key.Group, hs),
-                    policy.Delayed ? policy.Tiers : null), ct));
+                    policy.Delayed ? policy.Tiers : null, m => log.LogWarning("{Message} (channel {Channel}, group {Group})", m, g.Key.Channel, g.Key.Group)), ct));
             }
         }
         _state = 1;

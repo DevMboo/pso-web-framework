@@ -508,8 +508,14 @@ impl Dispatch {
                     let registrations = Arc::clone(&registrations);
                     Box::pin(async move { runtime.process(delivery, &group, &registrations).await })
                 });
-                let subscription =
-                    Subscription { channel, group, concurrency, batch_size: self.inner.settings.batch_size, retry_tiers: tiers.clone() };
+                let subscription = Subscription {
+                    channel,
+                    group,
+                    concurrency,
+                    batch_size: self.inner.settings.batch_size,
+                    retry_tiers: tiers.clone(),
+                    logger: Arc::clone(&self.inner.logger),
+                };
                 subscriptions.push(self.inner.transport.subscribe(subscription, on).await?);
             }
         }

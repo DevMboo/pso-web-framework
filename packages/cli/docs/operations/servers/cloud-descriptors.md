@@ -35,7 +35,7 @@ These files are for your own platform tooling: PSO does not apply them. To have 
 |---|---|---|---|---|
 | Non-root, numeric uid | `runAsNonRoot`, `runAsUser` | `user` | image user | image user |
 | Read-only root file system, no capabilities | yes | yes | image defaults | platform sandbox |
-| Probes on the service health path | readiness + liveness | `healthCheck` | Readiness + Liveness | startup + liveness |
+| Probes on the service health path (the liveness of an orchestrator is `/health/live`, which does not depend on Redis) | readiness + liveness | `healthCheck` | Readiness + Liveness | startup + liveness |
 | Resource limits | requests + limits | task cpu/memory | cpu/memory | cpu/memory |
 | Secrets | referenced from a ConfigMap/Secret you create | `valueFrom` Secrets Manager ARNs | Key Vault references | Secret Manager references |
 | Only the orchestrator is public | NetworkPolicy default deny + allow from the orchestrator | no load balancer for services | `external: false` for services | `ingress: internal` for services |
@@ -58,7 +58,7 @@ On Kubernetes, a pod that is being replaced keeps serving for 5 seconds before i
 
 With [several orchestrators](/orchestrator/architecture), each one gets its own Deployment, Service and public NetworkPolicy, every one may reach the services, and the additional ones receive their own Redis names. Route each public host to its orchestrator in your Ingress or Gateway.
 
-Files generated before 0.3.2 put the pod labels at the wrong indentation and the API server refused them: `deploy:validate` now reports `pod-labels`, and `deploy:init --force` writes them again. Files without a `PSO_UPSTREAM_<NAME>_PREFIX` or a `preStop` line come from an older PSO: write them again too, or every call to a service with a prefix is a 404. `--force` replaces the changes you made in those files.
+Files generated before 0.3.2 put the pod labels at the wrong indentation and the API server refused them: `deploy:validate` now reports `pod-labels`, and `deploy:init --force` writes them again. In the files of an orchestrator written before 2026-12-31, the liveness probe is `/health/ready`, and an outage of Redis restarts it: change that path to `/health/live`, or write the files again. Files without a `PSO_UPSTREAM_<NAME>_PREFIX` or a `preStop` line come from an older PSO: write them again too, or every call to a service with a prefix is a 404. `--force` replaces the changes you made in those files.
 
 ## What `deploy:validate` checks
 

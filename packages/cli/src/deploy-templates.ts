@@ -19,6 +19,8 @@ const image = (s: ServiceDecl, o: DeployOpts): string => `${o.registry}/${s.name
 /** Numeric uid of the non-root user the generated Dockerfile switches to (Kubernetes needs a numeric uid to verify runAsNonRoot). */
 export const uidOf = (s: ServiceDecl): number => (s.runtime === "node" ? 1000 : 10001);
 export const healthPath = (s: ServiceDecl): string => s.health ?? (s.runtime === "node" ? "/health/ready" : "/actuator/health");
+/** What decides a restart: whether the process of an orchestrator answers, never its dependencies (without Redis it leaves the traffic, and a restart would not help). */
+const livePath = (s: ServiceDecl): string => (isOrch(s) && healthPath(s) === "/health/ready" ? "/health/live" : healthPath(s));
 const upper = (n: string): string => n.toUpperCase().replace(/-/g, "_");
 /** The address of every service with its endpoint prefix: the workspace file is not in the image, and without the prefix every forwarded path is a 404. */
 const upstreams = (ws: WorkspaceConfig, s: ServiceDecl): Array<[string, string]> => (isOrch(s) ? ws.services.filter((x) => !isOrch(x)).flatMap((x): Array<[string, string]> => {
@@ -53,7 +55,7 @@ export function kubernetes(ws: WorkspaceConfig, o: DeployOpts): Record<string, s
       ...[...JWT, "PSO_JWT_ALGORITHMS"].map((k) => `            - { name: ${k}, valueFrom: { configMapKeyRef: { name: pso-jwt, key: ${k} } } }`),
       "          lifecycle:  # keeps serving while the cluster stops sending connections to a pod that is being replaced", `            preStop: { exec: { command: [sleep, "${STOP_PAUSE_SECONDS}"] } }`,
       "          readinessProbe:", `            httpGet: { path: ${healthPath(s)}, port: http }`, "            periodSeconds: 10", "            failureThreshold: 6",
-      "          livenessProbe:", `            httpGet: { path: ${healthPath(s)}, port: http }`, "            initialDelaySeconds: 30", "            periodSeconds: 20",
+      "          livenessProbe:", `            httpGet: { path: ${livePath(s)}, port: http }`, "            initialDelaySeconds: 30", "            periodSeconds: 20",
       "          resources:", "            requests: { cpu: 100m, memory: 256Mi }", "            limits: { cpu: \"1\", memory: 512Mi }",
       "          securityContext:", "            allowPrivilegeEscalation: false", "            readOnlyRootFilesystem: true", "            capabilities:", "              drop: [ALL]",
       "          volumeMounts:", "            - { name: tmp, mountPath: /tmp }",
@@ -106,7 +108,7 @@ export function containerApps(ws: WorkspaceConfig, o: DeployOpts): Record<string
       "        env:", `          - { name: PORT, value: "${s.port}" }`, '          - { name: HOST, value: "0.0.0.0" }',
       ...upstreams(ws, s).map(([k, v]) => `          - { name: ${k}, value: "${v}" }`),
       ...JWT.map((k) => `          - { name: ${k}, secretRef: ${k.toLowerCase().replace(/_/g, "-")} }`),
-      "        probes:", `          - { type: Readiness, httpGet: { path: ${healthPath(s)}, port: ${s.port} }, periodSeconds: 10, failureThreshold: 6 }`, `          - { type: Liveness, httpGet: { path: ${healthPath(s)}, port: ${s.port} }, initialDelaySeconds: 30, periodSeconds: 20 }`,
+      "        probes:", `          - { type: Readiness, httpGet: { path: ${healthPath(s)}, port: ${s.port} }, periodSeconds: 10, failureThreshold: 6 }`, `          - { type: Liveness, httpGet: { path: ${livePath(s)}, port: ${s.port} }, initialDelaySeconds: 30, periodSeconds: 20 }`,
       "    scale: { minReplicas: 1, maxReplicas: 5 }",
     );
   }
@@ -128,7 +130,7 @@ export function cloudRun(ws: WorkspaceConfig, o: DeployOpts): Record<string, str
       ...JWT.map((k) => `            - { name: ${k}, valueFrom: { secretKeyRef: { name: ${k.toLowerCase().replace(/_/g, "-")}, key: latest } } }`),
       "          resources:", "            limits: { cpu: \"1\", memory: 512Mi }",
       "          startupProbe:", `            httpGet: { path: ${healthPath(s)} }`, "            periodSeconds: 5", "            failureThreshold: 24",
-      "          livenessProbe:", `            httpGet: { path: ${healthPath(s)} }`, "            periodSeconds: 20",
+      "          livenessProbe:", `            httpGet: { path: ${livePath(s)} }`, "            periodSeconds: 20",
     );
   }
   return files;

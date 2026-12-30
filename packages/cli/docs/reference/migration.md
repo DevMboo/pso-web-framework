@@ -45,11 +45,12 @@ Existing workspaces and orchestrators do not change. The files of 0.3.2 were rep
 
 1. `pso create orchestrator <name>` now creates a [NestJS orchestrator](/orchestrator/nestjs/overview). For the orchestrator of PSO, add `--runtime pso`; `--runtime fastify` creates a [Fastify](/orchestrator/fastify/overview) one. Check scripts and CI jobs that create orchestrators. The kinds may live in the same workspace.
 2. Nothing converts a PSO orchestrator into a NestJS one. It is not needed: both are supported.
-3. Spring services: change nothing. The Java libraries are the same and stay at `0.3.2`.
-4. A project with framework packages in `vendor/pso`: run `pso docker:init --vendor` once, or `pso docker:up --vendor`. It replaces the copy when its content changed.
-5. Servers: `pso agent:upgrade <connection> --yes`, so that `pso release:logs --service` shows the output of an application under systemd.
-6. Files written by `pso deploy:init`: run it again with `--force`, which replaces the changes you made in them. The older files have no endpoint prefix of the services, so the calls to them answer `404` ([descriptors](/operations/servers/cloud-descriptors)).
-7. Microfrontends created before show an empty list with the reference CRUD, which answers a page. Create one in a scratch workspace and copy its `findAll`.
+3. Spring services: run `pso java:install` and build the services again. The Java libraries keep the number `0.3.2` and changed on 2026-12-30. A service with `vendor/maven` also needs `pso docker:up --vendor` or `pso docker:build --vendor`, which replaces the copy.
+4. ASP.NET Core, Laravel, FastAPI, Django and Rust services: the development kit keeps the number `0.3.0` and changed on 2026-12-30. The next command that prepares the service copies it to `.pso/vendor/`. Resolve the lock file again with the ecosystem's own tool. For .NET, first delete the `pso.*` directories of the NuGet cache (`~/.nuget/packages`).
+5. A project with framework packages in `vendor/pso`: run `pso docker:init --vendor` once, or `pso docker:up --vendor`. It replaces the copy when its content changed.
+6. Servers: `pso agent:upgrade <connection> --yes`, so that `pso release:logs --service` shows the output of an application under systemd.
+7. Files written by `pso deploy:init`: run it again with `--force`, which replaces the changes you made in them. The older files have no endpoint prefix of the services, so the calls to them answer `404`, and restart a healthy orchestrator while Redis is away ([descriptors](/operations/servers/cloud-descriptors)).
+8. Microfrontends created before show an empty list with the reference CRUD, which answers a page. Create one in a scratch workspace and copy its `findAll`.
 
 ## From 0.3.0-rc.1 to 0.3.2
 

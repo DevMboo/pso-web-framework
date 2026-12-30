@@ -165,6 +165,28 @@ class DelayedRetryTests {
         }
     }
 
+    /** A Redis that comes back without its data has no groups any more (NOGROUP at every read): deleting the streams does the same to one consumer. */
+    @Test
+    void redisLostTheConsumerGroup() throws Exception {
+        DispatchTests.requireBroker("redis");
+        String channel = "lost-" + UUID.randomUUID().toString().substring(0, 8);
+        List<Seen> seen = new CopyOnWriteArrayList<>();
+        DispatchRuntime rt = runtime("redis", channel, "g", seen, 2); // every event fails once and comes back through the retry stream
+        cleanup.add(() -> rt.stop());
+        rt.start();
+        io.lettuce.core.RedisClient client = io.lettuce.core.RedisClient.create(DispatchTests.env("PSO_TEST_REDIS_URL"));
+        cleanup.add(client::shutdown);
+        for (int n = 1; n <= 3; n++) {
+            if (n > 1) {
+                client.connect().sync().del(channel, com.pso.dispatch.DelayedRetry.redisRetryStream(channel, "g"));
+            }
+            rt.publish("dr.event", Map.of("n", n));
+            int event = n;
+            until(() -> seen.stream().anyMatch(s -> s.n() == event && s.attempt() == 2), 20_000);
+        }
+        assertThat(seen).hasSize(6);
+    }
+
     @Test
     void springRefusesAnInvalidRetryConfiguration() {
         String[] base = {"pso.dispatch.enabled=true", "pso.dispatch.provider=redis", "pso.dispatch.redis.url=redis://127.0.0.1:1"};

@@ -191,6 +191,31 @@ public sealed class DelayedRetryRuntimeTests
 
     private static async Task Stop(WebApplication app) { await app.StopAsync(); await app.DisposeAsync(); }
 
+    /// <summary>A Redis that comes back without its data has no groups any more (NOGROUP at every read): deleting the streams does the same to one consumer.</summary>
+    [Fact]
+    public async Task RedisLostTheConsumerGroup()
+    {
+        var url = BrokerUrl("redis");
+        if (url is null) return;
+        var channel = Channel("lost");
+        var u = new Uri(url);
+        await using var mux = await ConnectionMultiplexer.ConnectAsync($"{u.Host}:{u.Port}");
+        await using var adapter = new RedisStreamsAdapter(url);
+        await adapter.ConnectAsync(CancellationToken.None);
+        ConcurrentQueue<string> seen = new(), warnings = new();
+        await using var sub = await adapter.SubscribeAsync(new Subscription(channel, "g", 2, 10, async d => { seen.Enqueue(System.Text.Encoding.UTF8.GetString(d.Body)); await d.Ack(); }, [200], warnings.Enqueue), CancellationToken.None);
+        for (var n = 1; n <= 3; n++)
+        {
+            if (n > 1) await mux.GetDatabase().KeyDeleteAsync([channel, DispatchRetry.RedisRetryStream(channel, "g")]);
+            await adapter.PublishRawAsync(channel, System.Text.Encoding.UTF8.GetBytes($"e{n}"), null, null, null, null, CancellationToken.None);
+            await Until(() => seen.Contains($"e{n}"), 20);
+        }
+        await mux.GetDatabase().StreamAddAsync(DispatchRetry.RedisRetryStream(channel, "g"), "envelope", "retry");
+        await Until(() => seen.Contains("retry"), 20); // the retry stream is read again as well
+        Assert.Equal(4, seen.Count);
+        Assert.Contains(warnings, w => w.Contains("created again", StringComparison.Ordinal));
+    }
+
     private static Task Publish(DispatchRuntime rt, string id, int failUntil) =>
         rt.PublishAsync("orders.placed", JsonNode.Parse($$"""{"orderId":"{{id}}","failUntil":{{failUntil}}}""")!);
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import secrets
 import time
@@ -20,6 +21,8 @@ from redis.exceptions import ResponseError
 from ..errors import DispatchError
 from .adapter import ClaimResult, Delivery, Health, PublishResult, Subscription
 from .retry import redis_delayed_key, redis_retry_stream
+
+log = logging.getLogger("pso.dispatch")
 
 ACK = "XADD acknowledged by Redis: in memory, durable only if the server persists (AOF) or replicates"
 
@@ -181,6 +184,33 @@ class RedisStreamsAdapter:
                     await d.nack()
             asyncio.get_running_loop().create_task(go())
 
+        reported = False
+
+        async def recreate() -> bool:
+            # Redis lost the group (it restarted without its data, failed over to an empty replica, or the stream was deleted): every read
+            # fails from then on. Created again from the start of the stream, so what was published meanwhile is still delivered.
+            nonlocal reported
+            created = False
+            try:
+                for stream in streams:
+                    try:
+                        await h.reader.xgroup_create(stream, s.group, id="0", mkstream=stream != s.channel or self._creation == "auto")  # type: ignore[union-attr]
+                        created = True
+                    except ResponseError as ex:
+                        if "BUSYGROUP" not in str(ex):  # another consumer of the group was faster
+                            raise
+            except Exception as ex:  # noqa: BLE001
+                if not reported:
+                    reported = True
+                    log.error("the consumer group does not exist in Redis any more and cannot be created again yet; nothing is consumed until it is",
+                              extra={"channel": s.channel, "group": s.group, "error": type(ex).__name__})
+                return False
+            reported = False
+            if created:
+                log.warning("the consumer group did not exist in Redis any more and was created again: Redis lost its data or the stream was deleted, "
+                            "and events that were not consumed before that are lost", extra={"channel": s.channel, "group": s.group})
+            return True
+
         async def loop() -> None:
             last_claim = 0.0
             while h.running:
@@ -207,9 +237,11 @@ class RedisStreamsAdapter:
                             run(entry_id, f, name)
                 except asyncio.CancelledError:
                     raise
-                except Exception:  # noqa: BLE001 - transient connection problems: entries stay pending
+                except Exception as ex:  # noqa: BLE001 - transient connection problems: entries stay pending
                     if not h.running:
                         break
+                    if isinstance(ex, ResponseError) and "NOGROUP" in str(ex) and await recreate():
+                        continue
                     await asyncio.sleep(0.5)
         h.task = asyncio.get_running_loop().create_task(loop())
 

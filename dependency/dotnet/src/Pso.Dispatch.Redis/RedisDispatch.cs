@@ -106,6 +106,29 @@ public sealed class RedisStreamsAdapter(string url, int maxLength = 100_000, int
                 catch (Exception) { try { await Task.Delay(1000, cts.Token); } catch (OperationCanceledException) { break; } }
             }
         });
+        // Redis lost the group (it restarted without its data, failed over to an empty replica, or the stream was deleted): every read fails from
+        // then on. The groups are created again from the start of the stream, so what was published meanwhile is still delivered.
+        var reported = false;
+        async Task<bool> Recreate()
+        {
+            try
+            {
+                var created = false;
+                foreach (var stream in delayed ? new[] { s.Channel, retryStream } : [s.Channel])
+                {
+                    try { await Db.StreamCreateConsumerGroupAsync(stream, s.Group, "0", createStream: true); created = true; }
+                    catch (RedisServerException ex) when (ex.Message.Contains("BUSYGROUP", StringComparison.Ordinal)) { } // another consumer of the group was faster
+                }
+                reported = false;
+                if (created) s.OnWarning?.Invoke("the consumer group did not exist in Redis any more and was created again: Redis lost its data or the stream was deleted, and events that were not consumed before that are lost");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (!reported) { reported = true; s.OnWarning?.Invoke($"the consumer group does not exist in Redis any more and cannot be created again yet; nothing is consumed until it is ({ex.GetType().Name})"); }
+                return false;
+            }
+        }
         var loop = Task.Run(async () =>
         {
             while (!cts.IsCancellationRequested)
@@ -135,7 +158,11 @@ public sealed class RedisStreamsAdapter(string url, int maxLength = 100_000, int
                     if (entries.Length == 0 && retries.Length == 0) { await Task.Delay(pollMs, cts.Token); continue; }
                 }
                 catch (OperationCanceledException) { break; }
-                catch (Exception) { try { await Task.Delay(500, cts.Token); } catch (OperationCanceledException) { break; } }
+                catch (Exception ex)
+                {
+                    if (ex is RedisServerException && ex.Message.StartsWith("NOGROUP", StringComparison.Ordinal) && !cts.IsCancellationRequested && await Recreate()) continue;
+                    try { await Task.Delay(500, cts.Token); } catch (OperationCanceledException) { break; }
+                }
             }
         });
         return new Stopper(async () =>

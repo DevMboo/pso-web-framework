@@ -6,6 +6,7 @@ namespace Pso\Dispatch;
 
 use Predis\Client;
 use Predis\Response\ServerException;
+use Psr\Log\LoggerInterface;
 
 /**
  * Redis Streams (never Pub/Sub), entry fields envelope / key / h:<header>, like every runtime: XADD with approximate MAXLEN, consumer groups,
@@ -33,9 +34,11 @@ final class RedisStreamsAdapter implements Adapter, DelayedRetry, BacklogProbe
         LUA;
     private ?Client $client = null;
     private bool $stopped = false;
+    private bool $lossReported = false;
     private string $consumer;
 
-    public function __construct(private readonly string $url, private readonly int $maxLength = 100_000, private readonly int $minIdleMs = 60_000, private readonly int $blockMs = 2000)
+    public function __construct(private readonly string $url, private readonly int $maxLength = 100_000, private readonly int $minIdleMs = 60_000, private readonly int $blockMs = 2000,
+        private readonly ?LoggerInterface $log = null)
     {
         $this->consumer = 'c-' . getmypid() . '-' . bin2hex(random_bytes(4));
     }
@@ -146,7 +149,11 @@ final class RedisStreamsAdapter implements Adapter, DelayedRetry, BacklogProbe
                 $lastClaim = microtime(true);
                 foreach ($subscriptions as $s) {
                     foreach (self::streams($s) as $stream) {
-                        $claimed = $this->redis()->executeRaw(['XAUTOCLAIM', $stream, $s->group, $this->consumer, (string) $this->minIdleMs, '0-0', 'COUNT', '10']);
+                        $claimed = $this->redis()->executeRaw(['XAUTOCLAIM', $stream, $s->group, $this->consumer, (string) $this->minIdleMs, '0-0', 'COUNT', '10'], $error);
+                        if ($error) {
+                            $this->lost($s, $claimed);
+                            continue;
+                        }
                         foreach ((is_array($claimed) ? ($claimed[1] ?? []) : []) as [$entryId, $flat]) {
                             if (is_array($flat)) {
                                 $this->deliver($s, (string) $entryId, $flat, $stream);
@@ -160,13 +167,48 @@ final class RedisStreamsAdapter implements Adapter, DelayedRetry, BacklogProbe
                 // one XREADGROUP per group (a group is part of the command)
                 $cmd[2] = $s->group;
                 $streams = self::streams($s);
-                $res = $this->redis()->executeRaw(array_merge($cmd, $streams, array_fill(0, count($streams), '>')));
+                $res = $this->redis()->executeRaw(array_merge($cmd, $streams, array_fill(0, count($streams), '>')), $error);
+                if ($error) {
+                    $this->lost($s, $res);
+                    continue;
+                }
                 foreach (is_array($res) ? $res : [] as [$stream, $entries]) {
                     foreach ($entries as [$entryId, $flat]) {
                         $this->deliver($s, (string) $entryId, $flat, (string) $stream);
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * A read that Redis refused. NOGROUP: it lost the group (it restarted without its data, failed over to an empty replica, or the stream was
+     * deleted) and every read fails from then on, so the groups are created again from the start of the stream: what was published meanwhile is
+     * still delivered. Anything else is retried after a pause.
+     */
+    private function lost(Subscription $s, mixed $refusal): void
+    {
+        if (!str_starts_with((string) $refusal, 'NOGROUP')) {
+            usleep(500_000);
+            return;
+        }
+        $created = false;
+        foreach (self::streams($s) as $stream) {
+            $r = $this->redis()->executeRaw(['XGROUP', 'CREATE', $stream, $s->group, '0', 'MKSTREAM'], $error);
+            if (!$error) {
+                $created = true;
+            } elseif (!str_contains((string) $r, 'BUSYGROUP')) { // BUSYGROUP: another consumer of the group was faster
+                if (!$this->lossReported) {
+                    $this->lossReported = true;
+                    $this->log?->error('the consumer group does not exist in Redis any more and cannot be created again yet; nothing is consumed until it is', ['channel' => $s->channel, 'group' => $s->group]);
+                }
+                usleep(500_000);
+                return;
+            }
+        }
+        $this->lossReported = false;
+        if ($created) {
+            $this->log?->warning('the consumer group did not exist in Redis any more and was created again: Redis lost its data or the stream was deleted, and events that were not consumed before that are lost', ['channel' => $s->channel, 'group' => $s->group]);
         }
     }
 

@@ -43,6 +43,14 @@ await this.dispatch.publish("orders.placed", payload, { timeoutMs: 2000 });     
 - What the action did before publishing is not undone. When a saved record and its event must not be separated, use the [transactional outbox](/dispatch/operate/outbox) of the service.
 - The limit belongs to the orchestrators. The services in Java and in the native runtimes keep the behaviour of their own client.
 
+## When Redis loses its data
+
+A Redis that restarts without persistence, or fails over to an empty replica, has no streams and no consumer groups any more. Running consumers create their groups again, from the start of the stream, and go on: events published after the loss are delivered, also those that arrived before the group existed again. Each recreation is a warning in the log of the service ("the consumer group did not exist in Redis any more and was created again").
+
+What was only in the lost data is gone: events not consumed yet, scheduled retries, dead letters, and the record of handled event ids when it was in the same Redis. Use AOF or replication, and the [outbox](/dispatch/operate/outbox) when an event must not be lost.
+
+With `dispatch.redis.streamCreation: "require"` (`pso.dispatch.redis.stream-creation: REQUIRE` in Spring) the consumer does not create the stream. It writes one error, and goes on when the stream exists again.
+
 ## Delayed redelivery
 
 Opt-in. The default, `inline`, is the behaviour every earlier version had. With `delayed`, a failing message waits in the broker instead of in the consumer: other messages keep flowing, and a scheduled retry survives a consumer restart.
@@ -129,6 +137,7 @@ A consumer whose handler always fails, with `max-attempts 3`: three `WARN consum
 | duplicates | all providers are at-least-once | the handler | make it idempotent; deduplicate on the event `id` |
 | messages in `<channel>.dlq` (the `pso.dispatch.dead_letter_depth` gauge, Studio's Dispatch backlog panel) | the retry budget ended | the consumer logs under the message's correlation id | fix the cause, then replay deliberately |
 | events lost when a service crashes between saving and publishing | publishing after the database commit is not atomic | the code path | use the transactional outbox ([tutorial](/tutorials/transactional-outbox)) |
+| "the consumer group did not exist in Redis any more" in the log | Redis lost its data, or somebody deleted the stream | the restarts of Redis and its AOF setting | consuming goes on by itself; enable AOF or replication |
 | Redis loses entries | trimming (`MAXLEN`) is approximate and persistence is the server's | the server's AOF setting and the stream length | size retention above the slowest consumer; enable AOF or replication |
 
 Provider guarantees as printed by `pso dispatch:providers` are in [Checking Dispatch and what its errors mean](/dispatch/operate/diagnostics).

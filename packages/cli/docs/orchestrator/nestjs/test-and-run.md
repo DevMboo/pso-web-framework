@@ -84,7 +84,7 @@ tar -czf artifacts/gateway.tgz -C artifacts/gateway .
 ```ts title="deploy/gateway.deployment.pso.ts (the service)"
 service: {
   name: "app", runtime: "node", start: ["node", "dist/main.js"], route: { path: "/" },
-  health: { readyPath: "/health/ready", timeoutSeconds: 60 }, shutdownGraceSeconds: 15,
+  health: { path: "/health/live", readyPath: "/health/ready", timeoutSeconds: 60 }, shutdownGraceSeconds: 15,
   env: {
     PSO_UPSTREAM_CATALOG: "127.0.0.1:8101",       // the internalPort of the service
     PSO_UPSTREAM_CATALOG_PREFIX: "/catalog",      // its prefix in pso.workspace.json; without it every call is a 404

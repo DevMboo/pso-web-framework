@@ -11,12 +11,14 @@ are `0.3.2` and PSO Java is `0.3.2`, because its libraries changed since `0.3.0-
 
 The files of this release were replaced on 2026-12-29 and the version number stayed the same. The first files (2026-12-26) do not have what
 this section lists. `pso update install` refuses a version that is already installed, so an installation made from them is replaced by
-extracting the new ZIP into a new folder. The Java libraries and the native development kits did not change.
+extracting the new ZIP into a new folder. The Java libraries and the native development kits changed on 2026-12-30, for Dispatch on Redis, and
+keep their numbers: after replacing the CLI, follow "From an earlier 0.3.2" in the migration guide.
 They were replaced three more times on the same day: for the correction of `pso release:logs`, for the corrections of `pso deploy:init` and of
-Kubernetes updates, and for HTTPS services on a Kubernetes connection. On 2026-12-30 they were replaced seven more times, for the correction of
+Kubernetes updates, and for HTTPS services on a Kubernetes connection. On 2026-12-30 they were replaced eight more times, for the correction of
 `pso release:logs` on Kubernetes, for the log of a failed rollout, for mutual TLS and certificates of cert-manager on a Kubernetes
-connection, for the Fastify orchestrator, for Channels, Dispatch and files in the NestJS and Fastify orchestrators, and for the limit of
-`Dispatch.publish` with the corrections found in the complete container environment. All of it is below. Compare the SHA-256 with the release page.
+connection, for the Fastify orchestrator, for Channels, Dispatch and files in the NestJS and Fastify orchestrators, for the limit of
+`Dispatch.publish` with the corrections found in the complete container environment, and for consumers that go on after Redis lost its data,
+with the corrected liveness probe. All of it is below. Compare the SHA-256 with the release page.
 
 #### Changed
 - **`pso create orchestrator <name>` creates a NestJS orchestrator.** The orchestrator PSO always had is `--runtime pso` (`--runtime node`
@@ -60,11 +62,18 @@ connection, for the Fastify orchestrator, for Channels, Dispatch and files in th
 #### Tested
 - Channels, Dispatch and files in the NestJS and Fastify orchestrators with a Spring service and the browser client, on Redis, RabbitMQ and Kafka, and
   with Redis in the complete container environment (`pso docker:up`): two replicas, Keycloak, mutual TLS, a replica that stops.
+- The same on a local Kubernetes cluster (kind): generated manifests with a persistent volume, signed releases with an S3 compatible store, pods
+  replaced, an outage of Redis, and an update while files are downloaded.
 - The NestJS orchestrator on a Linux server: published over SSH with a Spring service and PostgreSQL, updated and rolled back under traffic.
 - The NestJS orchestrator and a Spring service on a local Kubernetes cluster (kind), with the generated manifests and with signed releases. The limits found are in the
   documentation: Operations > Kubernetes.
 
 #### Fixed
+- Dispatch on Redis goes on after Redis lost its data (a restart without persistence, a failover to an empty replica, a deleted stream), in every
+  runtime. Consumers kept running with a healthy status and received nothing until they were restarted. They create their consumer group again, read
+  what was published meanwhile, and write a warning. Events that were only in the lost data stay lost: persist or replicate Redis.
+- `pso deploy:init` gives an orchestrator `/health/live` as the liveness probe, for Kubernetes, Container Apps and Cloud Run. It was `/health/ready`,
+  so an outage of Redis restarted healthy orchestrators again and again. In files written before, change that path or write them again with `--force`.
 - `pso docker:up`: a volume of `services.<name>.volumes` belongs to the user the service runs as. It belonged to root, so a service that stores
   files in it did not start.
 - `pso channels:enable` in a Spring service without a database adds `spring-tx`. That service did not start once Dispatch was enabled. Run the
