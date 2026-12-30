@@ -64,11 +64,14 @@
     "amqplib": "^0.10.9",
     "ioredis": "^5.11.1",
     "kafkajs": "^2.2.4",
-    "ws": "^8.23.0"
+    "ws": "^8.23.2"
   },
   "overrides": {
+    "@module-federation/dts-plugin": {
+      "ws": "^8.23.2"
+    },
     "js-beautify": {
-      "glob": "^14.0.6",
+      "glob": "^15.0.8",
       "editorconfig": "^4.0.3"
     }
   }

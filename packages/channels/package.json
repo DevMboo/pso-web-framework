@@ -27,7 +27,7 @@
     "@pso/http": "0.3.2",
     "@pso/security": "0.3.2",
     "reflect-metadata": "^0.2.2",
-    "ws": "^8.23.0"
+    "ws": "^8.23.2"
   },
   "optionalDependencies": {
     "ioredis": "^5.4.1"

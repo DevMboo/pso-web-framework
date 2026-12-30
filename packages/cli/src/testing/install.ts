@@ -24,9 +24,9 @@ export const FRONTEND_TEST_DEPS: Record<string, Record<string, string>> = {
   angular: {},
 };
 /** npm overrides that come with a framework's test dependencies (as in the templates): @vue/test-utils pulls js-beautify, whose
- *  newest release still asks for glob 13 and editorconfig 3, both with published advisories (glob, minimatch). */
+ *  releases ask for versions of glob and editorconfig with published advisories (glob, minimatch). */
 export const FRONTEND_TEST_OVERRIDES: Record<string, Record<string, Record<string, string>>> = {
-  vue: { "js-beautify": { glob: "^14.0.6", editorconfig: "^4.0.3" } },
+  vue: { "js-beautify": { glob: "^15.0.8", editorconfig: "^4.0.3" } },
 };
 export const PYTEST_COV = "7.1.0";
 export const DOTNET_COVERAGE = "18.12.0";

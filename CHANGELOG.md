@@ -72,6 +72,9 @@ with the corrected liveness probe. All of it is below. Compare the SHA-256 with 
 - Dispatch on Redis goes on after Redis lost its data (a restart without persistence, a failover to an empty replica, a deleted stream), in every
   runtime. Consumers kept running with a healthy status and received nothing until they were restarted. They create their consumer group again, read
   what was published meanwhile, and write a warning. Events that were only in the lost data stay lost: persist or replicate Redis.
+- `ws` 8.23.2 or newer and `glob` 15.0.8 or newer, for security advisories published on them. The Channels server asks for the patched `ws`, and new
+  frontends get npm `overrides`: Module Federation brings the older `ws`, used only while developing and building. In an existing frontend, add
+  `"overrides": { "@module-federation/dts-plugin": { "ws": "^8.23.2" } }` to `package.json` and install again.
 - `pso deploy:init` gives an orchestrator `/health/live` as the liveness probe, for Kubernetes, Container Apps and Cloud Run. It was `/health/ready`,
   so an outage of Redis restarted healthy orchestrators again and again. In files written before, change that path or write them again with `--force`.
 - `pso docker:up`: a volume of `services.<name>.volumes` belongs to the user the service runs as. It belonged to root, so a service that stores
