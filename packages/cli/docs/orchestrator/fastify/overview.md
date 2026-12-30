@@ -8,9 +8,9 @@ related: [orchestrator/fastify/controllers-and-plugins, orchestrator/architectur
 prerequisites: [A PSO workspace (pso create workspace), Node.js 24 or newer]
 ---
 > [!STATUS]
-> **Implemented and verified.** A generated Fastify orchestrator ran in development with a Spring Boot service and PostgreSQL: the whole CRUD, and the `400`, `401`, `403`, `404` and `409` answers. Its container ran as user `1000`, with a read-only file system and no Linux capabilities, and stopped cleanly.
+> **Implemented and verified.** A generated Fastify orchestrator ran in development with a Spring Boot service and PostgreSQL: the whole CRUD, and the `400`, `401`, `403`, `404` and `409` answers. Its container ran as user `1000`, with a read-only file system and no Linux capabilities, and stopped cleanly. It was also published over SSH to a disposable Linux server (systemd and nginx, a container and not an external cloud) with its Spring service, PostgreSQL and Redis, and updated and rolled back under traffic without a failed request.
 >
-> **Not validated:** publication to a Linux server and to Kubernetes, and the complete container environment (`pso docker:up`, with the edge and an identity provider). They use the same artifacts as the NestJS orchestrator, which was tested there.
+> **Not validated:** publication to Kubernetes, and the complete container environment (`pso docker:up`, with the edge and an identity provider). The NestJS orchestrator, which uses the same generated files there, was tested in both.
 >
 > **Not implemented:** PSO Channels, file uploads and downloads, and PSO Dispatch. The commands refuse, and an application that uses them does not start.
 
@@ -71,7 +71,7 @@ test("a caller without a token is refused", async () => {
 
 ## Run and publish
 
-`pso dev`, `pso build`, `pso docker:build`, `pso docker:up` and the deployment commands treat it like the others. The settings are the same too: [Test, run and containers](/orchestrator/nestjs/test-and-run) describes them for the NestJS orchestrator, and only the name of the package changes.
+`pso dev`, `pso build`, `pso docker:build`, `pso docker:up` and the deployment commands treat it like the others. The settings are the same too: [Test, run and containers](/orchestrator/nestjs/test-and-run) describes them for the NestJS orchestrator, and only the name of the package changes. [Publish to a server](/orchestrator/nestjs/test-and-run#publish-to-a-server) has the commands and the settings that were tested with this orchestrator too.
 
 ## Common mistakes
 

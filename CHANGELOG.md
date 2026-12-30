@@ -41,7 +41,8 @@ connection, and for the Fastify orchestrator. All of it is below. Compare the SH
 - **Fastify orchestrator**, `pso create orchestrator <name> --runtime fastify`, package `@pso/fastify` (Fastify 5.12.10). Fastify receives the
   requests and runs its plugins and hooks (`configure` in `src/main.ts`), which cannot open a route; controllers, `MODULE.pso.ts`,
   `ROUTES.pso.ts`, security, DTOs, problems, generators, tests and container are those of PSO. Like the NestJS one, it has no Channels, Dispatch
-  or file uploads yet: the commands refuse. NestJS is still the default. Documentation: Orchestrator > Fastify orchestrator.
+  or file uploads yet: the commands refuse. NestJS is still the default. Tested on a Linux server over SSH: deploy, update and rollback under traffic, crash restart and logs.
+  Documentation: Orchestrator > Fastify orchestrator.
 - An orchestrator in `pso.workspace.json` may declare `"framework": "nestjs"` or `"fastify"`. Without it, it is the PSO orchestrator.
 - The documentation has an Orchestrator selector (NestJS or PSO), like the Backend one: controllers, services, dependency injection, DTOs,
   guards, calls to services and the tutorials show both. New page: Orchestrator > PSO orchestrator.
