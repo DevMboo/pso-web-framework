@@ -20,6 +20,15 @@ test("the Vue templates and testing:install carry the framework's own js-beautif
   }
 });
 
+test("the lockfiles have a minimatch without GHSA-p9q2-3w37-w9wr (11.0.25 or newer)", () => {
+  for (const d of [".", ...["fei-chat", "modules/mei-rooms", "modules/mei-conversation"].map((x) => `support/fixtures/pso-chat-vue/frontends/${x}`)]) {
+    const lock = pkg(`${d}/package-lock.json`).packages as Record<string, { version: string }>;
+    const found = Object.entries(lock).filter(([k]) => k.endsWith("node_modules/minimatch"));
+    assert.ok(found.length, `${d}: minimatch is locked`);
+    for (const [k, v] of found) assert.ok(v.version.localeCompare("11.0.25", "en", { numeric: true }) >= 0, `${d}: ${k} ${v.version}`);
+  }
+});
+
 test("the Vue chat fixture locks the patched glob and minimatch", () => {
   for (const d of ["fei-chat", "modules/mei-rooms", "modules/mei-conversation"]) {
     const lock = pkg(`support/fixtures/pso-chat-vue/frontends/${d}/package-lock.json`).packages as Record<string, { version: string }>;

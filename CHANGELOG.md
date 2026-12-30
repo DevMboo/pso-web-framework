@@ -177,6 +177,9 @@ connection, and for the Fastify orchestrator. All of it is below. Compare the SH
   `minimatch` 11.0.20. `pso testing:install` adds the same override to an existing Vue frontend and keeps one you already have.
   For a Vue frontend created before, run `pso testing:install --fei <name>` (or `--mei`), or add the override yourself.
 - The Vue chat fixture is relocked the same way.
+- The lockfiles of the framework and of the Vue chat fixture have `minimatch` 11.0.31 (GHSA-p9q2-3w37-w9wr, corrected in 11.0.25: a crafted
+  pattern takes too long to compile). Only tests use it. In a Vue frontend whose `package-lock.json` has an older one, remove the
+  `node_modules/minimatch` entry from that file and the folder of the same name, and run `npm install`.
 
 ### Fixed: `pso services:health` sees services running in containers
 - `pso services:health` and `pso services:inspect` only probed the declared port on this machine. A service started with
