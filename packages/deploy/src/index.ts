@@ -14,7 +14,7 @@ export type { Transport } from "./client.ts";
 export { LocalStore, describeConnection } from "./local-state.ts";
 // the Kubernetes connection provider: deploys signed releases (image digests) to a namespace of an existing cluster through kubectl
 export { KubernetesProvider, kubectlRunner, renderRelease, rbacManifests, loadImages, kubeManifest, releaseId, diffObjects, validateTarget, secretObjectName, DEPLOYER_RULES, TRUST_ADMIN_RULES, TRUST_CONFIGMAP, FIELD_MANAGER, MANAGED_BY, MIN_KUBECTL_MINOR, STOP_PAUSE_SECONDS, NOT_ON_KUBERNETES, ANN as KUBE_ANNOTATIONS } from "./kubernetes.ts";
-export type { KubeTarget, KubeRunner, KubeResult, KubeObject, KubePlan, KubeDeployment, KubeServiceOutcome, LoadedImages, RbacRule } from "./kubernetes.ts";
+export type { KubeTarget, KubeRunner, KubeResult, KubeObject, KubePlan, KubeDeployment, KubeServiceOutcome, KubePodLog, LoadedImages, RbacRule } from "./kubernetes.ts";
 export type { ConnectionRecord, AuthKind } from "./local-state.ts";
 export { resolveCredentialProvider, MemoryCredentialProvider, EncryptedFileProvider, CredentialStoreError } from "./credentials.ts";
 export type { CredentialProvider } from "./credentials.ts";

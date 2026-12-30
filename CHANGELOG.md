@@ -48,6 +48,8 @@ Kubernetes updates, and for HTTPS services on a Kubernetes connection. On 2026-1
   (`PSO_SERVICE_NAME`, `PSO_SERVICE_PREFIX`). Write existing files again with `--force`, which replaces the changes you made in them.
 - On Kubernetes, a pod that is being replaced keeps serving for 5 seconds before it stops, in the generated manifests and in signed releases. Some
   connections were refused on each update. The time to stop grows by the same 5 seconds, so the application keeps all of its own.
+- A failed rollout on a Kubernetes connection shows the last 200 lines of the pod that failed. It showed three, and none of a pod that runs and
+  never becomes ready. In `--json` they are `log` of the service, no longer the end of `detail`.
 - `pso release:logs` on a Kubernetes connection shows the log of every pod of a service, each under its own heading. It showed only one pod.
   `--bytes` is the limit for each pod, and a longer log now keeps its newest lines. It kept the oldest ones.
 - `pso release:logs <environment> --service <name>` shows the output of an application that runs under systemd. It showed only the messages of

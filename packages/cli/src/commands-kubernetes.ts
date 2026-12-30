@@ -57,7 +57,10 @@ export function formatKubePlan(p: KubePlan): string {
 }
 export function formatKubeDeployment(d: KubeDeployment): string {
   const L = [`${d.kind} ${d.id}: ${d.state}   release ${d.release} (previous ${d.previousRelease ?? "none"})`];
-  for (const s of d.services) L.push(`  ${s.outcome.toUpperCase().padEnd(15)} ${s.service.padEnd(16)} ${s.detail}`);
+  for (const s of d.services) {
+    L.push(`  ${s.outcome.toUpperCase().padEnd(15)} ${s.service.padEnd(16)} ${s.detail}`);
+    if (s.log) L.push(`    last lines of ${s.log.pod}${s.log.previous ? ", from the container that stopped" : ""} (sanitized):`, ...s.log.text.split(/\r?\n/).map((l) => `      | ${l}`));
+  }
   if (d.error) L.push(`  error: ${d.error}`);
   if (d.rollback) L.push(`  automatic rollback:`, ...formatKubeDeployment(d.rollback).split("\n").map((l) => "    " + l));
   return L.join("\n");

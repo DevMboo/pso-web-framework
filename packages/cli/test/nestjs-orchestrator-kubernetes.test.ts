@@ -183,7 +183,7 @@ test("signed releases through a Kubernetes connection: deploy, update, broken re
   const v1 = uids("gateway"); let v2: string[] = [];
   const load = await underLoad(async () => {
     const up = await publish("v2", 2); assert.equal(up.code, 0, up.out + up.err); v2 = uids("gateway"); assert.ok(v2.every((u) => !v1.includes(u)), "every pod is new");
-    const bad = await publish("broken", 3); assert.equal(bad.code, 1); assert.match(bad.out, /ROLLED_BACK/); assert.match(bad.out, /cannot start: (CrashLoopBackOff|Error|restarting)[\s\S]*last log lines/);
+    const bad = await publish("broken", 3); assert.equal(bad.code, 1); assert.match(bad.out, /ROLLED_BACK/); assert.match(bad.out, /cannot start: (CrashLoopBackOff|Error|restarting)[\s\S]*last lines of gateway-[\s\S]*\| .*Error: broken release\n +\| +at /, "the whole error, with where it happened");
     assert.ok(v2.some((u) => uids("gateway").includes(u)), "the running release kept serving");
     const back = await run("release:rollback", "production", "--yes"); assert.equal(back.code, 0, back.out + back.err);
   });

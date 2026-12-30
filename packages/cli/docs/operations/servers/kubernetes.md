@@ -194,7 +194,6 @@ Those variables are the ones of Spring Boot. A .NET, Laravel, Python or Rust ser
 
 - **Mutual TLS.** A probe presents no certificate. A service that requires one from every client never becomes ready.
 - **Certificates from cert-manager.** `files` reads only secrets stored with `pso environment:secret`, not a Secret that another tool created.
-- **Logs.** A failed rollout shows the last three lines of the pod; for the rest, use `kubectl logs --previous`.
 
 ## 4. Trust, sign, plan, deploy
 
@@ -226,7 +225,7 @@ Kubernetes plan 4be1c09a2d7f  (shop -> production, context pso-deployer, namespa
   rollback      eligible, to s1-0c9a4b1e22f3. the previous ReplicaSet revision of each Deployment (release s1-0c9a4b1e22f3) is kept; application rollback does not undo database changes
 ```
 
-`release:deploy --signed <file> --plan <hash> --yes` re-makes the plan and refuses it if anything changed since (`the plan is stale`), applies it, then **waits for every rollout** with the conditions of `kubectl rollout status` (all replicas updated and available, no old pod left). It stops early when a new pod cannot start (crash loop, image pull failure, missing Secret) and shows the last log lines of that pod; otherwise it waits up to the service's rollout deadline.
+`release:deploy --signed <file> --plan <hash> --yes` re-makes the plan and refuses it if anything changed since (`the plan is stale`), applies it, then **waits for every rollout** with the conditions of `kubectl rollout status` (all replicas updated and available, no old pod left). It stops early when a new pod cannot start (crash loop, image pull failure, missing Secret); otherwise it waits up to the service's rollout deadline. Either way, it shows the log of the pod that failed (see below).
 
 ## 5. Failure, rollback, status
 
@@ -234,13 +233,17 @@ A failed rollout is rolled back automatically (unless `autoRollback: false`): ev
 
 ```text evidence="expected"
 deploy k20261220041512-s3-91be04aa7c3d: ROLLED_BACK   release s3-91be04aa7c3d (previous s2-7d02ce51a8b0)
-  FAILED          orchestrator     pod orchestrator-5c9f7d8b4-x2kqp cannot start: CrashLoopBackOff (1 restart(s)): back-off 10s restarting failed container=orchestrator ...; last log lines: broken build: exiting
+  FAILED          orchestrator     pod orchestrator-5c9f7d8b4-x2kqp cannot start: CrashLoopBackOff (1 restart(s)): back-off 10s restarting failed container=orchestrator ...
+    last lines of orchestrator-5c9f7d8b4-x2kqp, from the container that stopped (sanitized):
+      | broken build: exiting
   READY           catalog          1/1 ready (revision 3)
   automatic rollback:
     rollback k20261220041610-rollback-s2-7d02ce51a8b0: COMPLETED   release s2-7d02ce51a8b0 (previous s3-91be04aa7c3d)
       ROLLED-BACK     catalog          1/1 ready (revision 4)
       ROLLED-BACK     orchestrator     1/1 ready (revision 4)
 ```
+
+The log is the last 200 lines of one failing pod of each service, up to 16,000 bytes, with secrets masked. It is read before the rollback, which removes that pod. A pod that runs but never becomes ready shows its log too. With `--json`, it is `log` of the service.
 
 ```bash
 pso release:status production                 # active and previous release, readiness, images, conditions

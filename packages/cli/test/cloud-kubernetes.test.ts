@@ -155,6 +155,29 @@ test("release:logs reads every pod of a service, except one that is still being 
   assert.match(read(null).text, /### one pod only: the pods could not be listed \(pods is forbidden\)\nline of deployment\/catalog/);
 });
 
+test("a failed rollout keeps the log of the pod: the container that stopped, or a pod that runs and never becomes ready", async () => {
+  const stack = ["Error: broken", ...Array.from({ length: 40 }, (_, i) => `    at step${i} (/app/dist/main.js:${i})`), "password=hunter2"].join("\n");
+  const wait = async (status: object, logs: (args: string[]) => string | null) => {
+    const asked: string[] = [];
+    const run: KubeRunner = (args) => {
+      const a = args.join(" "), json = (o: object) => ({ status: 0, stdout: JSON.stringify(o), stderr: "" });
+      if (args[0] === "logs") { asked.push(a); const t = logs(args); return t === null ? { status: 1, stdout: "", stderr: "not found" } : { status: 0, stdout: t, stderr: "" }; }
+      if (/\bpods\b/.test(a)) return json({ items: [{ metadata: { name: "ok" }, status: { containerStatuses: [{ name: "catalog", ready: true, restartCount: 0 }] } }, { metadata: { name: "p1" }, status: { containerStatuses: [{ name: "catalog", ready: false, ...status }] } }] });
+      const meta = { name: "catalog", uid: "u", annotations: { "deployment.kubernetes.io/revision": "3" }, labels: { "pod-template-hash": "h" }, ownerReferences: [{ uid: "u" }] };
+      return /replicasets?\b/i.test(a) ? json({ items: [{ kind: "ReplicaSet", metadata: meta }] }) : json({ kind: "Deployment", metadata: meta, spec: { replicas: 2 }, status: { updatedReplicas: 2, availableReplicas: 1, replicas: 2 } });
+    };
+    return { asked, r: await new KubernetesProvider({ context: "c", namespace: "n" } as never, run).waitRollout("catalog", -1) };
+  };
+  const crashed = await wait({ restartCount: 2, state: { waiting: { reason: "CrashLoopBackOff" } } }, () => stack);
+  assert.deepEqual([crashed.r.ok, crashed.r.detail], [false, "pod p1 cannot start: CrashLoopBackOff (2 restart(s))"]);
+  assert.equal(crashed.r.log!.previous, true); assert.match(crashed.asked[0]!, /pod\/p1 .*--previous/);
+  assert.match(crashed.r.log!.text, /^Error: broken\n {4}at step0 [\s\S]*at step39 /); assert.ok(!crashed.r.log!.text.includes("hunter2"));
+  const gone = await wait({ restartCount: 2, state: { waiting: { reason: "CrashLoopBackOff" } } }, (a) => (a.includes("--previous") ? null : "now")); assert.deepEqual([gone.r.log!.previous, gone.r.log!.text], [false, "now"]);
+  const waiting = await wait({ restartCount: 0, state: { running: {} } }, () => "waiting for the database\n");
+  assert.match(waiting.r.detail, /^not ready after/); assert.deepEqual(waiting.r.log, { pod: "p1", container: "catalog", previous: false, text: "waiting for the database" });
+  const image = await wait({ restartCount: 0, state: { waiting: { reason: "ImagePullBackOff" } } }, () => null); assert.match(image.r.detail, /ImagePullBackOff/); assert.equal(image.r.log, undefined);
+});
+
 const skip = skipReason();
 test("Kubernetes provider against a real kind cluster: RBAC-limited deployer, signed releases, plan diff, rollout, failure, rollback", { skip, timeout: 45 * 60_000 }, async () => {
   const userKube = join(homedir(), ".kube", "config"); const userKubeBefore = existsSync(userKube) ? statSync(userKube).mtimeMs : null;
@@ -259,7 +282,7 @@ test("Kubernetes provider against a real kind cluster: RBAC-limited deployer, si
     setImages("v3"); const s3 = await sign(3);
     const t0 = Date.now();
     r = await run("release:deploy", "production", "--signed", s3, "--yes"); assert.equal(r.code, 1, r.out + r.err);
-    assert.match(r.out, /cannot start: (CrashLoopBackOff|Error|restarting)/); assert.match(r.out, /ROLLED_BACK/); assert.match(r.out, /broken build: exiting/, "the last log lines of the failing pod are shown");
+    assert.match(r.out, /cannot start: (CrashLoopBackOff|Error|restarting)/); assert.match(r.out, /ROLLED_BACK/); assert.match(r.out, /last lines of orchestrator-\S+ \(sanitized\):\n +\| [^\n]*broken build: exiting|from the container that stopped \(sanitized\):\n +\| [^\n]*broken build: exiting/, "the log of the failing pod is shown");
     assert.ok(Date.now() - t0 < 5 * 60_000, "a crash loop is detected before the rollout deadline");
     r = await run("release:status", "production"); assert.match(r.out, new RegExp(`active ${rel2}`));
     assert.equal(JSON.parse(k.kubectl(["-n", ns, "get", "deployment", "orchestrator", "-o", "json"])).status.readyReplicas, 1, "the old pod served throughout (maxUnavailable 0)");

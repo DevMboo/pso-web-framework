@@ -63,11 +63,11 @@ export function kubectlRunner(t: KubeTarget, bin: string = process.env["PSO_KUBE
 }
 
 /** The newest whole lines of a log within `bytes`, and a first line that says so when older ones were left out. A single line over the limit keeps its end. */
-function newestLines(text: string, bytes: number): string {
+function newestLines(text: string, bytes: number, hint = ""): string {
   const b = Buffer.from(text, "utf8"); if (b.length <= bytes) return text;
   let i = b.length - bytes; const nl = b.indexOf(10, i - 1);
   if (nl >= 0 && nl < b.length - 1) i = nl + 1; else while ((b[i]! & 0xc0) === 0x80) i++; // never in the middle of a character
-  return `(older lines left out: over ${bytes} bytes, see --bytes)\n${b.subarray(i).toString("utf8")}`;
+  return `(older lines left out: over ${bytes} bytes${hint})\n${b.subarray(i).toString("utf8")}`;
 }
 const firstLine = (s: string): string => redactText(s.trim().split(/\r?\n/).filter((l) => !/^\s*$/.test(l)).slice(-2).join(" | ") || "no output");
 const minorOf = (v: { major?: string; minor?: string } | undefined): number => Number(String(v?.minor ?? "").replace(/\D.*$/, "")) || 0;
@@ -206,7 +206,9 @@ export interface KubePlan {
   provenance: Provenance; strategy: string; objects: KubeObjectChange[]; missingPermissions: string[];
   rollback: { eligible: boolean; to: string | null; note: string }; notApplicable: string[]; warnings: string[]; blockers: string[];
 }
-export interface KubeServiceOutcome { service: string; outcome: "ready" | "failed" | "unchanged" | "rolled-back" | "rollback-failed"; detail: string }
+/** What a pod that failed wrote last, read before the rollback removes the pod. Sanitized. `previous`: the container that stopped, not the one started after it. */
+export interface KubePodLog { pod: string; container: string; previous: boolean; text: string }
+export interface KubeServiceOutcome { service: string; outcome: "ready" | "failed" | "unchanged" | "rolled-back" | "rollback-failed"; detail: string; log?: KubePodLog }
 export interface KubeDeployment { id: string; app: string; kind: "deploy" | "rollback"; release: string; previousRelease: string | null; state: "COMPLETED" | "FAILED" | "ROLLED_BACK"; services: KubeServiceOutcome[]; error?: string; rollback?: KubeDeployment }
 export interface TestStep { step: string; ok: boolean; detail: string }
 
@@ -395,7 +397,7 @@ export class KubernetesProvider {
     this.kubectl(["apply", "--server-side", `--field-manager=${FIELD_MANAGER}`, "-f", "-", "-o", "name"], { input: JSON.stringify({ apiVersion: "v1", kind: "List", items: rendered }), what: "server-side apply" });
     onUpdate?.(`applied ${rendered.length} object(s) with field manager ${FIELD_MANAGER}; waiting for the rollouts`);
     const services: KubeServiceOutcome[] = [];
-    for (const s of servicesOf(decl)) { const w = await this.waitRollout(s.name, rolloutTimeoutOf(s), onUpdate); services.push({ service: s.name, outcome: w.ok ? "ready" : "failed", detail: w.detail }); }
+    for (const s of servicesOf(decl)) { const w = await this.waitRollout(s.name, rolloutTimeoutOf(s), onUpdate); services.push({ service: s.name, outcome: w.ok ? "ready" : "failed", detail: w.detail, ...(w.log ? { log: w.log } : {}) }); }
     const failed = services.filter((s) => s.outcome === "failed");
     if (!failed.length) { // the same objects again with the release recorded as known-good: only metadata changes, the pod templates are identical (no new rollout)
       const done = renderRelease(decl, images.images, { ...meta, knownGood: [...knownGood.filter((r) => r !== p.release), p.release].slice(-20) }, this.target.namespace);
@@ -409,8 +411,17 @@ export class KubernetesProvider {
     return result;
   }
 
+  /** The last 200 lines of a container: of the run that stopped when it was restarted, because the current one may have written nothing yet. */
+  private podLog(pod: any, status: any): { log?: KubePodLog } {
+    const container = status?.name ?? pod.spec?.containers?.[0]?.name; if (!container) return {};
+    for (const previous of (status?.restartCount ?? 0) > 0 ? [true, false] : [false]) {
+      const r = this.run(["logs", `pod/${pod.metadata.name}`, "-c", container, "--tail=200", ...(previous ? ["--previous"] : [])]);
+      if (r.status === 0 && r.stdout.trim()) return { log: { pod: pod.metadata.name, container, previous, text: newestLines(redactText(r.stdout.trimEnd()), 16_000) } };
+    }
+    return {};
+  }
   /** Polls a Deployment with the conditions of `kubectl rollout status`, and stops early on a pod that cannot start (crash loop, image pull, bad config). */
-  async waitRollout(name: string, timeoutSeconds: number, onUpdate?: (line: string) => void): Promise<{ ok: boolean; detail: string }> {
+  async waitRollout(name: string, timeoutSeconds: number, onUpdate?: (line: string) => void): Promise<{ ok: boolean; detail: string; log?: KubePodLog }> {
     const t0 = Date.now(); let last = "";
     for (;;) {
       const d = this.getObject("Deployment", name); if (!d) return { ok: false, detail: "the Deployment disappeared" };
@@ -418,21 +429,24 @@ export class KubernetesProvider {
       const line = `${name}: ${st.updatedReplicas ?? 0}/${want} updated, ${st.availableReplicas ?? 0} available, ${st.replicas ?? 0} total`;
       if (line !== last) { last = line; onUpdate?.(`  ${line}`); }
       const deadline = (st.conditions ?? []).find((c: any) => c.type === "Progressing" && c.reason === "ProgressDeadlineExceeded");
-      if (deadline) return { ok: false, detail: `progress deadline exceeded: ${deadline.message}` };
-      if ((st.observedGeneration ?? 0) >= (d.metadata?.generation ?? 0) && (st.updatedReplicas ?? 0) === want && (st.replicas ?? 0) === want && (st.availableReplicas ?? 0) === want) return { ok: true, detail: `${want}/${want} ready (revision ${rev})` };
+      if (!deadline && (st.observedGeneration ?? 0) >= (d.metadata?.generation ?? 0) && (st.updatedReplicas ?? 0) === want && (st.replicas ?? 0) === want && (st.availableReplicas ?? 0) === want) return { ok: true, detail: `${want}/${want} ready (revision ${rev})` };
       const rs = this.replicaSetsOf(d).find((x) => x.metadata.annotations?.["deployment.kubernetes.io/revision"] === rev);
-      const hash = rs?.metadata?.labels?.["pod-template-hash"];
+      const hash = rs?.metadata?.labels?.["pod-template-hash"]; let notReady: { log?: KubePodLog } | undefined;
+      const late = !!deadline || Date.now() - t0 > timeoutSeconds * 1000;
       if (hash) {
         const pods = this.json<{ items: any[] }>(["get", "pods", "-l", `${NAME}=${name},pod-template-hash=${hash}`]).items ?? [];
         for (const pod of pods) for (const cs of pod.status?.containerStatuses ?? []) {
           const reason = cs.state?.waiting?.reason as string | undefined;
           if ((reason && FAIL_REASONS.includes(reason)) || (cs.restartCount ?? 0) >= 3) {
-            const logs = this.run(["logs", `pod/${pod.metadata.name}`, "-c", cs.name, "--tail=5", ...((cs.restartCount ?? 0) > 0 ? ["--previous"] : [])]);
-            return { ok: false, detail: `pod ${pod.metadata.name} cannot start: ${reason ?? "restarting"} (${cs.restartCount} restart(s))${cs.state?.waiting?.message ? `: ${redactText(String(cs.state.waiting.message)).slice(0, 200)}` : ""}${logs.status === 0 && logs.stdout.trim() ? `; last log lines: ${redactText(logs.stdout.trim()).split(/\r?\n/).slice(-3).join(" / ")}` : ""}` };
+            return { ok: false, detail: `pod ${pod.metadata.name} cannot start: ${reason ?? "restarting"} (${cs.restartCount} restart(s))${cs.state?.waiting?.message ? `: ${redactText(String(cs.state.waiting.message)).slice(0, 200)}` : ""}`, ...this.podLog(pod, cs) };
           }
         }
+        // a pod that runs and never becomes ready: only its log says why
+        const waiting = late ? pods.find((x) => !x.metadata.deletionTimestamp && (x.status?.containerStatuses ?? []).some((c: any) => !c.ready)) : undefined;
+        if (waiting) notReady = this.podLog(waiting, waiting.status.containerStatuses.find((c: any) => !c.ready));
       }
-      if (Date.now() - t0 > timeoutSeconds * 1000) return { ok: false, detail: `not ready after ${timeoutSeconds} s (${line})` };
+      if (deadline) return { ok: false, detail: `progress deadline exceeded: ${deadline.message}`, ...notReady };
+      if (late) return { ok: false, detail: `not ready after ${timeoutSeconds} s (${line})`, ...notReady };
       await sleep(2000);
     }
   }
@@ -466,7 +480,7 @@ export class KubernetesProvider {
       this.kubectl(["apply", "--server-side", `--field-manager=${FIELD_MANAGER}`, "-f", "-", "-o", "name"], { input: JSON.stringify(obj), what: `rollback of ${dep.metadata.name}` });
       onUpdate?.(`${dep.metadata.name}: template of ReplicaSet ${rs.metadata.name} (release ${target}) applied`);
     }
-    for (const { dep, rs } of plans) if (rs) { const w = await this.waitRollout(dep.metadata.name, Math.max(60, dep.spec.progressDeadlineSeconds ?? 300), onUpdate); services.push({ service: dep.metadata.name, outcome: w.ok ? "rolled-back" : "rollback-failed", detail: w.detail }); }
+    for (const { dep, rs } of plans) if (rs) { const w = await this.waitRollout(dep.metadata.name, Math.max(60, dep.spec.progressDeadlineSeconds ?? 300), onUpdate); services.push({ service: dep.metadata.name, outcome: w.ok ? "rolled-back" : "rollback-failed", detail: w.detail, ...(w.log ? { log: w.log } : {}) }); }
     const bad = services.filter((s) => s.outcome === "rollback-failed");
     if (!bad.length) {
       const kg = [...knownGood.filter((r) => r !== target), target].slice(-20).join(",");
@@ -503,7 +517,7 @@ export class KubernetesProvider {
     const limit = Math.max(1000, Math.min(1_000_000, bytes || 16_000)); // not kubectl's --limit-bytes: it keeps the oldest bytes
     const parts = deps.flatMap((d) => [`## ${d.metadata.name}`, ...this.logPodsOf(d).flatMap(({ target, title }) => {
       const r = this.run(["logs", target, "--all-containers", "--timestamps", "--tail=500"]);
-      return [...(title ? [`### ${title}`] : []), r.status === 0 ? newestLines(redactText(r.stdout.trimEnd()), limit) || "(no output yet)" : `(no logs: ${firstLine(r.stderr)})`];
+      return [...(title ? [`### ${title}`] : []), r.status === 0 ? newestLines(redactText(r.stdout.trimEnd()), limit, ", see --bytes") || "(no output yet)" : `(no logs: ${firstLine(r.stderr)})`];
     })]);
     return { source: `kubectl logs (namespace ${this.target.namespace}, context ${this.target.context}); sanitized`, text: parts.join("\n") };
   }
