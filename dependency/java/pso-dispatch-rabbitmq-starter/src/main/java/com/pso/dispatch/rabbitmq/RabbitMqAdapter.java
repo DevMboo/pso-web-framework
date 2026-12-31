@@ -1,5 +1,7 @@
 package com.pso.dispatch.rabbitmq;
 
+import com.pso.dispatch.BrokerUnavailableException;
+import com.pso.dispatch.Deadline;
 import com.pso.dispatch.DelayedRetry;
 import com.pso.dispatch.DispatchAdapter;
 import com.pso.dispatch.DispatchException;
@@ -18,8 +20,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * RabbitMQ: durable topic exchange per channel (routing key = event type), one durable queue per consumer group, persistent messages
@@ -37,6 +45,13 @@ public final class RabbitMqAdapter implements DispatchAdapter, com.pso.dispatch.
     private Channel pub;
     private final Set<String> declared = new HashSet<>();
     private final Set<String> returned = ConcurrentHashMap.newKeySet();
+    /** a channel is not safe for concurrent use: held to declare and write, not while the broker confirms */
+    private final ReentrantLock writing = new ReentrantLock();
+    /** sequence number of the publisher channel -> true (accepted) or false (refused) */
+    private final ConcurrentSkipListMap<Long, CompletableFuture<Boolean>> unconfirmed = new ConcurrentSkipListMap<>();
+    private final Set<String> awaited = ConcurrentHashMap.newKeySet();
+    /** a declaration the broker did not answer in time: the channel takes no other one before it */
+    private CompletableFuture<?> declaring;
     private final List<Channel> channels = new ArrayList<>();
 
     public RabbitMqAdapter(Config cfg) {
@@ -79,20 +94,7 @@ public final class RabbitMqAdapter implements DispatchAdapter, com.pso.dispatch.
         String messageId = original != null && original.getMessageId() != null ? original.getMessageId() : "retry-" + UUID.randomUUID();
         AMQP.BasicProperties props = new AMQP.BasicProperties.Builder().deliveryMode(2).contentType(original != null && original.getContentType() != null ? original.getContentType() : "application/json")
             .messageId(messageId).headers(new HashMap<>(retryHeaders)).build();
-        synchronized (pub) {
-            try {
-                pub.basicPublish("", retryQueue, true, props, body);
-                pub.waitForConfirmsOrDie(30_000);
-            } catch (java.util.concurrent.TimeoutException e) {
-                throw new DispatchException("PSO_DISPATCH_TIMEOUT", "scheduling a retry on " + retryQueue + " timed out");
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new DispatchException("PSO_DISPATCH_RETRY", "scheduling a retry on " + retryQueue + " was interrupted");
-            } catch (java.io.IOException e) {
-                throw new DispatchException("PSO_DISPATCH_RETRY", "scheduling a retry on " + retryQueue + " failed (" + e.getClass().getSimpleName() + ")", e);
-            }
-        }
-        if (returned.remove(messageId)) {
+        if (!transmit(retryQueue, null, "", retryQueue, props, body, Deadline.of(PublishOptions.none()))) {
             throw new DispatchException("PSO_DISPATCH_UNROUTABLE", "the retry queue \"" + retryQueue + "\" does not exist: the retry was not scheduled");
         }
     }
@@ -110,13 +112,128 @@ public final class RabbitMqAdapter implements DispatchAdapter, com.pso.dispatch.
             pub = connection.createChannel();
             pub.confirmSelect();
             pub.addReturnListener(r -> {
-                if (r.getProperties() != null && r.getProperties().getMessageId() != null) {
-                    returned.add(r.getProperties().getMessageId());
+                String id = r.getProperties() == null ? null : r.getProperties().getMessageId();
+                if (id != null && awaited.contains(id)) {
+                    returned.add(id);
                 }
+            });
+            pub.addConfirmListener((tag, multiple) -> settle(tag, multiple, true), (tag, multiple) -> settle(tag, multiple, false));
+            // the confirms of a lost connection never arrive, and a recovered channel counts from 1 again
+            pub.addShutdownListener(cause -> {
+                List<CompletableFuture<Boolean>> lost = new ArrayList<>(unconfirmed.values());
+                unconfirmed.clear();
+                lost.forEach(waiting -> waiting.completeExceptionally(cause));
             });
         } catch (Exception e) {
             throw new DispatchException("PSO_DISPATCH_CONNECT", "cannot connect to RabbitMQ (" + e.getClass().getSimpleName() + ")", e);
         }
+    }
+
+    private void settle(long tag, boolean multiple, boolean accepted) {
+        if (!multiple) {
+            CompletableFuture<Boolean> one = unconfirmed.remove(tag);
+            if (one != null) {
+                one.complete(accepted);
+            }
+            return;
+        }
+        for (Map.Entry<Long, CompletableFuture<Boolean>> e = unconfirmed.pollFirstEntry(); e != null; e = unconfirmed.pollFirstEntry()) {
+            if (e.getKey() > tag) {
+                unconfirmed.put(e.getKey(), e.getValue());
+                return;
+            }
+            e.getValue().complete(accepted);
+        }
+    }
+
+    /**
+     * Publishes one message and waits for its confirm. Every step has the time the ones before it left, and only a message that was
+     * written counts as "may still be delivered". A late confirm is ignored; the channel stays usable.
+     *
+     * @param declare the channel whose exchange must exist, or null
+     * @return false when no queue took the message
+     */
+    private boolean transmit(String target, String declare, String exchange, String routingKey, AMQP.BasicProperties props, byte[] body, Deadline limit) {
+        Channel ch = pub;
+        String messageId = props.getMessageId();
+        CompletableFuture<Boolean> confirm = new CompletableFuture<>();
+        long seq = 0;
+        try {
+            if (!writing.tryLock(limit.left(), TimeUnit.MILLISECONDS)) {
+                throw BrokerUnavailableException.notSent(target, limit.reason());
+            }
+            try {
+                if (declare != null) {
+                    prepareExchange(ch, declare, limit);
+                }
+                awaited.add(messageId);
+                seq = ch.getNextPublishSeqNo();
+                unconfirmed.put(seq, confirm);
+                try {
+                    ch.basicPublish(exchange, routingKey, true, props, body);
+                } catch (com.rabbitmq.client.AlreadyClosedException e) {
+                    unconfirmed.remove(seq, confirm);
+                    throw e;
+                }
+            } finally {
+                writing.unlock();
+            }
+            if (!confirm.get(Math.max(1, limit.left()), TimeUnit.MILLISECONDS)) {
+                throw new DispatchException("PSO_DISPATCH_PUBLISH_FAILED", "publish to " + target + " failed: the broker refused the message");
+            }
+            return !returned.contains(messageId);
+        } catch (TimeoutException e) {
+            throw BrokerUnavailableException.notConfirmed(target, limit.reason());
+        } catch (com.rabbitmq.client.AlreadyClosedException e) {
+            if (e.isHardError()) {
+                throw BrokerUnavailableException.notSent(target, "the connection to RabbitMQ is lost");
+            }
+            throw new DispatchException("PSO_DISPATCH_PUBLISH_FAILED", "publish to " + target + " failed (" + e.getClass().getSimpleName() + ")", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new DispatchException("PSO_DISPATCH_PUBLISH_FAILED", "publish to " + target + " was interrupted");
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof com.rabbitmq.client.ShutdownSignalException s && s.isHardError()) {
+                throw BrokerUnavailableException.notConfirmed(target, "the connection to RabbitMQ was lost");
+            }
+            throw new DispatchException("PSO_DISPATCH_PUBLISH_FAILED", "publish to " + target + " failed (" + e.getCause().getClass().getSimpleName() + ")", e.getCause());
+        } catch (java.io.IOException e) {
+            throw new DispatchException("PSO_DISPATCH_PUBLISH_FAILED", "publish to " + target + " failed (" + e.getClass().getSimpleName() + ")", e);
+        } finally {
+            if (seq > 0) {
+                unconfirmed.remove(seq, confirm);
+            }
+            awaited.remove(messageId);
+            returned.remove(messageId);
+        }
+    }
+
+    /** The first event of a channel declares its exchange. The plain call of the client has no limit of its own, so a first one is timed. */
+    private void prepareExchange(Channel ch, String channel, Deadline limit) throws java.io.IOException, InterruptedException {
+        synchronized (declared) {
+            if (declared.contains(channel)) {
+                return;
+            }
+        }
+        try {
+            if (declaring != null && !declaring.isDone()) {
+                try {
+                    declaring.get(limit.left(), TimeUnit.MILLISECONDS);
+                } catch (ExecutionException e) {
+                    // the failure of another publication
+                }
+            }
+            declaring = ch.asyncCompletableRpc(new AMQP.Exchange.Declare.Builder().exchange(ex(channel)).type(BuiltinExchangeType.TOPIC.getType()).durable().build());
+            declaring.get(limit.left(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            throw BrokerUnavailableException.notSent(channel, limit.reason());
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof com.rabbitmq.client.ShutdownSignalException s && s.isHardError()) {
+                throw BrokerUnavailableException.notSent(channel, "the connection to RabbitMQ was lost");
+            }
+            throw new DispatchException("PSO_DISPATCH_PUBLISH_FAILED", "publish to " + channel + " failed (" + e.getCause().getClass().getSimpleName() + ")", e.getCause());
+        }
+        declareExchange(ch, channel); // answered just now; this one is what the client repeats after a reconnection
     }
 
     private void declareExchange(Channel ch, String channel) throws java.io.IOException {
@@ -143,12 +260,13 @@ public final class RabbitMqAdapter implements DispatchAdapter, com.pso.dispatch.
     @Override
     public PublishResult publishRaw(String channel, byte[] body, PublishOptions o) {
         if (channel.endsWith(".dlq")) {
-            synchronized (pub) {
-                try {
-                    declareDlq(pub, channel);
-                } catch (java.io.IOException e) {
-                    throw new DispatchException("PSO_DISPATCH_PUBLISH_FAILED", "cannot declare " + channel + " (" + e.getClass().getSimpleName() + ")", e);
-                }
+            writing.lock();
+            try {
+                declareDlq(pub, channel);
+            } catch (java.io.IOException e) {
+                throw new DispatchException("PSO_DISPATCH_PUBLISH_FAILED", "cannot declare " + channel + " (" + e.getClass().getSimpleName() + ")", e);
+            } finally {
+                writing.unlock();
             }
         }
         return send(channel, body, "dead", null, o);
@@ -164,21 +282,7 @@ public final class RabbitMqAdapter implements DispatchAdapter, com.pso.dispatch.
             headers.putAll(o.headers());
         }
         AMQP.BasicProperties props = new AMQP.BasicProperties.Builder().deliveryMode(2).contentType("application/json").messageId(messageId).headers(headers).build();
-        synchronized (pub) { // a channel is not safe for concurrent publish + confirm
-            try {
-                declareExchange(pub, channel);
-                pub.basicPublish(ex(channel), routingKey, true, props, body);
-                pub.waitForConfirmsOrDie(o.timeoutMillis() > 0 ? o.timeoutMillis() : 30_000);
-            } catch (java.util.concurrent.TimeoutException e) {
-                throw new DispatchException("PSO_DISPATCH_TIMEOUT", "publish to " + channel + " timed out");
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new DispatchException("PSO_DISPATCH_PUBLISH_FAILED", "publish to " + channel + " was interrupted");
-            } catch (java.io.IOException e) {
-                throw new DispatchException("PSO_DISPATCH_PUBLISH_FAILED", "publish to " + channel + " failed (" + e.getClass().getSimpleName() + ")", e);
-            }
-        }
-        if (returned.remove(messageId)) {
+        if (!transmit(channel, channel, ex(channel), routingKey, props, body, Deadline.of(o))) {
             throw new DispatchException("PSO_DISPATCH_UNROUTABLE", "no queue is bound to \"" + channel + "\" yet (no consumer group has declared its queue): the message was not accepted");
         }
         return new PublishResult(id != null ? id : messageId, channel, "rabbitmq", null, capabilities().publishAck());

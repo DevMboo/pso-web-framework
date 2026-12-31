@@ -24,6 +24,7 @@ With these defaults no broker is contacted, no consumer starts, no topic is crea
 | `pso.dispatch.enabled` | `false` | master switch |
 | `pso.dispatch.provider` | `none` | `redis`, `rabbitmq` or `kafka`; must match the installed starter |
 | `pso.dispatch.max-message-size` | `1MB` | upper bound for one envelope |
+| `pso.dispatch.publish-timeout` | `5s` | how long `publish` waits for the broker: `100ms` to `10m`, or `0s` for the 30 seconds of the transport. After it, a request that does not catch the error answers `503` ([what happened to the event](/dispatch/operate/reliability#when-the-broker-does-not-answer)) |
 | `consumer.concurrency` / `consumer.batch-size` | `1` / `10` | parallel handlers and read batch |
 | `retry.enabled`, `max-attempts`, `initial-delay`, `max-delay`, `multiplier` | `true`, `3`, `1s`, `30s`, `2.0` | retry budget and backoff |
 | `retry.mode` | `inline` | `inline`: in-process backoff while the message stays unacknowledged; `delayed`: broker-side delayed redelivery (below) |

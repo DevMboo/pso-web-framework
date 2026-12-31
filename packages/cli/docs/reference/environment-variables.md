@@ -87,7 +87,7 @@ related: [concepts/configuration, operations/local/environment-configuration, se
 | `PSO_DISPATCH_SIGNING_KEY` | this service's Dispatch signing key (at least 32 characters; environment only) |
 | `PSO_DISPATCH_TRUST_KEY_<SERVICE>` | the key of a publisher this service verifies (`users-service` is `PSO_DISPATCH_TRUST_KEY_USERS_SERVICE`; comma separated while rotating; environment only) |
 | `PSO_DISPATCH_IDEMPOTENCY_STORE`, `PSO_DISPATCH_IDEMPOTENCY_REDIS_URL` | `dispatch.idempotency.store` (`auto`, `memory`, `redis`) and `dispatch.idempotency.redisUrl` ([reliability](/dispatch/operate/reliability)) |
-| `PSO_DISPATCH_PUBLISH_TIMEOUT` | `dispatch.publishTimeout` (default `5s`, `0s` = no limit): how long an orchestrator waits for the broker when it publishes an event ([reliability](/dispatch/operate/reliability#when-the-broker-does-not-answer)) |
+| `PSO_DISPATCH_PUBLISH_TIMEOUT` | `dispatch.publishTimeout` (default `5s`, `0s` = no limit): how long an orchestrator waits for the broker when it publishes an event; in a Spring service it sets `pso.dispatch.publish-timeout`, where `0s` means 30 seconds ([reliability](/dispatch/operate/reliability#when-the-broker-does-not-answer)) |
 | `PSO_DISPATCH_RETRY_MODE`, `PSO_DISPATCH_RETRY_DELAYS` | `dispatch.retry.mode` (`inline` or `delayed`) and `dispatch.retry.delays` (`5s,30s,5m`): broker-side delayed redelivery, the same variables in the native runtimes ([reliability](/dispatch/operate/reliability)) |
 | `PSO_DIST_SIGNING_KEY_FILE` | path to the Ed25519 private key `pso dist pack` signs with (never the key itself) |
 | `PSO_DIST_TRUST` | comma separated public keys trusted by `pso dist verify` |

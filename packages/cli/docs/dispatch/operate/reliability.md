@@ -26,7 +26,7 @@ related: [dispatch/overview, dispatch/contracts, dispatch/operate/outbox, dispat
 
 ## When the broker does not answer
 
-In an orchestrator (NestJS, Fastify or PSO), `Dispatch.publish` waits at most `dispatch.publishTimeout`, `5s` by default. A shorter outage only makes the request slower. After the limit the call fails with one of two errors, and an action that does not catch it answers `503`:
+In an orchestrator (NestJS, Fastify or PSO), `Dispatch.publish` waits at most `dispatch.publishTimeout`, `5s` by default. In a Spring service, `PsoDispatch.publish` does the same with `pso.dispatch.publish-timeout`. A shorter outage only makes the request slower. After the limit the call fails with one of two errors, and an action that does not catch it answers `503`:
 
 | Error of `publish` | Answer (`code`) | What happened to the event |
 |---|---|---|
@@ -38,10 +38,11 @@ await this.dispatch.publish("orders.placed", payload, { id: orderId });         
 await this.dispatch.publish("orders.placed", payload, { timeoutMs: 2000 });        // another limit for one event
 ```
 
-- Change the limit with `dispatch.publishTimeout` or `PSO_DISPATCH_PUBLISH_TIMEOUT`: `100ms` to `10m`, or `0s` for no limit.
+- Change the limit with `dispatch.publishTimeout` or `PSO_DISPATCH_PUBLISH_TIMEOUT`: `100ms` to `10m`. `0s` means no limit in an orchestrator, and 30 seconds in a Spring service.
+- In Spring, both errors are a `BrokerUnavailableException`; `mayBeDelivered()` tells them apart. For one event: `publish(type, payload, new PsoDispatch.PublishInput(null, null, null, orderId, 2000))` gives the `id` and the limit in milliseconds.
 - RabbitMQ answers `PSO_EVENT_NOT_SENT` at once while the connection is lost. Kafka repeats a request by itself, so an outage is usually `PSO_EVENT_NOT_CONFIRMED`.
 - What the action did before publishing is not undone. When a saved record and its event must not be separated, use the [transactional outbox](/dispatch/operate/outbox) of the service.
-- The limit belongs to the orchestrators. The services in Java and in the native runtimes keep the behaviour of their own client.
+- The relay of the outbox has its own limit of 15 seconds and repeats by itself. The services in the native runtimes keep the behaviour of their own client.
 
 ## When Redis loses its data
 
@@ -133,7 +134,7 @@ A consumer whose handler always fails, with `max-attempts 3`: three `WARN consum
 
 | Symptom | Cause | Check | Fix |
 |---|---|---|---|
-| `503` with `PSO_EVENT_NOT_SENT` or `PSO_EVENT_NOT_CONFIRMED` | the broker did not answer within `dispatch.publishTimeout` | `pso dispatch:doctor` | start the broker or correct its address; see [When the broker does not answer](#when-the-broker-does-not-answer) |
+| `503` with `PSO_EVENT_NOT_SENT` or `PSO_EVENT_NOT_CONFIRMED` | the broker did not answer within `dispatch.publishTimeout` (Spring: `pso.dispatch.publish-timeout`) | `pso dispatch:doctor` | start the broker or correct its address; see [When the broker does not answer](#when-the-broker-does-not-answer) |
 | duplicates | all providers are at-least-once | the handler | make it idempotent; deduplicate on the event `id` |
 | messages in `<channel>.dlq` (the `pso.dispatch.dead_letter_depth` gauge, Studio's Dispatch backlog panel) | the retry budget ended | the consumer logs under the message's correlation id | fix the cause, then replay deliberately |
 | events lost when a service crashes between saving and publishing | publishing after the database commit is not atomic | the code path | use the transactional outbox ([tutorial](/tutorials/transactional-outbox)) |

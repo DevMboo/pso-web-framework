@@ -6,7 +6,7 @@ import com.pso.dispatch.DispatchAdapter.PublishResult;
 /** The provider-independent application API: inject it with constructor injection and publish declared events. */
 public interface PsoDispatch {
 
-    /** Optional metadata of a publication. All fields are nullable; {@code timeoutMillis} 0 means the transport default. */
+    /** Optional metadata of a publication. All fields are nullable; {@code timeoutMillis} 0 means {@code pso.dispatch.publish-timeout}. */
     record PublishInput(String correlationId, String causationId, String key, String id, long timeoutMillis) {
         public static PublishInput none() {
             return new PublishInput(null, null, null, null, 0);
@@ -16,6 +16,8 @@ public interface PsoDispatch {
     /**
      * Validates the payload against the declared contract and hands the event to the transport. The result's {@code acknowledgement}
      * states exactly what the transport guaranteed when publish returned (see provider capabilities); it never means "consumed".
+     *
+     * @throws BrokerUnavailableException the broker did not answer within the limit; it says whether the event may still be delivered
      */
     PublishResult publish(String type, Object payload, PublishInput input);
 

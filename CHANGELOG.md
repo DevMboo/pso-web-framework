@@ -11,15 +11,15 @@ are `0.3.2` and PSO Java is `0.3.2`, because its libraries changed since `0.3.0-
 
 The files of this release were replaced on 2026-12-29 and the version number stayed the same. The first files (2026-12-26) do not have what
 this section lists. `pso update install` refuses a version that is already installed, so an installation made from them is replaced by
-extracting the new ZIP into a new folder. The Java libraries and the native development kits changed on 2026-12-30, for Dispatch on Redis, and
-keep their numbers: after replacing the CLI, follow "From an earlier 0.3.2" in the migration guide.
+extracting the new ZIP into a new folder. The native development kits changed on 2026-12-30, for Dispatch on Redis, and the
+Java libraries for the same and again on 2026-12-31, for the limit of `PsoDispatch.publish`. They keep their numbers: after replacing the CLI, follow "From an earlier 0.3.2" in the migration guide.
 They were replaced three more times on the same day: for the correction of `pso release:logs`, for the corrections of `pso deploy:init` and of
 Kubernetes updates, and for HTTPS services on a Kubernetes connection. On 2026-12-30 they were replaced eight more times, for the correction of
 `pso release:logs` on Kubernetes, for the log of a failed rollout, for mutual TLS and certificates of cert-manager on a Kubernetes
 connection, for the Fastify orchestrator, for Channels, Dispatch and files in the NestJS and Fastify orchestrators, for the limit of
 `Dispatch.publish` with the corrections found in the complete container environment, and for consumers that go on after Redis lost its data,
-with the corrected liveness probe. On 2026-12-31 they were replaced once more, for that probe in releases through a Kubernetes connection. All
-of it is below. Compare the SHA-256 with the release page.
+with the corrected liveness probe. On 2026-12-31 they were replaced twice, for that probe in releases through a Kubernetes connection, and for
+the limit of `PsoDispatch.publish` in Spring services with a correction for RabbitMQ. All of it is below. Compare the SHA-256 with the release page.
 
 #### Changed
 - **`pso create orchestrator <name>` creates a NestJS orchestrator.** The orchestrator PSO always had is `--runtime pso` (`--runtime node`
@@ -28,6 +28,9 @@ of it is below. Compare the SHA-256 with the release page.
 - **`Dispatch.publish` waits at most 5 seconds for the broker, in the three orchestrators.** It waited without a limit, and an event given up by
   the caller could still be delivered later. The request is now answered with `503`: `PSO_EVENT_NOT_SENT` (not sent, never delivered later) or
   `PSO_EVENT_NOT_CONFIRMED` (sent, may still arrive). `dispatch.publishTimeout` or `PSO_DISPATCH_PUBLISH_TIMEOUT` changes the limit; `0s` removes it.
+- **`PsoDispatch.publish` of a Spring service waits at most 5 seconds for the broker**, and a request that does not catch the error is answered
+  with the same two `503` problems. It waited 30 seconds, and longer when Kafka or another publication on RabbitMQ blocked it, and the answer was
+  `500`. `pso.dispatch.publish-timeout` or `PSO_DISPATCH_PUBLISH_TIMEOUT` changes the limit; `0s` restores the 30 seconds. The outbox does not change.
 
 #### Added
 - `files` of a Kubernetes connection reads a Secret that another tool keeps, such as a certificate of cert-manager:
@@ -70,6 +73,8 @@ of it is below. Compare the SHA-256 with the release page.
   documentation: Operations > Kubernetes.
 
 #### Fixed
+- A Spring service with RabbitMQ publishes again after a confirm that took too long. The first one closed its channel, and every later
+  publication failed until the service was restarted.
 - Dispatch on Redis goes on after Redis lost its data (a restart without persistence, a failover to an empty replica, a deleted stream), in every
   runtime. Consumers kept running with a healthy status and received nothing until they were restarted. They create their consumer group again, read
   what was published meanwhile, and write a warning. Events that were only in the lost data stay lost: persist or replicate Redis.

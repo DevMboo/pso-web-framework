@@ -181,8 +181,13 @@ public class PsoDispatchAutoConfiguration {
             boolean memory = idempotency instanceof IdempotencyStore.Memory;
             org.slf4j.LoggerFactory.getLogger(PsoDispatchAutoConfiguration.class).info("dispatch idempotency store: {} ({}), retention {}", idempotency.getClass().getSimpleName(),
                 memory ? "per process: not durable, not shared between instances; handlers must be idempotent" : "provided by the application or the provider starter", d.getIdempotency().getRetention());
-            return new DispatchRuntime(settings, adapter, registry, idempotency, mapper.getIfAvailable(() -> new ObjectMapper().findAndRegisterModules()), trust(d))
-                .idempotencyLease(d.getIdempotency().getLease())
+            DispatchRuntime runtime = new DispatchRuntime(settings, adapter, registry, idempotency, mapper.getIfAvailable(() -> new ObjectMapper().findAndRegisterModules()), trust(d));
+            try {
+                runtime.publishTimeout(d.getPublishTimeout());
+            } catch (com.pso.dispatch.DispatchException e) {
+                throw new IllegalStateException(e.code() + ": pso.dispatch." + e.getMessage(), e);
+            }
+            return runtime.idempotencyLease(d.getIdempotency().getLease())
                 // W3C Trace Context through the envelope when pso-observability-starter (or the application) provides a DispatchTracing
                 .tracing(tracing.getIfAvailable(() -> com.pso.dispatch.DispatchTracing.NONE));
         }

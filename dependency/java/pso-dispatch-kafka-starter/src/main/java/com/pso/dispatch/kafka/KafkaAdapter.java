@@ -1,5 +1,7 @@
 package com.pso.dispatch.kafka;
 
+import com.pso.dispatch.BrokerUnavailableException;
+import com.pso.dispatch.Deadline;
 import com.pso.dispatch.DelayedRetry;
 import com.pso.dispatch.DispatchAdapter;
 import com.pso.dispatch.DispatchException;
@@ -8,7 +10,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,7 +55,8 @@ public final class KafkaAdapter implements DispatchAdapter, com.pso.dispatch.Bac
     private final Config cfg;
     private KafkaProducer<String, byte[]> producer;
     private Admin admin;
-    private final Set<String> topics = new HashSet<>();
+    private final Set<String> topics = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.concurrent.locks.ReentrantLock preparing = new java.util.concurrent.locks.ReentrantLock();
 
     public KafkaAdapter(Config cfg) {
         this.cfg = cfg;
@@ -97,6 +99,7 @@ public final class KafkaAdapter implements DispatchAdapter, com.pso.dispatch.Bac
             p.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, "true");
             p.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, "30000");
             p.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, "15000");
+            p.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, String.valueOf(BLOCK_MILLIS));
             producer = new KafkaProducer<>(p);
         } catch (Exception e) {
             if (admin != null) {
@@ -107,18 +110,35 @@ public final class KafkaAdapter implements DispatchAdapter, com.pso.dispatch.Bac
         }
     }
 
-    private void ensureTopic(String topic) {
-        synchronized (topics) {
+    /** The client may block a caller for this long; {@link #send} repeats the call until its own limit. */
+    private static final int BLOCK_MILLIS = 100;
+
+    /** @param limit of a publication; null while subscribing, which has the time of the start-up */
+    private void ensureTopic(String topic, Deadline limit) {
+        if (topics.contains(topic)) {
+            return;
+        }
+        try {
+            if (limit == null) {
+                preparing.lock();
+            } else if (!preparing.tryLock(limit.left(), TimeUnit.MILLISECONDS)) {
+                throw BrokerUnavailableException.notSent(topic, limit.reason());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new DispatchException("PSO_DISPATCH_TOPOLOGY", "preparing topic " + topic + " was interrupted");
+        }
+        try {
             if (topics.contains(topic)) {
                 return;
             }
             try {
-                if (!admin.listTopics().names().get(15, TimeUnit.SECONDS).contains(topic)) {
+                if (!admin.listTopics().names().get(limit == null ? 15_000 : limit.left(), TimeUnit.MILLISECONDS).contains(topic)) {
                     if (!cfg.createTopics()) {
                         throw new DispatchException("PSO_DISPATCH_TOPOLOGY_MISSING", "topic \"" + topic + "\" does not exist and pso.dispatch.kafka.topic-creation is REQUIRE");
                     }
                     try {
-                        admin.createTopics(List.of(new NewTopic(topic, cfg.partitions(), (short) cfg.replicationFactor()))).all().get(30, TimeUnit.SECONDS);
+                        admin.createTopics(List.of(new NewTopic(topic, cfg.partitions(), (short) cfg.replicationFactor()))).all().get(limit == null ? 30_000 : limit.left(), TimeUnit.MILLISECONDS);
                     } catch (ExecutionException e) {
                         if (!(e.getCause() instanceof org.apache.kafka.common.errors.TopicExistsException)) {
                             throw e;
@@ -129,8 +149,13 @@ public final class KafkaAdapter implements DispatchAdapter, com.pso.dispatch.Bac
             } catch (DispatchException e) {
                 throw e;
             } catch (Exception e) {
+                if (limit != null && e instanceof java.util.concurrent.TimeoutException) {
+                    throw BrokerUnavailableException.notSent(topic, limit.reason());
+                }
                 throw new DispatchException("PSO_DISPATCH_TOPOLOGY", "cannot prepare topic " + topic + " (" + e.getClass().getSimpleName() + ")", e);
             }
+        } finally {
+            preparing.unlock();
         }
     }
 
@@ -148,21 +173,46 @@ public final class KafkaAdapter implements DispatchAdapter, com.pso.dispatch.Bac
         if (producer == null) {
             throw new DispatchException("PSO_DISPATCH_NOT_CONNECTED", "Kafka adapter is not connected");
         }
-        ensureTopic(channel);
+        Deadline limit = Deadline.of(o);
+        ensureTopic(channel, limit);
         List<Header> headers = new ArrayList<>();
         if (o.headers() != null) {
             o.headers().forEach((k, v) -> headers.add(new RecordHeader(k, v.getBytes(StandardCharsets.UTF_8))));
         }
         try {
-            RecordMetadata m = producer.send(new ProducerRecord<>(channel, null, o.key(), body, headers)).get(o.timeoutMillis() > 0 ? o.timeoutMillis() : 30_000, TimeUnit.MILLISECONDS);
+            RecordMetadata m = handOver(new ProducerRecord<>(channel, null, o.key(), body, headers), limit).get(Math.max(1, limit.left()), TimeUnit.MILLISECONDS);
             return new PublishResult(id != null ? id : m.partition() + ":" + m.offset(), channel, "kafka", m.partition() + ":" + m.offset(), capabilities().publishAck());
         } catch (java.util.concurrent.TimeoutException e) {
-            throw new DispatchException("PSO_DISPATCH_TIMEOUT", "publish to " + channel + " timed out");
+            throw BrokerUnavailableException.notConfirmed(channel, limit.reason());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new DispatchException("PSO_DISPATCH_PUBLISH_FAILED", "publish to " + channel + " was interrupted");
         } catch (ExecutionException e) {
             throw new DispatchException("PSO_DISPATCH_PUBLISH_FAILED", "publish to " + channel + " failed (" + e.getCause().getClass().getSimpleName() + ")", e.getCause());
+        }
+    }
+
+    /**
+     * Gives the record to the client, which sends it from then on. Before that it needs the partitions of the topic and room in its buffer:
+     * a record refused for one of the two was not taken, so it is offered again until the limit.
+     */
+    private Future<RecordMetadata> handOver(ProducerRecord<String, byte[]> record, Deadline limit) throws InterruptedException {
+        while (true) {
+            Future<RecordMetadata> taken = producer.send(record);
+            if (!taken.isDone()) {
+                return taken;
+            }
+            try {
+                taken.get();
+                return taken;
+            } catch (ExecutionException e) {
+                if (!(e.getCause() instanceof org.apache.kafka.common.errors.TimeoutException)) {
+                    return taken;
+                }
+            }
+            if (limit.expired()) {
+                throw BrokerUnavailableException.notSent(record.topic(), limit.reason());
+            }
         }
     }
 
@@ -210,7 +260,7 @@ public final class KafkaAdapter implements DispatchAdapter, com.pso.dispatch.Bac
         List<String> tierTopics = new ArrayList<>();
         for (long ms : s.retryTiers()) {
             String topic = DelayedRetry.kafkaRetryTopic(s.channel(), s.group(), ms);
-            ensureTopic(topic);
+            ensureTopic(topic, null);
             tierTopics.add(topic);
         }
         Properties p = base();
@@ -306,7 +356,7 @@ public final class KafkaAdapter implements DispatchAdapter, com.pso.dispatch.Bac
     }
 
     private SubscriptionHandle subscribeMain(Subscription s) {
-        ensureTopic(s.channel());
+        ensureTopic(s.channel(), null);
         Properties p = base();
         p.put(ConsumerConfig.GROUP_ID_CONFIG, s.group());
         p.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
@@ -503,11 +553,7 @@ public final class KafkaAdapter implements DispatchAdapter, com.pso.dispatch.Bac
     @Override
     public long deadLetterDepth(String deadLetterChannel) throws Exception {
         Admin a = probeAdmin();
-        boolean known;
-        synchronized (topics) {
-            known = topics.contains(deadLetterChannel);
-        }
-        if (!known && !await(a.listTopics().names()).contains(deadLetterChannel)) {
+        if (!topics.contains(deadLetterChannel) && !await(a.listTopics().names()).contains(deadLetterChannel)) {
             return 0;
         }
         List<Map<TopicPartition, Long>> o = offsets(a, deadLetterChannel);

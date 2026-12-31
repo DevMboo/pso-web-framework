@@ -1,5 +1,6 @@
 package com.pso.spring.autoconfigure.problem;
 
+import com.pso.dispatch.BrokerUnavailableException;
 import com.pso.spring.autoconfigure.problem.Problems.FieldProblem;
 import jakarta.validation.ConstraintViolationException;
 import java.util.ArrayList;
@@ -169,6 +170,13 @@ public class PsoProblemAdvice extends ResponseEntityExceptionHandler {
      */
     @ExceptionHandler(Exception.class)
     ResponseEntity<Object> unexpected(Exception ex, WebRequest request) {
+        // the event broker did not answer: not a defect of the application, and the caller must know whether the event can still arrive
+        for (Throwable t = ex; t != null && t.getCause() != t; t = t.getCause()) {
+            if (t instanceof BrokerUnavailableException b) {
+                LOG.warn("event not published: {} correlationId={} path={}", b.getMessage(), Problems.correlationId(), path(request));
+                return problem(Problems.body(b.mayBeDelivered() ? "event_not_confirmed" : "event_not_sent", 503, Problems.correlationId(), path(request), null, null), null);
+            }
+        }
         if (errorDetails) {
             LOG.error("unhandled exception: {} correlationId={} origin={} path={}", ex.getClass().getName(), Problems.correlationId(), origin(ex), path(request), ex);
         } else {

@@ -1,5 +1,7 @@
 package com.pso.dispatch.redis;
 
+import com.pso.dispatch.BrokerUnavailableException;
+import com.pso.dispatch.Deadline;
 import com.pso.dispatch.DelayedRetry;
 import com.pso.dispatch.DispatchAdapter;
 import com.pso.dispatch.DispatchException;
@@ -114,11 +116,22 @@ public final class RedisStreamsAdapter implements DispatchAdapter, com.pso.dispa
         if (o.headers() != null) {
             o.headers().forEach((k, v) -> fields.put("h:" + k, v.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         }
+        Deadline limit = Deadline.of(o);
+        io.lettuce.core.RedisFuture<String> reply = null;
         try {
-            String position = conn.async().xadd(channel, XAddArgs.Builder.maxlen(cfg.maxLength()).approximateTrimming(), fields).get(o.timeoutMillis() > 0 ? o.timeoutMillis() : 30_000, TimeUnit.MILLISECONDS);
+            // without a connection the client would keep the command and send it after the caller gave up
+            while (!conn.isOpen()) {
+                if (limit.expired()) {
+                    throw BrokerUnavailableException.notSent(channel, limit.reason());
+                }
+                Thread.sleep(Math.min(20, limit.left() + 1));
+            }
+            reply = conn.async().xadd(channel, XAddArgs.Builder.maxlen(cfg.maxLength()).approximateTrimming(), fields);
+            String position = reply.get(Math.max(1, limit.left()), TimeUnit.MILLISECONDS);
             return new PublishResult(id != null ? id : position, channel, "redis", position, capabilities().publishAck());
         } catch (java.util.concurrent.TimeoutException e) {
-            throw new DispatchException("PSO_DISPATCH_TIMEOUT", "publish to " + channel + " timed out");
+            reply.cancel(true); // not repeated after a reconnection
+            throw BrokerUnavailableException.notConfirmed(channel, limit.reason());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new DispatchException("PSO_DISPATCH_PUBLISH_FAILED", "publish to " + channel + " was interrupted");

@@ -46,7 +46,7 @@ export const PSO_SCHEMA: Record<string, unknown> = {
     header: { "max-size": 1 }, timeouts: { connection: 1, "async-request": 1 }, concurrency: { "max-requests": 1 },
   },
   dispatch: {
-    enabled: 1, provider: 1, "max-message-size": 1, // provider "memory" (pso-dispatch-test) belongs to the test profile only: SPR015
+    enabled: 1, provider: 1, "max-message-size": 1, "publish-timeout": 1, // provider "memory" (pso-dispatch-test) belongs to the test profile only: SPR015
     consumer: { concurrency: 1, "batch-size": 1 },
     retry: { enabled: 1, "max-attempts": 1, "initial-delay": 1, "max-delay": 1, multiplier: 1, mode: 1, delays: 1 }, // mode inline|delayed (DelayedRetry)
     "dead-letter": { enabled: 1 }, observability: { enabled: 1, "backlog-interval": 1, "backlog-timeout": 1 }, idempotency: { retention: 1, lease: 1 },

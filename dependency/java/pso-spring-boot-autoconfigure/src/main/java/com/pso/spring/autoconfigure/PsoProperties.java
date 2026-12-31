@@ -738,6 +738,8 @@ public class PsoProperties {
          */
         @NotBlank @Pattern(regexp = "^(none|redis|rabbitmq|kafka|memory)$", message = "must be one of none, redis, rabbitmq, kafka (or memory, in tests only)") private String provider = "none";
         @NotNull private DataSize maxMessageSize = DataSize.ofMegabytes(1);
+        /** How long publish() waits for the broker: 100ms to 10m, or 0s for the limit of the transport (30 s). The outbox has its own. */
+        @NotNull private Duration publishTimeout = Duration.ofSeconds(5);
         @Valid private final DispatchConsumer consumer = new DispatchConsumer();
         @Valid private final DispatchRetry retry = new DispatchRetry();
         @Valid private final DispatchDeadLetter deadLetter = new DispatchDeadLetter();
@@ -766,6 +768,8 @@ public class PsoProperties {
         public void setProvider(String provider) { this.provider = provider; }
         public DataSize getMaxMessageSize() { return maxMessageSize; }
         public void setMaxMessageSize(DataSize v) { this.maxMessageSize = v; }
+        public Duration getPublishTimeout() { return publishTimeout; }
+        public void setPublishTimeout(Duration v) { this.publishTimeout = v; }
         public DispatchConsumer getConsumer() { return consumer; }
         public DispatchRetry getRetry() { return retry; }
         public DispatchDeadLetter getDeadLetter() { return deadLetter; }

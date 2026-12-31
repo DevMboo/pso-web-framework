@@ -87,6 +87,8 @@ public final class DispatchRuntime implements PsoDispatch {
     private final AtomicLong contended = new AtomicLong(), leaseLost = new AtomicLong();
     /** how long a claim on an event id lives without being renewed; renewed while the handler runs (see {@link #idempotencyLease}) */
     private volatile long leaseMillis = 30_000;
+    /** how long publish() waits for the broker (see {@link #publishTimeout}) */
+    private volatile long publishTimeoutMillis = 5_000;
     private final java.util.concurrent.ScheduledExecutorService renewals = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "pso-dispatch-lease");
         t.setDaemon(true);
@@ -199,6 +201,18 @@ public final class DispatchRuntime implements PsoDispatch {
     }
 
     /**
+     * Sets how long {@link #publish} waits for the broker (default 5 s) when the publication names no limit of its own. Zero leaves it to
+     * the transport, which waits 30 s. The outbox and dead letters are not affected: nobody waits for them.
+     */
+    public DispatchRuntime publishTimeout(java.time.Duration limit) {
+        if (limit == null || !limit.isZero() && (limit.compareTo(java.time.Duration.ofMillis(100)) < 0 || limit.compareTo(java.time.Duration.ofMinutes(10)) > 0)) {
+            throw new DispatchException("PSO_DISPATCH_PUBLISH_TIMEOUT", "publish-timeout must be 0s (the limit of the transport) or between 100ms and 10m");
+        }
+        this.publishTimeoutMillis = limit.toMillis();
+        return this;
+    }
+
+    /**
      * The transport headers of a message this service publishes on {@code channel} with exactly these bytes: its signature when a
      * signing key is configured, nothing otherwise. Used by publish() and by the transactional outbox relay.
      */
@@ -294,7 +308,7 @@ public final class DispatchRuntime implements PsoDispatch {
         try {
             Prepared p = prepare(type, payload, in); // inside the producer span: the envelope carries its context
             try {
-                PublishResult r = adapter.publish(p.channel(), p.envelope(), new PublishOptions(p.key(), in.timeoutMillis(), signatureHeaders(p.channel(), p.envelope().bytes())));
+                PublishResult r = adapter.publish(p.channel(), p.envelope(), new PublishOptions(p.key(), in.timeoutMillis() > 0 ? in.timeoutMillis() : publishTimeoutMillis, signatureHeaders(p.channel(), p.envelope().bytes())));
                 published.incrementAndGet();
                 return r;
             } catch (DispatchException e) {

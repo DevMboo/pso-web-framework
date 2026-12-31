@@ -66,14 +66,29 @@ public final class Problems {
         kind("rate_limit_unavailable", 503, "PSO_RATE_LIMIT_UNAVAILABLE", "Rate limiting unavailable", "The shared rate limit backend is unavailable and the policy is to refuse requests."),
         kind("upstream_timeout", 504, "PSO_UPSTREAM_TIMEOUT", "Upstream timeout", "An upstream service did not answer in time."));
 
+    /** The answers when an event could not be published (outside the catalog every runtime shares, as in the orchestrators). */
+    private static final List<Kind> EVENT_KINDS = List.of(
+        kind("event_not_sent", 503, "PSO_EVENT_NOT_SENT", "Event not sent", "The event broker is not available. The event was not sent; try again later."),
+        kind("event_not_confirmed", 503, "PSO_EVENT_NOT_CONFIRMED", "Event not confirmed", "The event broker did not confirm the event in time. The event may still be delivered."));
+
+    private static Kind find(String legacy) {
+        for (List<Kind> kinds : List.of(CATALOG, EVENT_KINDS)) {
+            for (Kind k : kinds) {
+                if (k.legacy().equals(legacy)) {
+                    return k;
+                }
+            }
+        }
+        return null;
+    }
+
     private Problems() {
     }
 
     public static Kind kind(String legacy) {
-        for (Kind k : CATALOG) {
-            if (k.legacy().equals(legacy)) {
-                return k;
-            }
+        Kind k = find(legacy);
+        if (k != null) {
+            return k;
         }
         throw new IllegalArgumentException("unknown problem kind: " + legacy);
     }
@@ -103,12 +118,7 @@ public final class Problems {
     /** Builds the problem body (a plain ordered map, so it serializes identically everywhere). */
     public static Map<String, Object> body(String legacy, int statusIfUnknown, String correlationId, String instancePath, List<FieldProblem> errors, String detailOverride) {
         Map<String, Object> m = new LinkedHashMap<>();
-        Kind k = null;
-        for (Kind c : CATALOG) {
-            if (c.legacy().equals(legacy)) {
-                k = c;
-            }
-        }
+        Kind k = find(legacy);
         if (k != null) {
             m.put("type", "urn:pso:problem:" + k.slug());
             m.put("title", k.title());
