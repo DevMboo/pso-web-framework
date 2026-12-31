@@ -29,7 +29,8 @@ export class KindCluster {
   async start(): Promise<void> {
     if (reuse) { const [kc, ctx, reg] = reuse.split("|"); this.kubeconfig = kc!; this.context = ctx!; this.registryHost = reg!; return; }
     const cfg = join(this.dir, "kind.yaml");
-    writeFileSync(cfg, "kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\ncontainerdConfigPatches:\n- |-\n  [plugins.\"io.containerd.cri.v1.images\".registry]\n    config_path = \"/etc/containerd/certs.d\"\n");
+    // etcd in memory (/tmp of the node is a tmpfs): on a slow disk its writes take seconds and the control plane restarts in the middle of a test
+    writeFileSync(cfg, "kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\nkubeadmConfigPatches:\n- |-\n  kind: ClusterConfiguration\n  etcd:\n    local:\n      dataDir: /tmp/etcd\ncontainerdConfigPatches:\n- |-\n  [plugins.\"io.containerd.cri.v1.images\".registry]\n    config_path = \"/etc/containerd/certs.d\"\n");
     this.created = true;
     must(sh(kindBin!, ["create", "cluster", "--name", this.name, "--image", NODE_IMAGE, "--config", cfg, "--kubeconfig", this.kubeconfig, "--wait", "180s"], { timeout: 900_000 }), "kind create cluster");
     // a FIXED loopback port: with Docker Desktop an ephemeral published port is not the same inside the engine's VM, where `docker push` runs

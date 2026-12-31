@@ -77,6 +77,8 @@ with the corrected liveness probe. All of it is below. Compare the SHA-256 with 
   `"overrides": { "@module-federation/dts-plugin": { "ws": "^8.23.2" } }` to `package.json` and install again.
 - `pso deploy:init` gives an orchestrator `/health/live` as the liveness probe, for Kubernetes, Container Apps and Cloud Run. It was `/health/ready`,
   so an outage of Redis restarted healthy orchestrators again and again. In files written before, change that path or write them again with `--force`.
+  A release through a Kubernetes connection does the same for an orchestrator of the workspace whose declaration has no `health.path`; the next
+  `pso release:deploy` changes the probe. Other services keep the paths they declare.
 - `pso docker:up`: a volume of `services.<name>.volumes` belongs to the user the service runs as. It belonged to root, so a service that stores
   files in it did not start.
 - `pso channels:enable` in a Spring service without a database adds `spring-tx`. That service did not start once Dispatch was enabled. Run the

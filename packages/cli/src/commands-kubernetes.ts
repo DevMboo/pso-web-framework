@@ -4,6 +4,7 @@ import {
   CloudError, NOT_ON_KUBERNETES, describeConnection, kubeManifest, loadImages, rbacManifests, redactValue, validateDeployment,
   type Cloud, type DeploymentDecl, type KubeDeployment, type KubePlan, type KubernetesProvider, type SignedManifest,
 } from "@pso/deploy";
+import { loadWorkspace, orchestratorsOf } from "@pso/core";
 import { CliError } from "./fsx.ts";
 import { str } from "./args.ts";
 import { emit, json, type Ctx } from "./commands.ts";
@@ -40,6 +41,19 @@ export const KUBE_ROUTED = new Set([...ENV_COMMANDS, ...CONN_COMMANDS, "connecti
 
 const notHere = (cmd: string): never => { throw new CliError(`\`pso ${cmd}\` does not apply to a Kubernetes connection: ${NOT_ON_KUBERNETES}`, GUIDANCE[cmd] ? GUIDANCE[cmd][0]!.toUpperCase() + GUIDANCE[cmd].slice(1) : undefined); };
 const signedFrom = (ctx: Ctx): SignedManifest | undefined => { const f = str(ctx.flags["signed"]); if (!f) return undefined; try { return JSON.parse(readFileSync(f, "utf8")) as SignedManifest; } catch { throw new CliError(`cannot read the signed manifest ${f}`, "Create one with pso release:sign"); } };
+
+const READY = "/health/ready", LIVE = "/health/live";
+/**
+ * Without `health.path` the liveness probe is the readiness one, and an outage of Redis would restart healthy orchestrators. The ones of this
+ * workspace answer /health/live, which looks at no dependency. Every other service keeps what its declaration says: PSO cannot know that an
+ * application it did not generate has that path, and a liveness probe that answers 404 restarts it for ever.
+ */
+export function withOrchestratorLiveness(root: string, decl: DeploymentDecl): DeploymentDecl {
+  const ws = loadWorkspace(root).config; if (!ws) return decl;
+  const names = new Set(orchestratorsOf(ws).map((s) => s.name));
+  const fix = <T extends NonNullable<DeploymentDecl["service"]>>(s: T): T => (names.has(s.name) && s.health?.path === undefined && (s.health?.readyPath ?? READY) === READY ? { ...s, health: { ...s.health, path: LIVE, readyPath: READY } } : s);
+  return { ...decl, ...(decl.service ? { service: fix(decl.service) } : {}), ...(decl.services ? { services: decl.services.map(fix) } : {}) };
+}
 
 export function formatKubePlan(p: KubePlan): string {
   const L: string[] = [];
@@ -78,6 +92,7 @@ function environmentAdd(ctx: Ctx, cloud: Cloud, root: string): number {
     service: { name: service, runtime, port, instances: 2, health: { readyPath: runtime === "java" ? "/actuator/health" : "/health/ready", timeoutSeconds: 300 }, shutdownGraceSeconds: 30, route: { path: "/" } },
     strategy: strategy === "recreate" ? { type: "recreate", downtimeAcknowledged: true, autoRollback: true, retention: { keep: 5 } } : { type: "rolling", autoRollback: true, retention: { keep: 5 } },
   };
+  decl["service"] = withOrchestratorLiveness(root, decl as unknown as DeploymentDecl).service;
   const errs = validateDeployment(decl).filter((d) => d.level === "error"); if (errs.length) throw new CliError(`the generated declaration is invalid:\n${errs.map((e) => `  ${e.path}: ${e.message}`).join("\n")}`);
   const files: Record<string, string> = {
     [`deploy/${envName}.deployment.pso.ts`]: `import { defineDeployment } from "@pso/deploy";\n\n// Deploys to the Kubernetes namespace of the connection "${conn}" (a kubeconfig context; no credential is stored by PSO).\n// The release is ${imagesPath}: one image per service, pinned to a digest, signed with \`pso release:sign\`. Read statically: nothing here is executed.\nexport default defineDeployment(${JSON.stringify(decl, null, 2)});\n`,
@@ -136,6 +151,7 @@ export async function kubeCommand(cmd: string, ctx: Ctx, d: KubeDeps): Promise<n
   if (!declKube) throw new CliError(`"${e.conn}" is a Kubernetes connection but ${e.decl.environment} declares connection.provider "${e.decl.connection.provider}"`, 'Set connection: { provider: "kubernetes", credentials: "' + e.conn + '" } (see operations/servers/kubernetes)');
   if (!rec) throw new CliError(`no connection named "${e.conn}"`, "Add it with pso connection:add <name> --provider kubernetes --context <context> --namespace <namespace>");
   if (GUIDANCE[cmd]) return notHere(cmd);
+  e.decl = withOrchestratorLiveness(e.root, e.decl);
   if (e.overrides.length) throw new CliError("--branch/--tag/--commit do not apply to a Kubernetes release (the images file is the release)");
   const k: KubernetesProvider = e.cloud.kube(e.conn); const app = e.decl.name; const audit = (ev: string, data: Record<string, unknown>) => e.cloud.store.audit(ev, { connection: e.conn, provider: "kubernetes", ...data });
   const follow = (line: string): void => { if (!json(ctx)) ctx.print(line); };

@@ -11,6 +11,7 @@ import { checkDescriptor } from "../src/deploy-templates.ts";
 import { setCloudFactory, setInput, defaultInput } from "../src/commands-cloud.ts";
 import { BASE_IMAGE, KindCluster, must, reuse, sh, skipReason } from "./kind.ts";
 import { pso } from "./helpers.ts";
+import { withOrchestratorLiveness } from "../src/commands-kubernetes.ts";
 
 /**
  * The Kubernetes connection provider against a REAL cluster: kind (Kubernetes in Docker) with a pinned node image, a local registry the cluster
@@ -173,6 +174,23 @@ test("files from a Secret of another tool (cert-manager): declared by name and k
   for (const [bad, why] of [[{ secret: "catalog-tls" }, /is \{ secret/], [{ secret: "catalog-tls", key: "tls.crt", optional: true }, /is \{ secret/], [{ secret: "Catalog_TLS", key: "tls.crt" }, /name of a Kubernetes Secret/], [{ secret: "a", key: "../x" }, /name of a Kubernetes Secret/],
     [{ secret: "a", key: "-----BEGIN PRIVATE KEY-----" }, /never the content|looks like a credential/], [{ secret: "pso-secret-shop-ca", key: "value" }, /belongs to PSO/]] as const) assert.match(errs({ [`${T}/x`]: bad }), why, JSON.stringify(bad));
   assert.match(validateDeployment({ name: "shop", environment: "production", connection: { provider: "ssh", credentials: "vps" }, source: { provider: "artifact", path: "x.tgz" }, service: { name: "app", runtime: "node", start: ["node", "x.js"], files }, strategy: { type: "recreate", downtimeAcknowledged: true } } as never).map((x) => x.code).join(), /PSO-DEC-K8S-ONLY/);
+});
+
+test("the liveness of an orchestrator of the workspace does not depend on Redis; every other declaration is left as it is", async () => {
+  const base = mkdtempSync(join(tmpdir(), "pso-k8s-live-")), root = join(base, "shop");
+  try {
+    for (const [cwd, ...argv] of [[base, "create", "workspace", "shop"], [root, "create", "orchestrator", "orchestrator"]] as string[][]) { const r = await pso(cwd!, ...argv); assert.equal(r.code, 0, r.out + r.err); }
+    const health = (h: object | undefined, name = "orchestrator") => { const d = { ...decl("prod"), services: [{ ...decl("prod").services![0]!, name, health: h }] } as DeploymentDecl; return withOrchestratorLiveness(root, d).services![0]!.health; };
+    assert.deepEqual(health({ readyPath: "/health/ready", timeoutSeconds: 90 }), { path: "/health/live", readyPath: "/health/ready", timeoutSeconds: 90 });
+    assert.deepEqual(health(undefined), { path: "/health/live", readyPath: "/health/ready" });
+    assert.deepEqual(health({ path: "/up", readyPath: "/health/ready" }), { path: "/up", readyPath: "/health/ready" }, "a declared path wins");
+    assert.deepEqual(health({ readyPath: "/ok" }), { readyPath: "/ok" }, "its own readiness path");
+    assert.deepEqual(health({ readyPath: "/health/ready" }, "catalog"), { readyPath: "/health/ready" }, "not an orchestrator of the workspace");
+    const d = decl("prod"); assert.equal(withOrchestratorLiveness(base, d), d, "no workspace");
+    const probes = (x: DeploymentDecl, name: string) => { const c = (renderRelease(x, Object.fromEntries(x.services!.map((s) => [s.name, "r/a@sha256:" + "a".repeat(64)])), { release: "s1-x", sequence: 1, signerKeyId: "k", manifestSha256: "m", highestSequence: 1, knownGood: [] }, "shop").find((o) => o.kind === "Deployment" && o.metadata.name === name) as any).spec.template.spec.containers[0]; return [c.readinessProbe.httpGet.path, c.livenessProbe.httpGet.path]; };
+    const all = withOrchestratorLiveness(root, d);
+    assert.deepEqual([probes(all, "orchestrator"), probes(all, "catalog")], [["/health/ready", "/health/live"], ["/health/ready", "/health/ready"]]);
+  } finally { rmSync(base, { recursive: true, force: true }); }
 });
 
 test("release:logs reads every pod of a service, except one that is still being stopped", () => {
@@ -404,6 +422,9 @@ test("two orchestrators on a real cluster: the generated descriptors are accepte
     await ok(root, "release:deploy", "production", "--signed", signed, "--yes");
     const env = (n: string) => Object.fromEntries((JSON.parse(k.kubectl(["-n", ns, "get", "deployment", n, "-o", "json"])).spec.template.spec.containers[0].env as Array<{ name: string; value?: string }>).map((e) => [e.name, e.value]));
     assert.equal(env("gateway")["RATE_LIMIT_PREFIX"], undefined); assert.equal(env("backoffice")["RATE_LIMIT_PREFIX"], "pso:rl:backoffice:"); assert.equal(env("backoffice")["PSO_CHANNELS_REDIS_PREFIX"], "pso:channels:backoffice");
+
+    const live = (n: string) => JSON.parse(k.kubectl(["-n", ns, "get", "deployment", n, "-o", "json"])).spec.template.spec.containers[0].livenessProbe.httpGet.path as string;
+    assert.deepEqual(["gateway", "backoffice", "catalog"].map(live), ["/health/live", "/health/live", "/health/ready"], "an outage of Redis restarts no orchestrator");
 
     // from a pod: every orchestrator answers anyone and reaches the service; a stranger does not reach the service
     const get = (from: string[], url: string) => k.try(["-n", ns, "exec", ...from, "--", "node", "-e", `fetch(${JSON.stringify(url)},{signal:AbortSignal.timeout(5000)}).then(r=>r.json()).then(j=>console.log(j.service),()=>console.log("blocked"))`]).stdout.trim();

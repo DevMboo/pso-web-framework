@@ -140,7 +140,7 @@ What PSO renders for each service is the same hardened posture as [`pso deploy:i
 | `strategy: rolling` | RollingUpdate with `maxUnavailable: 0`, `maxSurge: 1`: the old pods serve until the new ones are ready (one instance is enough) |
 | `strategy: recreate` (`downtimeAcknowledged: true`) | Recreate: the old pods stop first |
 | `instances` | `replicas` |
-| `health.readyPath` / `health.path` | readiness / liveness probe paths. Without `path`, both use `readyPath`: give an orchestrator `path: "/health/live"`, or an outage of Redis restarts it |
+| `health.readyPath` / `health.path` | readiness / liveness probe paths. Without `path`, both use `readyPath`, except for an orchestrator of the workspace: its liveness is `/health/live`, so an outage of Redis does not restart it. PSO recognizes it by its name in `pso.workspace.json`; under another name, declare `path: "/health/live"` |
 | `health.scheme: "https"` | both probes use HTTPS, for a service that serves HTTPS itself |
 | `health.clientCertificate` | both probes run inside the container and present a certificate, for a service that requires one ([mutual TLS](#mutual-tls-with-a-service)) |
 | `health.timeoutSeconds` | the rollout deadline (`progressDeadlineSeconds`), 30 to 3600 seconds, default 300 |

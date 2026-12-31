@@ -70,14 +70,17 @@ async function workspace(framework: string): Promise<string> {
 interface Answer { status: number; type: string; text: string; sha: string; headers: Record<string, string>; ms: number }
 interface Call { method?: string; path: string; token?: string | undefined; json?: unknown; file?: { data: string; fields?: Record<string, string> } }
 interface Line { i: number; type?: string; payload?: { document: string }; on?: boolean; error?: string; http?: number }
-const ASK = `const {createHash}=require("crypto"),base=process.argv[1],out=[];
+// a new connection per call (every replica answers), kept alive as a browser does: with "connection: close" Node hangs up on a refused upload before the client reads the answer
+const ASK = `const {createHash}=require("crypto"),http=require("http"),base=process.argv[1],out=[];
 (async()=>{for(const c of JSON.parse(require("fs").readFileSync(0,"utf8"))){
-  const h={connection:"close",...(c.token?{authorization:"Bearer "+c.token}:{})};let body;
+  const h={...(c.token?{authorization:"Bearer "+c.token}:{})};let body;
   if(c.json){h["content-type"]="application/json";body=JSON.stringify(c.json)}
-  if(c.file){body=new FormData();body.set("title","Invoice");for(const [a,b] of Object.entries(c.file.fields??{}))body.set(a,b);body.set("document",new Blob([Buffer.from(c.file.data,"base64")],{type:"application/pdf"}),"Fatura de março.pdf")}
-  const t=Date.now();
-  try{const r=await fetch(base+c.path,{method:c.method??"GET",headers:h,body,signal:AbortSignal.timeout(20000)}),b=Buffer.from(await r.arrayBuffer());out.push({status:r.status,type:r.headers.get("content-type")??"",text:b.subarray(0,1500).toString(),sha:createHash("sha256").update(b).digest("hex"),headers:Object.fromEntries(r.headers),ms:Date.now()-t})}
-  catch(e){out.push({status:0,type:"",text:String(e.cause?.code??e.message),sha:"",headers:{},ms:Date.now()-t})}
+  if(c.file){body=new FormData();body.set("title","Invoice");for(const [a,b] of Object.entries(c.file.fields??{}))body.set(a,b);body.set("document",new Blob([Buffer.from(c.file.data,"base64")],{type:"application/pdf"}),"Fatura de março.pdf");const f=new Response(body);h["content-type"]=f.headers.get("content-type");body=Buffer.from(await f.arrayBuffer())}
+  if(body)h["content-length"]=Buffer.byteLength(body);
+  const t=Date.now(),agent=new http.Agent({keepAlive:true});
+  try{const [r,b]=await new Promise((ok,no)=>{const q=http.request(base+c.path,{method:c.method??"GET",headers:h,agent,signal:AbortSignal.timeout(20000)},(r)=>{const p=[];r.on("data",(d)=>p.push(d)).on("end",()=>ok([r,Buffer.concat(p)])).on("error",no)});q.on("error",no);q.end(body)});out.push({status:r.statusCode,type:r.headers["content-type"]??"",text:b.subarray(0,1500).toString(),sha:createHash("sha256").update(b).digest("hex"),headers:r.headers,ms:Date.now()-t})}
+  catch(e){out.push({status:0,type:"",text:String(e.code??e.message),sha:"",headers:{},ms:Date.now()-t})}
+  agent.destroy();
 }console.log(JSON.stringify(out))})()`;
 const TABS = `const WS=require("ws"),{url,origin,tabs}=JSON.parse(process.argv[1]),say=(o)=>console.log(JSON.stringify(o));
 class S extends WS{constructor(u,p){super(u,p,{origin});this.on("unexpected-response",(q,r)=>{say({http:r.statusCode});process.exit(0)})}}
@@ -241,7 +244,7 @@ for (const [n, framework] of frameworks.entries()) {
     const decl = { name: "shop", environment: "production", connection: { provider: "kubernetes", credentials: "prod" }, source: { provider: "artifact", path: "deploy/production.images.json" }, services: [
       { name: "docs", runtime: "java", port: 8081, instances: 2, health: { readyPath: "/actuator/health", scheme: "https", timeoutSeconds: 300 }, shutdownGraceSeconds: 30, resources: { memoryMb: 768 }, files: { [`${T}/tls.crt`]: "docs-crt", [`${T}/tls.key`]: "docs-key", [`${T}/ca.crt`]: "shop-ca" },
         secrets: { ...docsSecrets, AWS_ACCESS_KEY_ID: "s3-key", AWS_SECRET_ACCESS_KEY: "s3-secret" }, env: { ...jwt, ...idp, ...docsEnv, PSO_STORAGE_S3_ENDPOINT: `https://s3.${deps}.svc:9000`, PSO_STORAGE_S3_PATH_STYLE_ACCESS: "true" } },
-      { name: "gateway", dependsOn: ["docs"], runtime: "node", port: 3000, instances: 2, route: { path: "/" }, health: { path: "/health/live", readyPath: "/health/ready", timeoutSeconds: 120 }, shutdownGraceSeconds: 20, files: { [`${T}/ca.crt`]: "shop-ca" }, secrets: gatewaySecrets,
+      { name: "gateway", dependsOn: ["docs"], runtime: "node", port: 3000, instances: 2, route: { path: "/" }, health: { readyPath: "/health/ready", timeoutSeconds: 120 }, shutdownGraceSeconds: 20, files: { [`${T}/ca.crt`]: "shop-ca" }, secrets: gatewaySecrets,
         env: { ...jwt, ...idp, ...gatewayEnv, PSO_UPSTREAM_DOCS: "docs:8081", PSO_UPSTREAM_DOCS_PREFIX: "/docs" } }],
       strategy: { type: "rolling", autoRollback: true, retention: { keep: 5 } } } as unknown as DeploymentDecl;
     mkdirSync(join(root, "deploy"), { recursive: true }); writeFileSync(join(root, "deploy", "production.deployment.pso.ts"), `import { defineDeployment } from "@pso/deploy";\nexport default defineDeployment(${JSON.stringify(decl, null, 2)});\n`);
@@ -258,6 +261,11 @@ for (const [n, framework] of frameworks.entries()) {
       const load = JSON.parse(out.trim().split("\n").at(-1)!) as { n: number; bad: Record<string, number> }; assert.ok(load.n > 100, `${load.n} downloads`); assert.deepEqual(load.bad, {}, JSON.stringify(load));
       const [up, kept] = s.ask(upload(ana), { path: `/employees/documents/${id}`, token: ana }); assert.equal(up!.status, 201, up!.text); assert.equal(kept!.sha, sha(PDF), "a file of the previous release");
       const next = (JSON.parse(up!.text) as { id: string }).id; await until("the new release tells every tab", () => every.every((i) => tabs.count(i, next) === 1));
+      // the declaration gives only the readiness path: an outage of Redis takes the orchestrator out of the Service and restarts nothing
+      const redis = (replicas: number) => until("Redis is scaled", () => k.try(["-n", deps, "scale", "deploy/redis", `--replicas=${replicas}`]).status === 0);
+      try { await redis(0); await until("both replicas leave the Service", () => s.ready("gateway").length === 0, 120_000); await sleep(75_000); } finally { await redis(1); }
+      await until("both replicas return", () => s.ready("gateway").length === 2, 120_000);
+      assert.equal(s.pods("gateway").reduce((n, x) => n + (x.status.containerStatuses?.[0]?.restartCount ?? 0), 0), 0, "no restart");
       for (const [name, v] of Object.entries(values)) if (name !== "shop-ca" && name !== "docs-crt") assert.ok(!outputs.join("\n").includes(name === "docs-key" ? v.split("\n")[1]! : v), `${name} is never printed`);
     } finally { s.close(); if (!process.env["PSO_K8S_E2E_KEEP"]) k.try(["delete", "namespace", ns, "--wait=false"]); }
   });
