@@ -33,7 +33,7 @@ test("the Vue chat fixture locks the patched glob and minimatch", () => {
   for (const d of ["fei-chat", "modules/mei-rooms", "modules/mei-conversation"]) {
     const lock = pkg(`support/fixtures/pso-chat-vue/frontends/${d}/package-lock.json`).packages as Record<string, { version: string }>;
     const major = (n: string): number => Number(lock[`node_modules/${n}`]!.version.split(".")[0]);
-    assert.ok(major("glob") >= 14, `${d}: glob ${lock["node_modules/glob"]!.version}`);
+    assert.ok(major("glob") >= 15, `${d}: glob ${lock["node_modules/glob"]!.version}`);
     assert.ok(major("minimatch") >= 11, `${d}: minimatch ${lock["node_modules/minimatch"]!.version}`);
   }
 });

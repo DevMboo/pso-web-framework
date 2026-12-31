@@ -36,8 +36,11 @@
     "vue-tsc": "3.3.14"
   },
   "overrides": {
+    "@module-federation/dts-plugin": {
+      "ws": "^8.23.2"
+    },
     "js-beautify": {
-      "glob": "^14.0.6",
+      "glob": "^15.0.8",
       "editorconfig": "^4.0.3"
     }
   },
