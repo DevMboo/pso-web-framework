@@ -18,7 +18,8 @@ Kubernetes updates, and for HTTPS services on a Kubernetes connection. On 2026-1
 `pso release:logs` on Kubernetes, for the log of a failed rollout, for mutual TLS and certificates of cert-manager on a Kubernetes
 connection, for the Fastify orchestrator, for Channels, Dispatch and files in the NestJS and Fastify orchestrators, for the limit of
 `Dispatch.publish` with the corrections found in the complete container environment, and for consumers that go on after Redis lost its data,
-with the corrected liveness probe. All of it is below. Compare the SHA-256 with the release page.
+with the corrected liveness probe. On 2026-12-31 they were replaced once more, for that probe in releases through a Kubernetes connection. All
+of it is below. Compare the SHA-256 with the release page.
 
 #### Changed
 - **`pso create orchestrator <name>` creates a NestJS orchestrator.** The orchestrator PSO always had is `--runtime pso` (`--runtime node`

@@ -41,7 +41,7 @@ Nothing below changes the behavior of existing code without you opting in, excep
 
 ## The 0.3.2 files of 2026-12-29
 
-Existing workspaces and orchestrators do not change. The files of 0.3.2 were replaced on 2026-12-29, and last on 2026-12-30, with the same number ([how to get them](/downloads/index#install-update-and-roll-back)). What to know:
+Existing workspaces and orchestrators do not change. The files of 0.3.2 were replaced on 2026-12-29, and last on 2026-12-31, with the same number ([how to get them](/downloads/index#install-update-and-roll-back)). What to know:
 
 1. `pso create orchestrator <name>` now creates a [NestJS orchestrator](/orchestrator/nestjs/overview). For the orchestrator of PSO, add `--runtime pso`; `--runtime fastify` creates a [Fastify](/orchestrator/fastify/overview) one. Check scripts and CI jobs that create orchestrators. The kinds may live in the same workspace.
 2. Nothing converts a PSO orchestrator into a NestJS one. It is not needed: both are supported.
